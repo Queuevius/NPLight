@@ -1,0 +1,4 @@
+create table if not exists core_migrations (
+  name text primary key,
+  applied_at timestamptz not null default now()
+);

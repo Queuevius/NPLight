@@ -3,13 +3,21 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Hono } from "hono";
 import type { Settings } from "./core/settings/offers.ts";
+import type { Database } from "./core/db/offers.ts";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
 
-export function createApp(settings: Settings): Hono {
+export function createApp(settings: Settings, db: Database): Hono {
   const app = new Hono();
-  app.get("/health", (c) => c.json({ ok: true, copy: settings.copyName, look: settings.look }));
+  app.get("/health", async (c) => {
+    try {
+      await db.sql`select 1`;
+      return c.json({ ok: true, copy: settings.copyName, look: settings.look, db: true });
+    } catch {
+      return c.json({ ok: false, copy: settings.copyName, look: settings.look, db: false }, 503);
+    }
+  });
   app.get("/theme/:file", async (c) => {
     const file = c.req.param("file");
     if (!/^[a-z][a-z0-9-]*\.css$/.test(file)) return c.notFound();
