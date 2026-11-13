@@ -18,6 +18,8 @@ RUN npm install -g pnpm@10.28.0
 RUN (getent group "$GID" || groupadd -g "$GID" np) && (getent passwd "$UID" || useradd -m -u "$UID" -g "$GID" np)
 
 ENV npm_config_store_dir=/pnpm-store
+# Copy packages instead of linking them, so the worker owns its files.
+ENV npm_config_package_import_method=copy
 COPY package.json pnpm-lock.yaml /seed/
 RUN cd /seed && pnpm fetch && rm -rf /seed && chmod -R a+rwX /pnpm-store
 
