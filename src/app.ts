@@ -28,5 +28,19 @@ export function createApp(settings: Settings, db: Database): Hono {
       return c.notFound();
     }
   });
+  // Font files for the theme. Browsers keep them for a week, so most pages load none.
+  app.get("/theme/fonts/:file", async (c) => {
+    const file = c.req.param("file");
+    if (!/^[a-z0-9-]+\.woff2$/.test(file)) return c.notFound();
+    try {
+      const data = await readFile(join(THEME_DIR, "fonts", file));
+      return c.body(new Uint8Array(data), 200, {
+        "content-type": "font/woff2",
+        "cache-control": "public, max-age=604800",
+      });
+    } catch {
+      return c.notFound();
+    }
+  });
   return app;
 }

@@ -46,6 +46,18 @@ const ESCAPE_RUN = /(\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}){3,
 // Outside web addresses belong only in the adapters (rule 14 and the inspection rules).
 const ADDRESS = /\bhttps?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/;
 
+// Font files (rule 18): only in the theme's fonts folder, only real web fonts, each small.
+const FONT_DIR = "src/theme/fonts/";
+const FONT_MAX = 64 * 1024;
+export function fontProblem(file: string, raw: Uint8Array): string | undefined {
+  const name = file.startsWith(FONT_DIR) ? file.slice(FONT_DIR.length) : "";
+  if (!/^[a-z0-9-]+\.woff2$/.test(name)) return "font file outside src/theme/fonts or badly named";
+  if (raw.length > FONT_MAX) return "font file larger than 64 KB";
+  const head = String.fromCharCode(...raw.subarray(0, 4));
+  if (head !== "wOF2") return "not a real web font file";
+  return undefined;
+}
+
 function extension(file: string): string {
   const name = file.split("/").pop() ?? file;
   const dot = name.lastIndexOf(".");
@@ -124,6 +136,11 @@ function main(): void {
   const problems: Problem[] = [];
   for (const file of projectFiles()) {
     const raw = readFileSync(file);
+    if (file.endsWith(".woff2")) {
+      const why = fontProblem(file, raw);
+      if (why !== undefined) problems.push({ file, line: 0, why });
+      continue;
+    }
     if (raw.includes(0)) {
       problems.push({ file, line: 0, why: "binary file" });
       continue;

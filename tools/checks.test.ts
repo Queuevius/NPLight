@@ -1,7 +1,7 @@
 // Tests for the checking programs themselves: each must catch what it is for.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkFile } from "./check-basics.ts";
+import { checkFile, fontProblem } from "./check-basics.ts";
 import { checkRoomsFile } from "./check-rooms.ts";
 import { scan } from "./lib.ts";
 
@@ -92,4 +92,19 @@ test("rooms: database tables belong to their room", () => {
   assert.ok(
     rooms("src/rooms/task-cards/m.sql", "create table posts_items (id text);\n").length > 0,
   );
+});
+
+test("fonts: only real small web fonts, only in the theme's fonts folder", () => {
+  const font = (n: number): Uint8Array => {
+    const b = new Uint8Array(n);
+    b.set([0x77, 0x4f, 0x46, 0x32]);
+    return b;
+  };
+  assert.equal(fontProblem("src/theme/fonts/space-grotesk-500.woff2", font(2000)), undefined);
+  assert.ok(fontProblem("src/rooms/posts/x.woff2", font(2000)));
+  assert.ok(fontProblem("src/theme/x.woff2", font(2000)));
+  assert.ok(fontProblem("src/theme/fonts/sub/x.woff2", font(2000)));
+  assert.ok(fontProblem("src/theme/fonts/Bad Name.woff2", font(2000)));
+  assert.ok(fontProblem("src/theme/fonts/big.woff2", font(70000)));
+  assert.ok(fontProblem("src/theme/fonts/fake.woff2", new Uint8Array([0x4d, 0x5a, 0, 0, 0])));
 });
