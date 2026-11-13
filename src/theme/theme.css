@@ -1,0 +1,37 @@
+/* The one theme file. Change a setting here to change every page (rule 18). */
+
+/* Page and text colors. */
+:root {
+  --color-page: #ffffff;
+  --color-text: #1f2937;
+  --color-muted: #6b7280;
+  --color-line: #e5e7eb;
+  --color-accent: #2563eb;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #1d4ed8;
+  --color-danger: #dc2626;
+  --color-focus: #2563eb;
+
+  /* Text sizes, font and line spacing. */
+  --font-body: system-ui, sans-serif;
+  --line-height: 1.6;
+  --text-base: 1.125rem;
+  --text-small: 1rem;
+  --text-large: 1.375rem;
+  --text-title: 2.25rem;
+
+  /* Button shape and size. */
+  --button-height: 3rem;
+  --button-pad: 1.25rem;
+  --round: 0.5rem;
+
+  /* Space steps between things. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+
+  /* How wide a page may grow. */
+  --width-page: 48rem;
+}

@@ -1,0 +1,133 @@
+/* The light look. Calm, roomy, large text, big blue buttons. */
+
+/* Page background and base text. */
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--line-height);
+}
+
+/* The page frame: header, main and footer share one column. */
+header,
+main,
+footer {
+  max-width: var(--width-page);
+  margin-inline: auto;
+  padding-block: var(--space-3);
+  padding-inline: var(--space-3);
+}
+
+/* The frame line under the header and above the footer. */
+header {
+  display: flex;
+  align-items: center;
+  justify-content: start;
+  gap: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
+}
+
+footer {
+  border-block-start: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-size: var(--text-small);
+}
+
+/* Large calm headings. */
+h1 {
+  font-size: var(--text-title);
+  line-height: var(--line-height);
+  margin-block: var(--space-4) var(--space-3);
+}
+
+h2 {
+  font-size: var(--text-large);
+  line-height: var(--line-height);
+  margin-block: var(--space-4) var(--space-2);
+}
+
+p {
+  margin-block: var(--space-3);
+}
+
+/* Links read as text with the accent color. */
+a {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+/* Buttons are big, blue and round. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--button-height);
+  padding-block: var(--space-2);
+  padding-inline: var(--button-pad);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--line-height);
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+
+.button-main {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border-color: var(--color-accent);
+}
+
+.button-main:hover {
+  background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
+}
+
+.button-plain {
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+.button-danger {
+  background: var(--color-danger);
+  color: var(--color-accent-text);
+  border-color: var(--color-danger);
+}
+
+/* A field is a label above a full width box. */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.field label {
+  color: var(--color-text);
+  font-size: var(--text-small);
+}
+
+.field input {
+  min-height: var(--button-height);
+  padding-block: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  background: var(--color-page);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--line-height);
+}
+
+/* A clear ring on anything you can tab to. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
