@@ -1,0 +1,24 @@
+// Builds the web app for one copy. Wave 0 cards add the core pieces and rooms here.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { Hono } from "hono";
+import type { Settings } from "./core/settings/offers.ts";
+
+// The theme's style files, served from src/theme so one file changes every page (rule 18).
+const THEME_DIR = join(process.cwd(), "src", "theme");
+
+export function createApp(settings: Settings): Hono {
+  const app = new Hono();
+  app.get("/health", (c) => c.json({ ok: true, copy: settings.copyName, look: settings.look }));
+  app.get("/theme/:file", async (c) => {
+    const file = c.req.param("file");
+    if (!/^[a-z][a-z0-9-]*\.css$/.test(file)) return c.notFound();
+    try {
+      const css = await readFile(join(THEME_DIR, file), "utf8");
+      return c.body(css, 200, { "content-type": "text/css; charset=utf-8" });
+    } catch {
+      return c.notFound();
+    }
+  });
+  return app;
+}
