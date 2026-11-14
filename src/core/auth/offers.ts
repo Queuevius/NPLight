@@ -1,0 +1,395 @@
+// Sign-in for the protected core: who someone is, and how the server knows (rule 2).
+// Tokens and device keys are stored only as SHA-256 hashes, never as written.
+// Pages come later; rooms call these offers to build their forms.
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import type { Context, MiddlewareHandler } from "hono";
+import { getCookie, setCookie } from "hono/cookie";
+import type { Database } from "../db/offers.ts";
+import { isEmailAddress } from "../adapters/offers.ts";
+import { newId } from "../ids/offers.ts";
+
+export const SESSION_COOKIE = "np_session";
+export const DEVICE_COOKIE = "np_device";
+export const KEEP_DAYS = 30;
+
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+const BROWSER_CLOSE_MS = 24 * 60 * 60 * 1000;
+const DEVICE_KEEP_SECONDS = 400 * 24 * 60 * 60;
+const SESSION_KEEP_SECONDS = 30 * 24 * 60 * 60;
+const RENEW_AFTER_MS = 60 * 60 * 1000;
+
+export type Who = { personId: string; sessionId: string; deviceId: string };
+
+export type Device = { id: string; name: string; current: boolean; lastSeenAt: Date };
+
+export type AuthOptions = { secure: boolean; now?: () => Date };
+
+// The signed-in person for this request is held by the request object only (rule 2),
+// so no field, header or query value can ever make someone signed in.
+const signedIn = new WeakMap<Request, Who>();
+
+// The signed-in person for this request, or null. Only createAuth records this.
+export function whoIs(c: Context): Who | null {
+  return signedIn.get(c.req.raw) ?? null;
+}
+
+// Promisified scrypt, so password work can be awaited.
+function scryptKey(password: string, salt: Buffer, length: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, length, (err, key) => {
+      if (err) reject(err);
+      else resolve(key);
+    });
+  });
+}
+
+// The SHA-256 hash of a token or key, as hex. Only hashes are ever stored.
+function sha256Hex(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+// A fresh random key or token, as a web-safe string of 32 random bytes.
+function freshSecret(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+// Hashes a password with scrypt, a fresh 16-byte salt and a 64-byte key.
+// The salt and key are kept together as hex, joined by a colon.
+export async function hashPassword(password: string): Promise<string> {
+  if (password.length > 1024) throw new Error("password too long");
+  const salt = randomBytes(16);
+  const key = await scryptKey(password, salt, 64);
+  return `${salt.toString("hex")}:${key.toString("hex")}`;
+}
+
+// True only when the password matches a stored hash. Junk stored text gives false.
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  const parts = stored.split(":");
+  if (parts.length !== 2) return false;
+  const saltHex = parts[0] ?? "";
+  const keyHex = parts[1] ?? "";
+  if (!/^[0-9a-f]{32}$/.test(saltHex)) return false;
+  if (!/^[0-9a-f]{128}$/.test(keyHex)) return false;
+  let salt: Buffer;
+  let known: Buffer;
+  try {
+    salt = Buffer.from(saltHex, "hex");
+    known = Buffer.from(keyHex, "hex");
+  } catch {
+    return false;
+  }
+  let test: Buffer;
+  try {
+    test = await scryptKey(password, salt, 64);
+  } catch {
+    return false;
+  }
+  if (test.length !== known.length) return false;
+  return timingSafeEqual(test, known);
+}
+
+// A friendly device name like "Chrome on Windows", built from the browser line.
+export function deviceNameFrom(userAgent: string): string {
+  let browser = "Browser";
+  if (/Firefox/u.test(userAgent)) browser = "Firefox";
+  else if (/Edg\//u.test(userAgent)) browser = "Edge";
+  else if (/OPR\//u.test(userAgent)) browser = "Opera";
+  else if (/Chrome/u.test(userAgent)) browser = "Chrome";
+  else if (/Safari/u.test(userAgent)) browser = "Safari";
+  let system = "unknown system";
+  if (/Android/u.test(userAgent)) system = "Android";
+  else if (/iPhone/u.test(userAgent)) system = "iPhone";
+  else if (/iPad/u.test(userAgent)) system = "iPad";
+  else if (/Windows/u.test(userAgent)) system = "Windows";
+  else if (/Macintosh|Mac OS X/u.test(userAgent)) system = "Mac";
+  else if (/Linux/u.test(userAgent)) system = "Linux";
+  return `${browser} on ${system}`;
+}
+
+export type Auth = {
+  middleware: MiddlewareHandler;
+  addLogin(email: string, password: string): Promise<string | null>;
+  signIn(c: Context, email: string, password: string): Promise<string | null>;
+  signOut(c: Context): Promise<void>;
+  devices(c: Context): Promise<Device[]>;
+  nameDevice(c: Context, deviceId: string, name: string): Promise<boolean>;
+  signOutDevice(c: Context, deviceId: string): Promise<boolean>;
+  signOutOnClose(c: Context): Promise<boolean | null>;
+  setSignOutOnClose(c: Context, on: boolean): Promise<boolean>;
+};
+
+// Cleans an email once, so every caller treats addresses the same way.
+function cleanEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+// The shared cookie settings. Secure is on only when the site address is secure.
+function cookieBase(options: AuthOptions) {
+  return { path: "/", httpOnly: true, sameSite: "Lax" as const, secure: options.secure };
+}
+
+// Sends the session cookie. A browser-close session carries no end date.
+function sendSession(
+  c: Context,
+  token: string,
+  endsWithBrowser: boolean,
+  options: AuthOptions,
+): void {
+  const base = cookieBase(options);
+  if (endsWithBrowser) {
+    setCookie(c, SESSION_COOKIE, token, base);
+    return;
+  }
+  setCookie(c, SESSION_COOKIE, token, { ...base, maxAge: SESSION_KEEP_SECONDS });
+}
+
+// Clears the session cookie, keeping the device cookie in place.
+function clearSession(c: Context, options: AuthOptions): void {
+  setCookie(c, SESSION_COOKIE, "", { ...cookieBase(options), maxAge: 0 });
+}
+
+// Clears the device cookie too, used when this device is signed out.
+function clearDevice(c: Context, options: AuthOptions): void {
+  setCookie(c, DEVICE_COOKIE, "", { ...cookieBase(options), maxAge: 0 });
+}
+
+// Sends the device cookie. It survives sign-out, so the device is remembered.
+function sendDevice(c: Context, key: string, options: AuthOptions): void {
+  setCookie(c, DEVICE_COOKIE, key, { ...cookieBase(options), maxAge: DEVICE_KEEP_SECONDS });
+}
+
+// The expiry of a new session, short when it ends with the browser.
+function sessionEndsAt(now: Date, endsWithBrowser: boolean): Date {
+  return new Date(now.getTime() + (endsWithBrowser ? BROWSER_CLOSE_MS : KEEP_MS));
+}
+
+export function createAuth(db: Database, options: AuthOptions): Auth {
+  const now = options.now ?? ((): Date => new Date());
+  // A stand-in hash of a random password, so an unknown email still does one
+  // password check. It is started now, so the first check is not slower.
+  const fakeStored: Promise<string> = hashPassword(freshSecret());
+
+  // Reads this browser's device row for the person, making one when needed.
+  const deviceFor = async (c: Context, personId: string, at: Date): Promise<string> => {
+    const key = getCookie(c, DEVICE_COOKIE);
+    if (key !== undefined && key !== "") {
+      const rows = await db.sql<{ id: string }[]>`
+        select id from auth_devices where person_id = ${personId} and key_hash = ${sha256Hex(key)}
+      `;
+      const found = rows[0];
+      if (found !== undefined) return found.id;
+    }
+    const id = newId();
+    const fresh = freshSecret();
+    const name = deviceNameFrom(c.req.header("user-agent") ?? "");
+    await db.sql`
+      insert into auth_devices (id, person_id, key_hash, name, last_seen_at)
+      values (${id}, ${personId}, ${sha256Hex(fresh)}, ${name}, ${at})
+    `;
+    sendDevice(c, fresh, options);
+    return id;
+  };
+
+  const middleware: MiddlewareHandler = async (c, next) => {
+    try {
+      const token = getCookie(c, SESSION_COOKIE);
+      if (token !== undefined && token !== "") {
+        const rows = await db.sql<
+          {
+            id: string;
+            person_id: string;
+            device_id: string;
+            ends_with_browser: boolean;
+            renewed_at: Date;
+            expires_at: Date;
+          }[]
+        >`
+          select id, person_id, device_id, ends_with_browser, renewed_at, expires_at
+          from auth_sessions where token_hash = ${sha256Hex(token)}
+        `;
+        const row = rows[0];
+        if (row !== undefined) {
+          const at = now();
+          if (row.expires_at.getTime() > at.getTime()) {
+            signedIn.set(c.req.raw, {
+              personId: row.person_id,
+              sessionId: row.id,
+              deviceId: row.device_id,
+            });
+            if (at.getTime() - row.renewed_at.getTime() >= RENEW_AFTER_MS) {
+              const expires = sessionEndsAt(at, row.ends_with_browser);
+              await db.sql`
+                update auth_sessions set renewed_at = ${at}, expires_at = ${expires}
+                where id = ${row.id}
+              `;
+              await db.sql`
+                update auth_devices set last_seen_at = ${at} where id = ${row.device_id}
+              `;
+              sendSession(c, token, row.ends_with_browser, options);
+            }
+          }
+        }
+      }
+    } catch {
+      // A database problem signs nobody in, and the request carries on.
+    }
+    await next();
+  };
+
+  const addLogin = async (email: string, password: string): Promise<string | null> => {
+    const clean = cleanEmail(email);
+    if (!isEmailAddress(clean)) throw new Error("bad email address");
+    if (password.length < 8 || password.length > 1024) throw new Error("bad password length");
+    const hash = await hashPassword(password);
+    const id = newId();
+    const rows = await db.sql<{ person_id: string }[]>`
+      insert into auth_logins (person_id, email, password_hash)
+      values (${id}, ${clean}, ${hash})
+      on conflict (email) do nothing
+      returning person_id
+    `;
+    const row = rows[0];
+    return row === undefined ? null : row.person_id;
+  };
+
+  const signIn = async (c: Context, email: string, password: string): Promise<string | null> => {
+    const clean = cleanEmail(email);
+    const rows = isEmailAddress(clean)
+      ? await db.sql<{ person_id: string; password_hash: string; sign_out_on_close: boolean }[]>`
+          select person_id, password_hash, sign_out_on_close
+          from auth_logins where email = ${clean}
+        `
+      : [];
+    const login = rows[0];
+    if (login === undefined) {
+      // An unknown email still runs one password check, so both cases take the same time.
+      await verifyPassword(password, await fakeStored);
+      return null;
+    }
+    const ok = await verifyPassword(password, login.password_hash);
+    if (!ok) return null;
+    // Two-step login will go here in a later wave.
+    const at = now();
+    const deviceId = await deviceFor(c, login.person_id, at);
+    const token = freshSecret();
+    const sessionId = newId();
+    const endsWithBrowser = login.sign_out_on_close;
+    const expires = sessionEndsAt(at, endsWithBrowser);
+    await db.sql`
+      insert into auth_sessions
+        (id, token_hash, person_id, device_id, ends_with_browser, renewed_at, expires_at)
+      values
+        (${sessionId}, ${sha256Hex(token)}, ${login.person_id}, ${deviceId}, ${endsWithBrowser}, ${at}, ${expires})
+    `;
+    sendSession(c, token, endsWithBrowser, options);
+    signedIn.set(c.req.raw, { personId: login.person_id, sessionId, deviceId });
+    return login.person_id;
+  };
+
+  const signOut = async (c: Context): Promise<void> => {
+    const who = whoIs(c);
+    if (who === null) return;
+    await db.sql`delete from auth_sessions where id = ${who.sessionId}`;
+    clearSession(c, options);
+    signedIn.delete(c.req.raw);
+  };
+
+  const devices = async (c: Context): Promise<Device[]> => {
+    const who = whoIs(c);
+    if (who === null) return [];
+    const at = now();
+    const rows = await db.sql<{ id: string; name: string; last_seen_at: Date }[]>`
+      select d.id as id, d.name as name, d.last_seen_at as last_seen_at
+      from auth_devices d
+      where d.person_id = ${who.personId}
+        and exists (
+          select 1 from auth_sessions s
+          where s.device_id = d.id and s.expires_at > ${at}
+        )
+      order by d.last_seen_at desc
+    `;
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      current: row.id === who.deviceId,
+      lastSeenAt: row.last_seen_at,
+    }));
+  };
+
+  const nameDevice = async (c: Context, deviceId: string, name: string): Promise<boolean> => {
+    const who = whoIs(c);
+    if (who === null) return false;
+    const clean = name.trim();
+    if (clean.length < 1 || clean.length > 60) return false;
+    if (clean.includes("\n") || clean.includes("\r") || clean.includes("\t")) return false;
+    const result = await db.sql`
+      update auth_devices set name = ${clean}
+      where id = ${deviceId} and person_id = ${who.personId}
+    `;
+    return result.count > 0;
+  };
+
+  const signOutDevice = async (c: Context, deviceId: string): Promise<boolean> => {
+    const who = whoIs(c);
+    if (who === null) return false;
+    const owned = await db.sql<{ id: string }[]>`
+      select id from auth_devices where id = ${deviceId} and person_id = ${who.personId}
+    `;
+    if (owned[0] === undefined) return false;
+    await db.sql`delete from auth_sessions where device_id = ${deviceId}`;
+    if (deviceId === who.deviceId) {
+      clearSession(c, options);
+      clearDevice(c, options);
+      signedIn.delete(c.req.raw);
+    }
+    return true;
+  };
+
+  const signOutOnClose = async (c: Context): Promise<boolean | null> => {
+    const who = whoIs(c);
+    if (who === null) return null;
+    const rows = await db.sql<{ sign_out_on_close: boolean }[]>`
+      select sign_out_on_close from auth_logins where person_id = ${who.personId}
+    `;
+    const row = rows[0];
+    return row === undefined ? null : row.sign_out_on_close;
+  };
+
+  const setSignOutOnClose = async (c: Context, on: boolean): Promise<boolean> => {
+    const who = whoIs(c);
+    if (who === null) return false;
+    const at = now();
+    await db.sql`
+      update auth_logins set sign_out_on_close = ${on} where person_id = ${who.personId}
+    `;
+    const expires = sessionEndsAt(at, on);
+    await db.sql`
+      update auth_sessions set ends_with_browser = ${on}, renewed_at = ${at}, expires_at = ${expires}
+      where person_id = ${who.personId}
+    `;
+    const token = freshSecret();
+    await db.sql`
+      update auth_sessions set token_hash = ${sha256Hex(token)} where id = ${who.sessionId}
+    `;
+    sendSession(c, token, on, options);
+    // This device gets a fresh key too, and its cookie again in the new form.
+    const key = freshSecret();
+    await db.sql`
+      update auth_devices set key_hash = ${sha256Hex(key)} where id = ${who.deviceId}
+    `;
+    sendDevice(c, key, options);
+    return true;
+  };
+
+  return {
+    middleware,
+    addLogin,
+    signIn,
+    signOut,
+    devices,
+    nameDevice,
+    signOutDevice,
+    signOutOnClose,
+    setSignOutOnClose,
+  };
+}

@@ -4,12 +4,17 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import type { Settings } from "./core/settings/offers.ts";
 import type { Database } from "./core/db/offers.ts";
+import { createAuth } from "./core/auth/offers.ts";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
 
 export function createApp(settings: Settings, db: Database): Hono {
   const app = new Hono();
+  // One sign-in piece for this copy, secure only when the public address is secure.
+  const secure = new URL(settings.publicUrl).protocol === "https:";
+  const auth = createAuth(db, { secure });
+  app.use("*", auth.middleware);
   app.get("/health", async (c) => {
     try {
       await db.sql`select 1`;
