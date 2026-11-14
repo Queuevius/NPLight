@@ -1,7 +1,7 @@
 // Checks for the theme's page frame and building blocks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Button, Field, LinkButton, Page, dirFor } from "./offers.tsx";
+import { Button, Field, LinkButton, Page, VIEWS, dirFor, viewFor } from "./offers.tsx";
 
 type Renderable = { toString(): string | Promise<string> };
 async function html(node: unknown): Promise<string> {
@@ -24,21 +24,88 @@ test("dirFor leaves the rest left to right", () => {
 
 test("Page sets language, direction and stylesheets", async () => {
   const out = await html(Page({ title: "Home", lang: "ur", look: "rich", children: "Hi" }));
-  assert.match(out, /<html lang="ur" dir="rtl">/);
+  assert.match(out, /<html lang="ur" dir="rtl"/);
   assert.match(out, /<meta charset="utf-8"\/>/);
   assert.match(out, /name="viewport"/);
   assert.match(out, /<title>Home - Needpedia<\/title>/);
   const theme = out.indexOf("/theme/theme.css");
+  const fonts = out.indexOf("/theme/fonts.css");
   const light = out.indexOf("/theme/look-light.css");
   const rich = out.indexOf("/theme/look-rich.css");
-  assert.ok(theme !== -1 && light !== -1 && rich !== -1);
-  assert.ok(theme < light && light < rich);
+  assert.ok(theme !== -1 && fonts !== -1 && light !== -1 && rich !== -1);
+  assert.ok(theme < fonts && fonts < light && light < rich);
   assert.match(out, /<main>Hi<\/main>/);
 });
 
 test("Page keeps the rich layer out of the light look", async () => {
   const out = await html(Page({ title: "Home", lang: "en", look: "light" }));
   assert.equal(out.includes("look-rich.css"), false);
+});
+
+test("Page sets data-mode to light unless mode is dark", async () => {
+  const light = await html(Page({ title: "Home", lang: "en", look: "light" }));
+  assert.match(light, /data-mode="light"/);
+  const dark = await html(Page({ title: "Home", lang: "en", look: "light", mode: "dark" }));
+  assert.match(dark, /data-mode="dark"/);
+});
+
+test("Page sets data-mode to dark only when mode is exactly dark", async () => {
+  const out = await html(
+    Page({ title: "Home", lang: "en", look: "light", mode: "light" as "light" }),
+  );
+  assert.match(out, /data-mode="light"/);
+  assert.equal(out.includes('data-mode="dark"'), false);
+});
+
+test("Page sets data-view from the view name, plain by default", async () => {
+  const plain = await html(Page({ title: "Home", lang: "en", look: "light" }));
+  assert.match(plain, /data-view="plain"/);
+  const readouts = await html(Page({ title: "Home", lang: "en", look: "light", view: "readouts" }));
+  assert.match(readouts, /data-view="readouts"/);
+});
+
+test("Page ignores an unknown view name", async () => {
+  const out = await html(Page({ title: "Home", lang: "en", look: "light", view: "not-a-view" }));
+  assert.match(out, /data-view="plain"/);
+  assert.equal(out.includes("view-not-a-view.css"), false);
+});
+
+test("Page leaves the plain view's stylesheet out", async () => {
+  const out = await html(Page({ title: "Home", lang: "en", look: "light", view: "plain" }));
+  assert.equal(out.includes("view-plain.css"), false);
+});
+
+test("Page loads the picked view's stylesheet", async () => {
+  const out = await html(Page({ title: "Home", lang: "en", look: "light", view: "readouts" }));
+  assert.equal(out.includes("/theme/view-readouts.css"), true);
+});
+
+test("Page leaves fonts.css out when fonts is device", async () => {
+  const out = await html(Page({ title: "Home", lang: "en", look: "light", fonts: "device" }));
+  assert.equal(out.includes("/theme/fonts.css"), false);
+  assert.equal(out.includes("/theme/theme.css"), true);
+  assert.equal(out.includes("/theme/look-light.css"), true);
+});
+
+test("Page keeps fonts.css when fonts is site", async () => {
+  const out = await html(Page({ title: "Home", lang: "en", look: "light", fonts: "site" }));
+  assert.equal(out.includes("/theme/fonts.css"), true);
+});
+
+test("viewFor returns the name only when it is a known view", () => {
+  assert.equal(viewFor("plain"), "plain");
+  assert.equal(viewFor("readouts"), "readouts");
+  assert.equal(viewFor(undefined), "plain");
+  assert.equal(viewFor(""), "plain");
+  assert.equal(viewFor("nope"), "plain");
+  assert.equal(viewFor("../secret"), "plain");
+});
+
+test("VIEWS holds exactly plain and readouts", () => {
+  assert.deepEqual(VIEWS, [
+    { key: "plain", label: "Plain", moving: false, light: true },
+    { key: "readouts", label: "Screen readouts", moving: true, light: false },
+  ]);
 });
 
 test("Button carries a submit type and a kind class", async () => {

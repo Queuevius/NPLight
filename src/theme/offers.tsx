@@ -10,22 +10,44 @@ export function dirFor(lang: string): "ltr" | "rtl" {
   return RTL_LANGS.has(base) ? "rtl" : "ltr";
 }
 
+// A view is a moving layer a user can pick on top of the light look.
+export type View = { key: string; label: string; moving: boolean; light: boolean };
+
+// The views people can pick. Plain is the light look with nothing moving.
+export const VIEWS: View[] = [
+  { key: "plain", label: "Plain", moving: false, light: true },
+  { key: "readouts", label: "Screen readouts", moving: true, light: false },
+];
+
+// Names come from settings and links, so never trust them.
+export function viewFor(name: string | undefined): string {
+  if (name !== undefined && VIEWS.some((v) => v.key === name)) return name;
+  return "plain";
+}
+
 // A whole page, without the doctype: the caller adds that.
 export function Page(props: {
   title: string;
   lang: string;
   look: "light" | "rich";
+  mode?: "light" | "dark";
+  view?: string;
+  fonts?: "site" | "device";
   children?: Child;
 }) {
+  const mode = props.mode === "dark" ? "dark" : "light";
+  const view = viewFor(props.view);
   return (
-    <html lang={props.lang} dir={dirFor(props.lang)}>
+    <html lang={props.lang} dir={dirFor(props.lang)} data-mode={mode} data-view={view}>
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{props.title} - Needpedia</title>
         <link rel="stylesheet" href="/theme/theme.css" />
+        {props.fonts === "device" ? null : <link rel="stylesheet" href="/theme/fonts.css" />}
         <link rel="stylesheet" href="/theme/look-light.css" />
         {props.look === "rich" ? <link rel="stylesheet" href="/theme/look-rich.css" /> : null}
+        {view === "plain" ? null : <link rel="stylesheet" href={`/theme/view-${view}.css`} />}
       </head>
       <body>
         <header>

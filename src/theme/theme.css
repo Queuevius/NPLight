@@ -1,29 +1,35 @@
-/* The one theme file. Change a setting here to change every page (rule 18). */
+/* The one theme file. Change a setting here to change every page (rule 18).
+   Two rules only: light settings, then dark settings with the same names. */
 
-/* Page and text colors. */
 :root {
+  /* Page and text colors for the light mode. */
   --color-page: #ffffff;
   --color-text: #1f2937;
-  --color-muted: #6b7280;
-  --color-line: #e5e7eb;
+  --color-muted: #5b6470;
+  --color-line: #d7dde5;
   --color-accent: #2563eb;
   --color-accent-text: #ffffff;
   --color-accent-hover: #1d4ed8;
-  --color-danger: #dc2626;
-  --color-focus: #2563eb;
+  --color-accent-soft: #eaf3ff;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fee2e2;
+  --color-focus: #1d4ed8;
 
-  /* Text sizes, font and line spacing. */
-  --font-body: system-ui, sans-serif;
+  /* Text sizes, fonts and line spacing. */
+  --font-body: "Space Grotesk", system-ui, sans-serif;
+  --font-label: "JetBrains Mono", ui-monospace, monospace;
   --line-height: 1.6;
   --text-base: 1.125rem;
   --text-small: 1rem;
   --text-large: 1.375rem;
   --text-title: 2.25rem;
+  --label-space: 0.12em;
 
   /* Button shape and size. */
   --button-height: 3rem;
   --button-pad: 1.25rem;
   --round: 0.5rem;
+  --cut: 0.75rem;
 
   /* Space steps between things. */
   --space-1: 0.25rem;
@@ -34,4 +40,22 @@
 
   /* How wide a page may grow. */
   --width-page: 48rem;
+  --ring-size: 18rem;
+  --scan-start: -100vh;
+  --scan-travel: 100vh;
+}
+
+:root[data-mode="dark"] {
+  /* Dark mode: the same names with dark values. */
+  --color-page: #0f172a;
+  --color-text: #e5e7eb;
+  --color-muted: #94a3b8;
+  --color-line: #23324a;
+  --color-accent: #60a5fa;
+  --color-accent-text: #0f172a;
+  --color-accent-hover: #bfdbfe;
+  --color-accent-soft: #1b3475;
+  --color-danger: #fca5a5;
+  --color-danger-soft: #7f1d1d;
+  --color-focus: #bfdbfe;
 }

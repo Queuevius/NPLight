@@ -1,25 +1,23 @@
-/* The rich look. A little depth on top of the light look. */
+/* The rich look: a small extra layer on top of the light look. Standing still.
+   It only adds; it never hides anything from the light look. */
 
-/* Buttons lift a touch and cast a soft shadow. */
-.button {
-  box-shadow: 0 1px 2px var(--color-line);
+/* The main column gets bracket corners. */
+main {
+  border-inline: 2px solid var(--color-accent);
+  border-radius: var(--round);
+  padding-block: var(--space-4);
+  padding-inline: var(--space-4);
 }
 
-.button-main,
-.button-danger {
-  box-shadow: 0 1px 2px var(--color-muted);
+/* An accent line under the header. */
+header {
+  border-block-end: 2px solid var(--color-accent);
 }
 
-.button:hover {
-  box-shadow: 0 1px 2px var(--color-line);
-}
-
-/* Cards and fields get a thin frame and a soft shadow. */
+/* Fields get a thin frame and a soft inner space. */
 .field {
-  background: var(--color-page);
-  padding-block: var(--space-3);
-  padding-inline: var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
-  box-shadow: 0 1px 2px var(--color-line);
+  padding-block: var(--space-3);
+  padding-inline: var(--space-3);
 }
