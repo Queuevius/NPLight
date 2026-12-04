@@ -15,6 +15,7 @@
     { "key": "events", "name": "Event hub (rule 5)" },
     { "key": "admin-record", "name": "Admin record (rule 7)" },
     { "key": "adapters", "name": "Adapters for outside services (rule 11)" },
+    { "key": "federation", "name": "Fediverse accounts and the shared sheet" },
     { "key": "room-kit", "name": "What every room gets, and how rooms plug in" }
   ],
   "shared": [

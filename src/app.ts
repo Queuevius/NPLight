@@ -9,6 +9,7 @@ import { createAuth } from "./core/auth/offers.ts";
 import { createEvents } from "./core/events/offers.ts";
 import { createAdminRecord } from "./core/admin-record/offers.ts";
 import { createDoorIn } from "./core/door-in/offers.ts";
+import { createFediverse } from "./core/federation/offers.ts";
 import { mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
 
@@ -39,6 +40,10 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.json({ error: "database unavailable" }, 503);
     }
   });
+  // Fediverse accounts, WebFinger, NodeInfo and the shared sheet (W0-07). Nobody is findable
+  // until the accounts room hands over its people (the thin thread, W0-11).
+  const fediverse = createFediverse(db, { origin: settings.publicUrl, findPerson: () => null });
+  app.use("*", fediverse.middleware);
   app.get("/health", async (c) => {
     try {
       await db.sql`select 1`;
