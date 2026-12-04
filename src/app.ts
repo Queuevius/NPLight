@@ -5,6 +5,8 @@ import { Hono } from "hono";
 import type { Settings } from "./core/settings/offers.ts";
 import type { Database } from "./core/db/offers.ts";
 import { createAuth } from "./core/auth/offers.ts";
+import { createEvents } from "./core/events/offers.ts";
+import { createAdminRecord } from "./core/admin-record/offers.ts";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
@@ -15,6 +17,17 @@ export function createApp(settings: Settings, db: Database): Hono {
   const secure = new URL(settings.publicUrl).protocol === "https:";
   const auth = createAuth(db, { secure });
   app.use("*", auth.middleware);
+  // One event hub and one admin record for this copy (rules 5 and 7).
+  const events = createEvents(db);
+  const adminRecord = createAdminRecord(db, events);
+  // The latest admin record fingerprint is public, so other copies notice a rewritten record.
+  app.get("/admin-record/latest", async (c) => {
+    try {
+      return c.json(await adminRecord.latest());
+    } catch {
+      return c.json({ error: "database unavailable" }, 503);
+    }
+  });
   app.get("/health", async (c) => {
     try {
       await db.sql`select 1`;
