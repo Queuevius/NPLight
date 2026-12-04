@@ -54,7 +54,6 @@ export function Page(props: {
           <a href="/">Needpedia</a>
         </header>
         <main>{props.children}</main>
-        <footer>Needpedia</footer>
       </body>
     </html>
   );

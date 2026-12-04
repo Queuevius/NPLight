@@ -84,7 +84,7 @@ function SignUpForm(props: { name: string; email: string; problem?: string }) {
       <h1>Sign up</h1>
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
       <form method="post" action="/accounts/sign-up">
-        <Field label="Name (a to z, 0 to 9, _)" name="name" value={props.name} />
+        <Field label="Name" name="name" value={props.name} />
         <Field label="Email" name="email" type="email" value={props.email} />
         <Field label="Password (8 or more letters)" name="password" type="password" />
         <Button label="Sign up" />

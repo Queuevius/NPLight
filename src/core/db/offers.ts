@@ -9,7 +9,8 @@ export type Database = { sql: Sql; close(): Promise<void> };
 const MIGRATIONS_TABLE = "core_migrations";
 
 export function openDatabase(url: string): Database {
-  const sql = postgres(url);
+  // Notices such as "already exists, skipping" are normal, so they are not printed.
+  const sql = postgres(url, { onnotice: () => {} });
   return { sql, close: () => sql.end() };
 }
 

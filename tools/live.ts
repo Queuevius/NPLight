@@ -1,0 +1,109 @@
+// Runs two lasting copies of the site on this machine, A and B, with one database
+// server whose data is kept in a folder, so accounts and posts survive a restart.
+// Use: node tools/live.ts DATA_FOLDER   (build first; stop with Control+C, data is kept)
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const DB_PORT = 55432;
+const COPIES = [
+  { name: "a", port: 8801, db: "copy_a" },
+  { name: "b", port: 8802, db: "copy_b" },
+];
+
+function postgresBin(tool: string): string {
+  const root = "/usr/lib/postgresql";
+  if (existsSync(root)) {
+    const versions = readdirSync(root).sort((x, y) => Number(y) - Number(x));
+    for (const v of versions) {
+      const p = join(root, v, "bin", tool);
+      if (existsSync(p)) return p;
+    }
+  }
+  return tool;
+}
+
+function run(cmd: string, args: string[], quiet = false): number {
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  if (r.status !== 0 && !quiet) throw new Error(`${cmd} failed: ${r.stderr || r.stdout}`);
+  return r.status ?? 1;
+}
+
+async function waitFor(url: string, ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    try {
+      if ((await fetch(url)).ok) return true;
+    } catch {
+      // not up yet
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+const folder = process.argv[2];
+if (folder === undefined) throw new Error("Give the data folder: node tools/live.ts DATA_FOLDER");
+const data = resolve(folder, "pg");
+const sock = resolve(folder, "sock");
+const user = "postgres";
+mkdirSync(sock, { recursive: true });
+if (!existsSync(join(data, "PG_VERSION"))) {
+  console.log("First start: making the database (kept in " + data + ")");
+  run(postgresBin("initdb"), ["-D", data, "-A", "trust", "-U", user, "-E", "UTF8"]);
+}
+run(postgresBin("pg_ctl"), [
+  "-D",
+  data,
+  "-w",
+  "-l",
+  resolve(folder, "db.log"),
+  "-o",
+  `-c listen_addresses=127.0.0.1 -c port=${DB_PORT} -c unix_socket_directories=${sock}`,
+  "start",
+]);
+for (const c of COPIES) {
+  run(postgresBin("createdb"), ["-h", sock, "-p", String(DB_PORT), "-U", user, c.db], true);
+}
+
+const procs: ChildProcess[] = [];
+let stopping = false;
+const stop = (): void => {
+  if (stopping) return;
+  stopping = true;
+  for (const p of procs) p.kill();
+  run(postgresBin("pg_ctl"), ["-D", data, "-m", "fast", "stop"], true);
+  console.log("Stopped. Accounts and posts are kept for next time.");
+  process.exit(0);
+};
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+
+for (const c of COPIES) {
+  const url = `http://localhost:${c.port}`;
+  const p = spawn("node", ["dist/main.js"], {
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      NP_COPY_NAME: c.name,
+      NP_PORT: String(c.port),
+      NP_PUBLIC_URL: url,
+      NP_DATABASE_URL: `postgres://${user}@127.0.0.1:${DB_PORT}/${c.db}`,
+      NP_LOOK: "light",
+    },
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  procs.push(p);
+  p.on("exit", (code) => {
+    if (!stopping) {
+      console.log(`Copy ${c.name} stopped by itself (code ${String(code)}).`);
+      stop();
+    }
+  });
+  if (!(await waitFor(`${url}/health`, 20000))) {
+    console.log(`Copy ${c.name} did not start.`);
+    stop();
+  }
+}
+console.log("Copy A: http://localhost:8801");
+console.log("Copy B: http://localhost:8802");
+console.log("Press Ctrl+C to stop. Accounts and posts are kept.");
