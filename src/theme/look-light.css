@@ -316,3 +316,38 @@ a.tag {
 .unread {
   font-weight: 700;
 }
+
+/* Phones: the bar wraps under the site name, the search box takes a full line,
+   and buttons stay big enough to tap. */
+@media (max-width: 640px) {
+  header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bar {
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .bar .search {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .bar .search input {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  h1 {
+    font-size: var(--text-large);
+  }
+
+  .panel {
+    padding: var(--space-2);
+  }
+
+  .row .button {
+    min-width: 2.75rem;
+  }
+}

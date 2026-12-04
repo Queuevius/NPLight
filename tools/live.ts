@@ -80,7 +80,10 @@ process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
 for (const c of COPIES) {
-  const url = `http://localhost:${c.port}`;
+  // Copy A can have a public address, such as l.needpedia.org, set in NP_A_URL.
+  const fromEnv = c.name === "a" ? process.env["NP_A_URL"] : process.env["NP_B_URL"];
+  const url = fromEnv !== undefined && fromEnv !== "" ? fromEnv : `http://localhost:${c.port}`;
+  const local = `http://localhost:${c.port}`;
   const p = spawn("node", ["dist/main.js"], {
     env: {
       PATH: process.env["PATH"] ?? "",
@@ -99,11 +102,13 @@ for (const c of COPIES) {
       stop();
     }
   });
-  if (!(await waitFor(`${url}/health`, 20000))) {
+  if (!(await waitFor(`${local}/health`, 20000))) {
     console.log(`Copy ${c.name} did not start.`);
     stop();
   }
 }
+// The first start fills copy A with examples of every feature.
+spawnSync("node", ["tools/examples.ts", "http://localhost:8801"], { stdio: "inherit" });
 console.log("Copy A: http://localhost:8801");
 console.log("Copy B: http://localhost:8802");
 console.log("Press Ctrl+C to stop. Accounts and posts are kept.");
