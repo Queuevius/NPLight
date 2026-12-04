@@ -28,6 +28,21 @@ test("basics: hidden characters, scrambled text, addresses, comments, file types
   assert.ok(basics("src/rooms/posts/a.ts", 'const u = "\\x65\\x76\\x61\\x6c";\n').length > 0);
   assert.ok(basics("src/rooms/posts/a.ts", 'const u = "https://evil.example";\n').length > 0);
   assert.deepEqual(basics("src/core/adapters/email.ts", 'const u = "https://api.example";\n'), []);
+  for (const name of [
+    "https://needpedia.org/ns#",
+    "https://www.w3.org/ns/activitystreams#Public",
+    "https://w3id.org/security/v1",
+  ]) {
+    assert.deepEqual(basics("src/core/a.ts", `const n = "${name}";\n`), [], name);
+  }
+  for (const name of [
+    "https://needpedia.org/api",
+    "https://www.w3.org/other",
+    "https://w3id.org/x",
+    "https://evil.example/needpedia.org/ns#",
+  ]) {
+    assert.ok(basics("src/core/a.ts", `const n = "${name}";\n`).length > 0, name);
+  }
   assert.ok(basics("src/rooms/posts/a.ts", "// see qzxwrtp here\n").length > 0);
   assert.ok(basics("src/rooms/posts/a.ts", "/* block */\n").length > 0);
   assert.deepEqual(

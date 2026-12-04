@@ -44,7 +44,11 @@ function hasHidden(line: string): boolean {
 const SCRAMBLED = /[A-Za-z0-9+/=_-]{48,}/;
 const ESCAPE_RUN = /(\\x[0-9a-fA-F]{2}|\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}){3,}/;
 // Outside web addresses belong only in the adapters (rule 14 and the inspection rules).
-const ADDRESS = /\bhttps?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/;
+// Vocabulary names (W0-07): the fediverse names its terms with addresses nothing ever calls.
+// Only these name prefixes are allowed outside the adapters: needpedia.org/ns#,
+// www.w3.org/ns/activitystreams and w3id.org/security/.
+const ADDRESS =
+  /\bhttps?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/]|needpedia\.org\/ns#|www\.w3\.org\/ns\/activitystreams|w3id\.org\/security\/)/;
 
 // Font files (rule 18): only in the theme's fonts folder, only real web fonts, each small.
 const FONT_DIR = "src/theme/fonts/";
