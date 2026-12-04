@@ -12,6 +12,7 @@ import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
+import { personNamed } from "./rooms/accounts/offers.tsx";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
@@ -40,10 +41,16 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.json({ error: "database unavailable" }, 503);
     }
   });
-  // Fediverse accounts, WebFinger, NodeInfo and the shared sheet (W0-07). Nobody is findable
-  // until the accounts room hands over its people (the thin thread, W0-11).
-  const fediverse = createFediverse(db, { origin: settings.publicUrl, findPerson: () => null });
+  // Fediverse accounts, WebFinger, NodeInfo and the shared sheet (W0-07).
+  // The accounts room says who goes by each name.
+  const findPerson = async (name: string) => {
+    const person = await personNamed(db, name);
+    return person === null ? null : { name: person.name, displayName: person.name };
+  };
+  const fediverse = createFediverse(db, { origin: settings.publicUrl, findPerson });
   app.use("*", fediverse.middleware);
+  // The front page is the list of posts for now.
+  app.get("/", (c) => c.redirect("/posts"));
   app.get("/health", async (c) => {
     try {
       await db.sql`select 1`;

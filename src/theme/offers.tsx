@@ -106,3 +106,17 @@ export function Field(props: {
     </div>
   );
 }
+
+// A label and a large box for long text, such as the body of a post.
+export function TextArea(props: { label: string; name: string; value?: string }) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  const id = "field-" + props.name;
+  return (
+    <div class="field">
+      <label for={id}>{props.label}</label>
+      <textarea id={id} name={props.name}>
+        {props.value ?? ""}
+      </textarea>
+    </div>
+  );
+}
