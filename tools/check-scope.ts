@@ -16,6 +16,7 @@ export const PROTECTED = [
   "rooms.json",
   "src/app.ts",
   "src/main.ts",
+  "src/rooms.ts",
   "src/core/**",
   "tools/**",
   "journeys/**",

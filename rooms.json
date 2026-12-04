@@ -14,7 +14,8 @@
     { "key": "door-out", "name": "One door for outgoing data (rule 13)" },
     { "key": "events", "name": "Event hub (rule 5)" },
     { "key": "admin-record", "name": "Admin record (rule 7)" },
-    { "key": "adapters", "name": "Adapters for outside services (rule 11)" }
+    { "key": "adapters", "name": "Adapters for outside services (rule 11)" },
+    { "key": "room-kit", "name": "What every room gets, and how rooms plug in" }
   ],
   "shared": [
     { "key": "theme", "folder": "src/theme", "name": "Theme file and page frame (rule 18)" }

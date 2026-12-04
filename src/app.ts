@@ -1,4 +1,5 @@
 // Builds the web app for one copy. Wave 0 cards add the core pieces and rooms here.
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -7,11 +8,21 @@ import type { Database } from "./core/db/offers.ts";
 import { createAuth } from "./core/auth/offers.ts";
 import { createEvents } from "./core/events/offers.ts";
 import { createAdminRecord } from "./core/admin-record/offers.ts";
+import { createDoorIn } from "./core/door-in/offers.ts";
+import { mountRooms, type Room } from "./core/room-kit/offers.ts";
+import { ROOMS } from "./rooms.ts";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
 
-export function createApp(settings: Settings, db: Database): Hono {
+// The room keys in rooms.json, read once.
+function knownRooms(): string[] {
+  const text = readFileSync(join(process.cwd(), "rooms.json"), "utf8");
+  const list = JSON.parse(text) as { rooms: { key: string }[] };
+  return list.rooms.map((room) => room.key);
+}
+
+export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOMS): Hono {
   const app = new Hono();
   // One sign-in piece for this copy, secure only when the public address is secure.
   const secure = new URL(settings.publicUrl).protocol === "https:";
@@ -60,5 +71,16 @@ export function createApp(settings: Settings, db: Database): Hono {
       return c.notFound();
     }
   });
+  // Every room gets the same kit and its own address, /KEY (gap 1, NP35).
+  const kit = {
+    home: settings.publicUrl,
+    look: settings.look,
+    db,
+    auth,
+    doorIn: createDoorIn(db),
+    events,
+    adminRecord,
+  };
+  mountRooms(app, rooms, kit, knownRooms());
   return app;
 }
