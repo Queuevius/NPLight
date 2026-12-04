@@ -5,7 +5,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { Button, Field, LinkButton, TextArea } from "../../theme/offers.tsx";
-import { nameOf, screen } from "../accounts/offers.tsx";
+import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -61,6 +61,52 @@ export async function newestPosts(db: Database, limit = 100): Promise<Post[]> {
   return rows.map(fromRow);
 }
 
+// A tag is # then letters, numbers or _, such as #PDX. Tags are kept lowercase.
+const TAG = /#([\p{L}\p{N}_]{1,50})/gu;
+
+export function tagsIn(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(TAG)) found.add((m[1] ?? "").toLowerCase());
+  return [...found];
+}
+
+async function saveTags(db: Database, id: string, title: string, body: string): Promise<void> {
+  await db.sql`delete from posts_tags where post_id = ${id}`;
+  for (const tag of tagsIn(`${title} ${body}`)) {
+    await db.sql`insert into posts_tags (post_id, tag) values (${id}, ${tag}) on conflict do nothing`;
+  }
+}
+
+// The newest posts carrying a tag.
+export async function postsTagged(db: Database, tag: string, limit = 100): Promise<Post[]> {
+  const rows = await db.sql<Row[]>`
+    select p.id, p.home, p.owner_id, p.title, p.body, p.created_at, p.updated_at
+    from posts_posts p join posts_tags t on t.post_id = p.id
+    where t.tag = ${tag.toLowerCase()} order by p.updated_at desc limit ${limit}
+  `;
+  return rows.map(fromRow);
+}
+
+// The newest posts whose title or text holds the words.
+export async function postsMatching(db: Database, words: string, limit = 100): Promise<Post[]> {
+  const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.sql<Row[]>`
+    select id, home, owner_id, title, body, created_at, updated_at
+    from posts_posts where title ilike ${like} or body ilike ${like}
+    order by updated_at desc limit ${limit}
+  `;
+  return rows.map(fromRow);
+}
+
+// The newest posts one person wrote.
+export async function postsBy(db: Database, personId: string, limit = 100): Promise<Post[]> {
+  const rows = await db.sql<Row[]>`
+    select id, home, owner_id, title, body, created_at, updated_at
+    from posts_posts where owner_id = ${personId} order by updated_at desc limit ${limit}
+  `;
+  return rows.map(fromRow);
+}
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
@@ -76,10 +122,60 @@ function Body(props: { body: string }) {
   return (
     <>
       {parts.map((part) => (
-        <p>{part}</p>
+        <p>
+          <Tagged text={part} />
+        </p>
       ))}
     </>
   );
+}
+
+// Plain text with each #tag turned into a link to that tag's posts.
+function Tagged(props: { text: string }) {
+  const out: (string | ReturnType<typeof TagLink>)[] = [];
+  let last = 0;
+  for (const m of props.text.matchAll(TAG)) {
+    const at = m.index ?? 0;
+    out.push(props.text.slice(last, at));
+    out.push(<TagLink tag={m[1] ?? ""} />);
+    last = at + m[0].length;
+  }
+  out.push(props.text.slice(last));
+  return <>{out}</>;
+}
+
+function TagLink(props: { tag: string }) {
+  return (
+    <a class="tag" href={`/posts?tag=${encodeURIComponent(props.tag.toLowerCase())}`}>
+      #{props.tag}
+    </a>
+  );
+}
+
+// A list of posts with who wrote each and when it changed.
+function PostList(props: { posts: Post[]; names: Map<string, string> }) {
+  if (props.posts.length === 0) return <p>No posts found.</p>;
+  return (
+    <ul class="post-list">
+      {props.posts.map((post) => (
+        <li>
+          <a href={`/posts/${post.id}`}>{post.title}</a>
+          <div class="meta">
+            {props.names.get(post.ownerId) ?? "someone"}, {when(post.updatedAt)}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+async function namesFor(db: Database, posts: Post[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (const id of new Set(posts.map((p) => p.ownerId))) {
+    const name = await nameOf(db, id);
+    if (name !== null) names.set(id, name);
+  }
+  return names;
 }
 
 function PostForm(props: {
@@ -129,28 +225,50 @@ export const room: Room = {
   mount(router, kit) {
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const posts = allowed(actor, "posts.read-public") ? await newestPosts(kit.db) : [];
+      const canRead = allowed(actor, "posts.read-public");
+      const q = (c.req.query("q") ?? "").trim().slice(0, 200);
+      let tag = (c.req.query("tag") ?? "").trim().toLowerCase().slice(0, 50);
+      if (tag === "" && q.startsWith("#")) tag = q.slice(1).toLowerCase();
+      let heading = "All posts";
+      let posts: Post[] = [];
+      if (canRead && tag !== "") {
+        heading = `#${tag}`;
+        posts = await postsTagged(kit.db, tag);
+      } else if (canRead && q !== "") {
+        heading = `Search: ${q}`;
+        posts = await postsMatching(kit.db, q);
+      } else if (canRead) {
+        posts = await newestPosts(kit.db);
+      }
       const canWrite = allowed(actor, "posts.create");
       const body = (
         <>
-          <h1>All posts</h1>
+          <h1>{heading}</h1>
           {canWrite ? (
             <LinkButton href="/posts/new" label="Write a post" />
           ) : (
-            <p>Sign in to write a post.</p>
+            <p>
+              <a href="/accounts/sign-in">Sign in</a> to write a post.
+            </p>
           )}
-          {posts.length === 0 ? <p>No posts yet.</p> : null}
-          <ul class="post-list">
-            {posts.map((post) => (
-              <li>
-                <a href={`/posts/${post.id}`}>{post.title}</a>
-                <div class="meta">Changed {when(post.updatedAt)}</div>
-              </li>
-            ))}
-          </ul>
+          <PostList posts={posts} names={await namesFor(kit.db, posts)} />
         </>
       );
-      return screen(c, kit, "All posts", body);
+      return screen(c, kit, heading, body);
+    });
+
+    router.get("/by/:name", async (c) => {
+      const person = await personNamed(kit.db, c.req.param("name"));
+      if (person === null) return c.notFound();
+      const posts = await postsBy(kit.db, person.personId);
+      const body = (
+        <>
+          <h1>{person.name}</h1>
+          <h2>Posts</h2>
+          <PostList posts={posts} names={new Map([[person.personId, person.name]])} />
+        </>
+      );
+      return screen(c, kit, person.name, body);
     });
 
     router.get("/new", async (c) => {
@@ -190,6 +308,7 @@ export const room: Room = {
         insert into posts_posts (id, home, owner_id, title, body)
         values (${id}, ${ref.home}, ${actor.personId}, ${checked.title}, ${checked.body})
       `;
+      await saveTags(kit.db, id, checked.title, checked.body);
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("posts.created", by, ref, { title: checked.title });
       return c.redirect(`/posts/${id}`, 303);
@@ -206,7 +325,7 @@ export const room: Room = {
         <article>
           <h1>{post.title}</h1>
           <div class="meta">
-            Written by {author}. Changed {when(post.updatedAt)}.
+            Written by <a href={`/posts/by/${author}`}>{author}</a>. Changed {when(post.updatedAt)}.
           </div>
           <Body body={post.body} />
           {canEdit ? (
@@ -263,6 +382,7 @@ export const room: Room = {
             edited_by = ${actor.personId}
         where id = ${post.id}
       `;
+      await saveTags(kit.db, post.id, checked.title, checked.body);
       const by = { personId: actor.personId, throughAssistant: false };
       const ref = makeRef(post.home, post.id);
       await kit.events.emit("posts.edited", by, ref, { title: checked.title });

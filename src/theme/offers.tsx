@@ -33,6 +33,7 @@ export function Page(props: {
   mode?: "light" | "dark";
   view?: string;
   fonts?: "site" | "device";
+  nav?: Child;
   children?: Child;
 }) {
   const mode = props.mode === "dark" ? "dark" : "light";
@@ -51,7 +52,10 @@ export function Page(props: {
       </head>
       <body>
         <header>
-          <a href="/">Needpedia</a>
+          <a class="brand" href="/">
+            Needpedia
+          </a>
+          {props.nav ?? null}
         </header>
         <main>{props.children}</main>
       </body>

@@ -31,11 +31,14 @@ export async function personNamed(
   return row === undefined ? null : { personId: row.person_id, name: row.name };
 }
 
-// The line of links every page shows: where to go, and who is signed in.
+// The links along the top of every page: where to go, a search box, and who is signed in.
 export function Bar(props: { name: string | null }) {
   return (
     <nav class="bar">
       <a href="/posts">All posts</a>
+      <form class="search" method="get" action="/posts">
+        <input name="q" type="search" placeholder="Search or #tag" aria-label="Search" />
+      </form>
       {props.name === null ? (
         <>
           <a href="/accounts/sign-in">Sign in</a>
@@ -44,7 +47,7 @@ export function Bar(props: { name: string | null }) {
       ) : (
         <>
           <a href="/posts/new">Write a post</a>
-          <span>Signed in as {props.name}</span>
+          <a href={`/posts/by/${props.name}`}>{props.name}</a>
           <form method="post" action="/accounts/sign-out">
             <Button label="Sign out" kind="plain" />
           </form>
@@ -65,8 +68,7 @@ export async function screen(c: Context, kit: Kit, title: string, body: Child) {
   const name = await signedInName(c, kit.db);
   return c.html(
     `<!doctype html>${(
-      <Page title={title} lang="en" look={kit.look}>
-        <Bar name={name} />
+      <Page title={title} lang="en" look={kit.look} nav={<Bar name={name} />}>
         {body}
       </Page>
     )}`,
