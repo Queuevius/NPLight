@@ -123,3 +123,32 @@ export function TextArea(props: { label: string; name: string; value?: string })
     </div>
   );
 }
+
+// A label and a drop-down list. Each choice is a value and the words shown for it.
+export function Select(props: {
+  label: string;
+  name: string;
+  choices: { value: string; label: string }[];
+  value?: string;
+}) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  const id = "field-" + props.name;
+  return (
+    <div class="field">
+      <label for={id}>{props.label}</label>
+      <select id={id} name={props.name}>
+        {props.choices.map((c) => (
+          <option value={c.value} selected={c.value === props.value}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+// A value a form sends back without showing it, such as which post a reply belongs to.
+export function Hidden(props: { name: string; value: string }) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  return <input type="hidden" name={props.name} value={props.value} />;
+}

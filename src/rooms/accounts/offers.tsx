@@ -7,6 +7,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { whoIs } from "../../core/auth/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Field, LinkButton, Page } from "../../theme/offers.tsx";
+import { unreadCount } from "../notifications/offers.tsx";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
 
@@ -32,10 +33,11 @@ export async function personNamed(
 }
 
 // The links along the top of every page: where to go, a search box, and who is signed in.
-export function Bar(props: { name: string | null }) {
+export function Bar(props: { name: string | null; unread?: number }) {
   return (
     <nav class="bar">
-      <a href="/posts">All posts</a>
+      <a href="/posts">Posts</a>
+      <a href="/groups">Groups</a>
       <form class="search" method="get" action="/posts">
         <input name="q" type="search" placeholder="Search or #tag" aria-label="Search" />
       </form>
@@ -47,6 +49,10 @@ export function Bar(props: { name: string | null }) {
       ) : (
         <>
           <a href="/posts/new">Write a post</a>
+          <a href="/notifications">
+            Notifications
+            {props.unread === undefined || props.unread === 0 ? "" : ` (${props.unread})`}
+          </a>
           <a href={`/posts/by/${props.name}`}>{props.name}</a>
           <form method="post" action="/accounts/sign-out">
             <Button label="Sign out" kind="plain" />
@@ -66,9 +72,11 @@ export async function signedInName(c: Context, db: Database): Promise<string | n
 // A whole page with the bar on top.
 export async function screen(c: Context, kit: Kit, title: string, body: Child) {
   const name = await signedInName(c, kit.db);
+  const who = whoIs(c);
+  const unread = who === null ? 0 : await unreadCount(kit.db, who.personId);
   return c.html(
     `<!doctype html>${(
-      <Page title={title} lang="en" look={kit.look} nav={<Bar name={name} />}>
+      <Page title={title} lang="en" look={kit.look} nav={<Bar name={name} unread={unread} />}>
         {body}
       </Page>
     )}`,
