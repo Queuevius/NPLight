@@ -111,6 +111,15 @@ test("the Problem page and its Ideas list work like the old site's", async () =>
     page = await open(base, dana, `/posts/${problem}`);
     assert.doesNotMatch(page, /Changed words/);
 
+    // An Idea page: plain black title, Subject - Problem - Idea under it, no chain map,
+    // and Back goes to the problem's Ideas list.
+    const idea = await open(base, dana, `/posts/${ideas[0] ?? ""}`);
+    assert.match(idea, /<h1 class="post-title">/);
+    assert.match(idea, /class="idea-trail"/);
+    assert.match(idea, /Clean Rivers In Portland/);
+    assert.doesNotMatch(idea, /class="map"/);
+    assert.match(idea, new RegExp(`href="/posts/${problem}/ideas"`));
+
     // The Ideas button opens Search set to this problem's ideas, highest rated first.
     const r = await fetch(`${base}/posts/${problem}/ideas`, { redirect: "manual" });
     const ideasList = r.headers.get("location") ?? "";

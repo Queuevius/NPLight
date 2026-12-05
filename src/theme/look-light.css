@@ -1554,3 +1554,9 @@ a.result-points:hover {
     flex-basis: 30%;
   }
 }
+
+/* Under an Idea's title: its Subject - Problem - Idea, as the old site shows it. */
+.idea-trail {
+  margin: var(--space-2);
+  color: var(--color-accent);
+}

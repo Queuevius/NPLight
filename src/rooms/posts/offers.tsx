@@ -1903,7 +1903,7 @@ export const room: Room = {
         <>
           {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
           {note === undefined ? null : <p class="notice">{note}</p>}
-          {map === null || main.type === "subject" ? null : (
+          {map === null || main.type === "subject" || main.type === "idea" ? null : (
             <div class="card slim">
               <ChainMap view={map} here={main.id} />
             </div>
@@ -1950,7 +1950,7 @@ export const room: Room = {
             <h5 class="post-kind">
               {isLayer ? `${kindLabel(post)} of ${main.title}` : `${TYPE_NAMES[post.type]} Post`}
             </h5>
-            <h1 class={`post-title kind-${main.type}`}>
+            <h1 class={main.type === "idea" ? "post-title" : `post-title kind-${main.type}`}>
               {main.private ? (
                 <span title="Private Post">
                   <Icon name="lock" label="Private Post" />{" "}
@@ -1958,6 +1958,23 @@ export const room: Room = {
               ) : null}
               {titleize(shownTitle)}
             </h1>
+            {post.type === "idea" ? (
+              <h5 class="idea-trail">
+                {trail
+                  .filter((p) => p.type === "subject" || p.type === "problem")
+                  .map((p) => (
+                    <>
+                      <a href={`/posts/${p.id}`} title={p.title}>
+                        {titleize(cut(p.title, 30))}
+                      </a>{" "}
+                      -{" "}
+                    </>
+                  ))}
+                <a href={`/posts/${post.id}`} title={post.title}>
+                  {titleize(cut(post.title, 30))}
+                </a>
+              </h5>
+            ) : null}
             {post.groupId === null || !gNames.has(post.groupId) ? null : (
               <p class="group-label">
                 Posted by the group{" "}
