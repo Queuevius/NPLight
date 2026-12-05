@@ -1,0 +1,402 @@
+// Copies content from an old Needpedia (Rails) database into this copy: people, groups, posts
+// (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
+// versions, delete requests, tokens and their replies, who may see private posts, and tracking.
+// Safe to run again: every old record always gets the same ID here, so a second run updates
+// what the first one made instead of making copies. Things made here are never removed.
+// Pictures are not copied (the files live on the old server, not in its database).
+// Use: OLD_DATABASE_URL=... NP_DATABASE_URL=... NP_PUBLIC_URL=... node tools/import-old.ts
+import { createHash } from "node:crypto";
+import postgres from "postgres";
+import { openDatabase } from "../src/core/db/offers.ts";
+
+const oldUrl = process.env["OLD_DATABASE_URL"] ?? "";
+const newUrl = process.env["NP_DATABASE_URL"] ?? "";
+const home = (process.env["NP_PUBLIC_URL"] ?? "").replace(/\/$/, "");
+if (oldUrl === "" || newUrl === "" || home === "") {
+  throw new Error(
+    "Use: OLD_DATABASE_URL=... NP_DATABASE_URL=... NP_PUBLIC_URL=... node tools/import-old.ts",
+  );
+}
+
+const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
+// The same old record always gets the same 26-letter ID here.
+function idFor(kind: string, oldId: number | string): string {
+  const bytes = createHash("sha256").update(`needpedia-old:${kind}:${oldId}`).digest();
+  let out = "";
+  for (let i = 0; i < 26; i += 1) out += ALPHABET[(bytes[i] ?? 0) & 31];
+  return out;
+}
+
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+// The old editor saves web-page markup. This copy keeps plain text, paragraphs split by
+// blank lines.
+// Old token icons (a link to /post_tokens/KIND?id=NUMBER) become this copy's token marks.
+function htmlToText(html: string, tokenIds: Set<number>): string {
+  let s = html.replace(/\r/g, "");
+  s = s.replace(
+    /<a[^>]*href="\/post_tokens\/\w+\?id=(\d+)"[^>]*>[\s\S]*?<\/a>/gi,
+    (_m, n: string) => (tokenIds.has(Number(n)) ? `[[token:${idFor("token", n)}]]` : ""),
+  );
+  s = s.replace(/<br\s*\/?>/gi, "\n");
+  s = s.replace(/<li[^>]*>/gi, "\u2022 ");
+  s = s.replace(/<\/(div|p|li|h[1-6]|blockquote|pre|ul|ol|tr)>/gi, "\n\n");
+  s = s.replace(/<[^>]+>/g, "");
+  s = s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(n) ? String.fromCodePoint(n) : m;
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+  const lines = s.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim());
+  return lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+const TYPES: Record<string, string> = {
+  subject: "subject",
+  problem: "problem",
+  idea: "idea",
+  layer: "layer",
+  quick_share: "quick",
+};
+
+type Row = Record<string, unknown>;
+const num = (v: unknown): number => Number(v);
+const str = (v: unknown): string => (v === null || v === undefined ? "" : String(v));
+
+const old = postgres(oldUrl, { max: 1, onnotice: () => {} });
+const db = openDatabase(newUrl);
+const sql = db.sql;
+const has = async (table: string): Promise<boolean> =>
+  (await old`select 1 from pg_tables where schemaname = 'public' and tablename = ${table}`).length >
+  0;
+const rows = async (table: string, query: () => Promise<Row[]>): Promise<Row[]> =>
+  (await has(table)) ? await query() : [];
+
+const counts: Record<string, number> = {};
+const add = (what: string, n = 1): void => {
+  counts[what] = (counts[what] ?? 0) + n;
+};
+
+// People. Someone whose email already has an account here keeps that account.
+const person = new Map<number, string>();
+for (const u of await old`select id, email, first_name, last_name, admin, master_admin from users order by id`) {
+  const email = str(u["email"]).trim().toLowerCase();
+  if (email === "") continue;
+  const found = await sql<
+    { person_id: string }[]
+  >`select person_id from auth_logins where email = ${email}`;
+  let pid = found[0]?.person_id ?? idFor("user", num(u["id"]));
+  if (found.length === 0) {
+    await sql`
+      insert into auth_logins (person_id, email, password_hash)
+      values (${pid}, ${email}, 'imported: sign in by email link')
+      on conflict do nothing`;
+    const again = await sql<
+      { person_id: string }[]
+    >`select person_id from auth_logins where email = ${email}`;
+    pid = again[0]?.person_id ?? pid;
+  }
+  const named = await sql`select 1 from accounts_people where person_id = ${pid}`;
+  if (named.length === 0) {
+    const want =
+      `${str(u["first_name"])} ${str(u["last_name"])}`.trim() || email.split("@")[0] || "person";
+    let name = want;
+    for (
+      let n = 2;
+      (await sql`select 1 from accounts_people where name = ${name}`).length > 0;
+      n += 1
+    ) {
+      name = `${want} ${n}`;
+    }
+    await sql`insert into accounts_people (person_id, name) values (${pid}, ${name})`;
+  }
+  const level = u["master_admin"] === true ? "master_admin" : u["admin"] === true ? "admin" : null;
+  if (level !== null) {
+    await sql`insert into core_levels (person_id, level) values (${pid}, ${level}) on conflict do nothing`;
+  }
+  person.set(num(u["id"]), pid);
+  add("people");
+}
+const who = (oldUserId: unknown): string | null => person.get(num(oldUserId)) ?? null;
+
+// Groups and who is in them.
+const groupIds = new Set<number>();
+for (const g of await rows("groups", () => old`select id, name, user_id, created_at from groups`)) {
+  const owner = who(g["user_id"]);
+  if (owner === null) continue;
+  await sql`
+    insert into groups_groups (id, name, about, owner_id, join_mode, created_at)
+    values (${idFor("group", num(g["id"]))}, ${str(g["name"]) || "Group"}, '', ${owner}, 'request',
+      ${g["created_at"] as Date})
+    on conflict (id) do update set name = excluded.name, owner_id = excluded.owner_id`;
+  groupIds.add(num(g["id"]));
+  add("groups");
+}
+for (const m of await rows("memberships", () => old`select user_id, group_id from memberships`)) {
+  const pid = who(m["user_id"]);
+  if (pid === null || !groupIds.has(num(m["group_id"]))) continue;
+  await sql`
+    insert into groups_members (group_id, person_id, status)
+    values (${idFor("group", num(m["group_id"]))}, ${pid}, 'member') on conflict do nothing`;
+}
+const groupOf = (v: unknown): string | null =>
+  v !== null && groupIds.has(num(v)) ? idFor("group", num(v)) : null;
+
+// Rich text kept beside records (post bodies, token replies).
+const rich = new Map<string, string>();
+for (const r of await rows(
+  "action_text_rich_texts",
+  () => old`select record_type, record_id, body from action_text_rich_texts where name = 'content'`,
+)) {
+  rich.set(`${str(r["record_type"])}:${num(r["record_id"])}`, str(r["body"]));
+}
+const tokenRows = await rows("post_tokens", () => old`select * from post_tokens order by id`);
+const tokenIds = new Set(tokenRows.map((t) => num(t["id"])));
+
+// Posts. Parents: a Problem sits under its Subject, an Idea under its Problem (or Subject),
+// a Layer under the post it is a layer of.
+const oldPosts = await old`select * from posts order by id`;
+const kept = new Map<number, string>();
+for (const p of oldPosts) {
+  const type = TYPES[str(p["post_type"])];
+  if (type === undefined) add(`not copied yet: ${str(p["post_type"]) || "no type"} posts`);
+  else if (who(p["user_id"]) !== null) kept.set(num(p["id"]), type);
+}
+const postId = (v: unknown): string | null =>
+  v !== null && v !== undefined && kept.has(num(v)) ? idFor("post", num(v)) : null;
+for (const p of oldPosts) {
+  const type = kept.get(num(p["id"]));
+  if (type === undefined) continue;
+  const parent =
+    type === "problem"
+      ? postId(p["subject_id"])
+      : type === "idea"
+        ? (postId(p["problem_id"]) ?? postId(p["subject_id"]))
+        : type === "layer"
+          ? postId(p["post_id"])
+          : null;
+  const body = htmlToText(rich.get(`Post:${num(p["id"])}`) ?? "", tokenIds);
+  await sql`
+    insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at, updated_at,
+      deleted_at, private, curated, group_id, switched_off, editing_off, layers_off)
+    values (${idFor("post", num(p["id"]))}, ${home}, ${who(p["user_id"]) ?? ""}, ${type}, ${parent},
+      ${str(p["title"])}, ${body}, ${p["created_at"] as Date}, ${p["updated_at"] as Date},
+      ${(p["deleted_at"] as Date | null) ?? null}, ${p["private"] === true}, ${p["curated"] === true},
+      ${groupOf(p["group_id"])}, ${p["disabled"] === true}, ${p["editing_disabled"] === true},
+      ${p["layering_disabled"] === true})
+    on conflict (id) do update set post_type = excluded.post_type, parent_id = excluded.parent_id,
+      title = excluded.title, body = excluded.body, updated_at = excluded.updated_at,
+      deleted_at = excluded.deleted_at, private = excluded.private, curated = excluded.curated,
+      group_id = excluded.group_id, switched_off = excluded.switched_off,
+      editing_off = excluded.editing_off, layers_off = excluded.layers_off`;
+  add(`${type} posts`);
+}
+
+// Tags and resource tags.
+for (const t of await rows(
+  "taggings",
+  () =>
+    old`select g.taggable_id, g.context, t.name from taggings g join tags t on t.id = g.tag_id
+      where g.taggable_type = 'Post'`,
+)) {
+  const pid = postId(t["taggable_id"]);
+  const tag = str(t["name"]).trim();
+  if (pid === null || tag === "") continue;
+  if (str(t["context"]) === "resource_tags") {
+    await sql`insert into posts_resource_tags (post_id, tag) values (${pid}, ${tag}) on conflict do nothing`;
+  } else {
+    await sql`insert into posts_tags (post_id, tag) values (${pid}, ${tag}) on conflict do nothing`;
+  }
+  add("tags");
+}
+
+// Comments on posts, with replies kept under the comment they answer.
+const commentPost = new Map<number, string>();
+for (const c of await old`select * from comments where commentable_type = 'Post' order by id`) {
+  const pid = postId(c["commentable_id"]);
+  const by = who(c["user_id"]);
+  if (pid === null || by === null) continue;
+  commentPost.set(num(c["id"]), pid);
+  const parent = c["parent_id"] === null ? null : idFor("comment", num(c["parent_id"]));
+  await sql`
+    insert into posts_comments (id, post_id, person_id, body, at, parent_id, group_id)
+    values (${idFor("comment", num(c["id"]))}, ${pid}, ${by}, ${str(c["body"])}, ${c["created_at"] as Date},
+      ${parent}, ${groupOf(c["group_id"])})
+    on conflict (id) do update set body = excluded.body`;
+  add("comments");
+}
+
+// Points (0 to 5), the LOL button (old rating 6) and likes, one line per person per post.
+const given = new Map<
+  string,
+  { post: string; by: string; score: number | null; lol: boolean; liked: boolean }
+>();
+const slot = (post: string, by: string) => {
+  const key = `${post}:${by}`;
+  const found = given.get(key) ?? { post, by, score: null, lol: false, liked: false };
+  given.set(key, found);
+  return found;
+};
+for (const r of await rows(
+  "ratings",
+  () =>
+    old`select user_id, rating, rateable_id from ratings where rateable_type = 'Post' order by id`,
+)) {
+  const pid = postId(r["rateable_id"]);
+  const by = who(r["user_id"]);
+  if (pid === null || by === null) continue;
+  const g = slot(pid, by);
+  if (num(r["rating"]) === 6) g.lol = true;
+  else if (num(r["rating"]) >= 0 && num(r["rating"]) <= 5) g.score = num(r["rating"]);
+}
+for (const l of await rows(
+  "likes",
+  () => old`select user_id, likeable_id from likes where likeable_type = 'Post'`,
+)) {
+  const pid = postId(l["likeable_id"]);
+  const by = who(l["user_id"]);
+  if (pid !== null && by !== null) slot(pid, by).liked = true;
+}
+for (const g of given.values()) {
+  await sql`
+    insert into reactions_given (post_id, person_id, score, lol, liked)
+    values (${g.post}, ${g.by}, ${g.score}, ${g.lol}, ${g.liked})
+    on conflict (post_id, person_id) do update set score = excluded.score, lol = excluded.lol,
+      liked = excluded.liked`;
+  add("points and likes");
+}
+
+// Old versions of post text.
+const versionPost = new Map<number, string>();
+for (const v of await rows("post_versions", () => old`select * from post_versions order by id`)) {
+  const pid = postId(v["post_id"]);
+  if (pid === null) continue;
+  const post = oldPosts.find((p) => num(p["id"]) === num(v["post_id"]));
+  const by = who(v["user_id"]) ?? who(post?.["user_id"]);
+  if (by === null) continue;
+  versionPost.set(num(v["id"]), pid);
+  await sql`
+    insert into versions_versions (id, post_id, title, body, by_id, at)
+    values (${idFor("version", num(v["id"]))}, ${pid}, ${str(post?.["title"])},
+      ${htmlToText(str(v["content"]), tokenIds)}, ${by}, ${v["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("old versions");
+}
+for (const d of await rows(
+  "deletion_requests",
+  () => old`select * from deletion_requests order by id`,
+)) {
+  const by = who(d["user_id"]);
+  if (by === null || !versionPost.has(num(d["post_version_id"]))) continue;
+  await sql`
+    insert into versions_delete_asks (id, version_id, person_id, reason, at)
+    values (${idFor("delete-ask", num(d["id"]))}, ${idFor("version", num(d["post_version_id"]))}, ${by},
+      ${str(d["reason"])}, ${d["created_at"] as Date})
+    on conflict do nothing`;
+  add("delete requests");
+}
+
+// Flags on posts, comments and versions.
+for (const f of await rows("flags", () => old`select * from flags order by id`)) {
+  const by = who(f["user_id"]);
+  if (by === null) continue;
+  const kind = str(f["flagable_type"]);
+  const target = num(f["flagable_id"]);
+  const fid = idFor("flag", num(f["id"]));
+  if (kind === "Post" && postId(target) !== null) {
+    await sql`
+      insert into reactions_flags (id, post_id, person_id, reason, at)
+      values (${fid}, ${postId(target)}, ${by}, ${str(f["reason"])}, ${f["created_at"] as Date})
+      on conflict do nothing`;
+  } else if (kind === "Comment" && commentPost.has(target)) {
+    await sql`
+      insert into reactions_item_flags (id, item_kind, item_id, post_id, person_id, reason, at)
+      values (${fid}, 'comment', ${idFor("comment", target)}, ${commentPost.get(target) ?? ""}, ${by},
+        ${str(f["reason"])}, ${f["created_at"] as Date})
+      on conflict do nothing`;
+  } else if (kind === "PostVersion" && versionPost.has(target)) {
+    await sql`
+      insert into reactions_item_flags (id, item_kind, item_id, post_id, person_id, reason, at)
+      values (${fid}, 'version', ${idFor("version", target)}, ${versionPost.get(target) ?? ""}, ${by},
+        ${str(f["reason"])}, ${f["created_at"] as Date})
+      on conflict do nothing`;
+  } else continue;
+  add("flags");
+}
+
+// Tokens (notes, questions, debates) and the replies under them.
+const tokenKind = new Map<number, string>();
+for (const t of tokenRows) {
+  const pid = postId(t["post_id"]);
+  const by = who(t["user_id"]);
+  const kind = str(t["post_token_type"]);
+  if (pid === null || by === null || !["note", "question", "debate"].includes(kind)) continue;
+  tokenKind.set(num(t["id"]), kind);
+  await sql`
+    insert into tokens_tokens (id, post_id, person_id, kind, body, at)
+    values (${idFor("token", num(t["id"]))}, ${pid}, ${by}, ${kind}, ${str(t["content"])},
+      ${t["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
+  add("tokens");
+}
+for (const r of await rows(
+  "token_ans_debates",
+  () => old`select * from token_ans_debates order by id`,
+)) {
+  const kind = tokenKind.get(num(r["post_token_id"]));
+  const by = who(r["user_id"]);
+  if (kind === undefined || by === null) continue;
+  const said = str(r["debate_type"]);
+  const side =
+    kind !== "debate" ? "answer" : ["for", "against", "neutral"].includes(said) ? said : "neutral";
+  const text = rich.get(`TokenAnsDebate:${num(r["id"])}`);
+  await sql`
+    insert into tokens_replies (id, token_id, person_id, side, body, at)
+    values (${idFor("token-reply", num(r["id"]))}, ${idFor("token", num(r["post_token_id"]))}, ${by}, ${side},
+      ${text === undefined ? str(r["content"]) : htmlToText(text, tokenIds)}, ${r["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
+  add("token replies");
+}
+
+// Who may see each private post, and who tracks which posts.
+for (const u of await rows(
+  "user_private_posts",
+  () => old`select user_id, post_id from user_private_posts`,
+)) {
+  const pid = postId(u["post_id"]);
+  const by = who(u["user_id"]);
+  if (pid === null || by === null) continue;
+  await sql`insert into posts_people (post_id, person_id, role) values (${pid}, ${by}, 'see') on conflict do nothing`;
+}
+for (const u of await rows("user_posts", () => old`select user_id, post_id from user_posts`)) {
+  const pid = postId(u["post_id"]);
+  const by = who(u["user_id"]);
+  if (pid === null || by === null) continue;
+  await sql`insert into notifications_tracks (person_id, post_id) values (${by}, ${pid}) on conflict do nothing`;
+  add("tracking");
+}
+const pics = await rows(
+  "active_storage_attachments",
+  () => old`select count(*)::int as n from active_storage_attachments where record_type = 'Post'`,
+);
+if (num(pics[0]?.["n"] ?? 0) > 0) add("not copied yet: pictures", num(pics[0]?.["n"]));
+
+console.log(
+  "Imported: " +
+    Object.entries(counts)
+      .map(([k, v]) => `${v} ${k}`)
+      .join(", "),
+);
+await old.end();
+await db.close();

@@ -419,7 +419,8 @@ function when(at: Date): string {
 function kindLabel(post: Post): string {
   if (post.type === "layer") {
     if ((post.layerKind ?? "").startsWith("group-")) return "Group layer";
-    return `${LAYER_NAMES[post.layerKind ?? ""] ?? "Discussion"} layer`;
+    if (post.layerKind === null) return "Layer";
+    return `${LAYER_NAMES[post.layerKind] ?? "Discussion"} layer`;
   }
   return TYPE_NAMES[post.type] + (post.private ? " (private)" : "");
 }
@@ -645,12 +646,12 @@ function titleize(text: string): string {
   );
 }
 
-// The Layers drop-down, as on the old site: the main post, then each layer to open or start.
+// The Layers drop-down, as on the old site: back to the main post (when on a layer), Add Layer,
+// then each layer by its title.
 function LayerMenu(props: {
   main: Post;
   onLayer: boolean;
-  layers: { id: string; layer_kind: string }[];
-  groups: { id: string; name: string }[];
+  layers: { id: string; title: string }[];
 }) {
   if (props.main.layersOff) {
     return (
@@ -659,8 +660,6 @@ function LayerMenu(props: {
       </span>
     );
   }
-  const has = new Set(props.layers.map((l) => l.layer_kind));
-  const link = (kind: string) => `/posts/${props.main.id}/layer?kind=${kind}`;
   return (
     <details class="drop">
       <summary class="button button-plain small">
@@ -672,15 +671,9 @@ function LayerMenu(props: {
             Default Layer
           </a>
         ) : null}
-        {LAYER_KINDS.map((k) => (
-          <a href={link(k)}>
-            {LAYER_NAMES[k]} layer{has.has(k) ? "" : " (add)"}
-          </a>
-        ))}
-        {props.groups.map((g) => (
-          <a href={link(`group-${g.id}`)}>
-            {g.name} layer{has.has(`group-${g.id}`) ? "" : " (add)"}
-          </a>
+        <a href={`/posts/new?type=layer&parent=${props.main.id}`}>Add Layer</a>
+        {props.layers.map((l) => (
+          <a href={`/posts/${l.id}`}>{l.title}</a>
         ))}
       </div>
     </details>
@@ -691,7 +684,6 @@ const NEW_CHOICES = [
   { value: "subject", label: "Subject: a topic that problems sit under" },
   { value: "quick", label: "Quick share: a post on its own" },
 ];
-const LAYER_CHOICES = LAYER_KINDS.map((k) => ({ value: k, label: LAYER_NAMES[k] ?? k }));
 
 // The N, ? and D buttons above the text while editing, as on the old site's editor: each puts
 // a token at the cursor. Saving makes the token and opens its page to write it.
@@ -727,7 +719,6 @@ function PostForm(props: {
   values: FormValues;
   type?: PostType | undefined;
   parent?: Post | null | undefined;
-  layerKind?: string | undefined;
   problem?: string | undefined;
   blocked?: string | undefined;
   owner?: boolean | undefined;
@@ -757,14 +748,6 @@ function PostForm(props: {
           <Hidden name="type" value={type} />
         )}
         {parent === null ? null : <Hidden name="parent" value={parent.id} />}
-        {type === "layer" && isNew ? (
-          <Select
-            label="Kind of layer"
-            name="layer"
-            choices={LAYER_CHOICES}
-            value={props.layerKind ?? "discussion"}
-          />
-        ) : null}
         <Field label="Title" name="title" value={v.title} />
         {isNew ? null : <TokenTools />}
         <TextArea label="Post" name="body" value={v.body} big />
@@ -1586,9 +1569,6 @@ export const room: Room = {
       const body = text(form, "body");
       const type = asType(text(form, "type"));
       const parent = await openPost(kit.db, actor, text(form, "parent"), true);
-      const layerKind = (LAYER_KINDS as readonly string[]).includes(text(form, "layer"))
-        ? text(form, "layer")
-        : "discussion";
       const values: FormValues = {
         title,
         body,
@@ -1610,7 +1590,6 @@ export const room: Room = {
             values={values}
             type={type}
             parent={parent}
-            layerKind={layerKind}
             problem={problem === "" ? undefined : problem}
             blocked={blocked}
             myGroups={myGroups}
@@ -1634,7 +1613,7 @@ export const room: Room = {
         insert into posts_posts
           (id, home, owner_id, post_type, parent_id, layer_kind, title, body, group_id)
         values (${id}, ${ref.home}, ${actor.personId}, ${type}, ${parentId},
-          ${type === "layer" ? layerKind : null}, ${checked.title}, ${checked.body}, ${groupId})
+          ${null}, ${checked.title}, ${checked.body}, ${groupId})
       `;
       await saveTags(kit.db, id, checked.title, checked.body);
       await saveVersion(kit.db, id, checked.title, checked.body, actor.personId);
@@ -1706,9 +1685,10 @@ export const room: Room = {
       const allEntries = [...comments.entries, ...[...sections.values()].flat()];
       const versions = await versionsOf(kit.db, post.id);
       const tokens = await tokensOf(kit.db, post.id);
-      const layers = await kit.db.sql<{ id: string; layer_kind: string }[]>`
-        select id, layer_kind from posts_posts
+      const layers = await kit.db.sql<{ id: string; title: string }[]>`
+        select id, title from posts_posts
         where parent_id = ${main.id} and post_type = 'layer' and deleted_at is null
+        order by created_at
       `;
       const names = await namesFor(kit.db, [
         post.ownerId,
@@ -1794,7 +1774,7 @@ export const room: Room = {
                       Edit
                     </a>
                   ) : null}
-                  <LayerMenu main={main} onLayer={false} layers={layers} groups={myGroups} />
+                  <LayerMenu main={main} onLayer={false} layers={layers} />
                 </div>
               </div>
             </div>
@@ -1931,7 +1911,7 @@ export const room: Room = {
                     Edit
                   </a>
                 ) : null}
-                <LayerMenu main={main} onLayer={isLayer} layers={layers} groups={myGroups} />
+                <LayerMenu main={main} onLayer={isLayer} layers={layers} />
               </div>
             </div>
           </div>
