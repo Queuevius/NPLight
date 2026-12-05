@@ -351,3 +351,29 @@ a.tag {
     min-width: 2.75rem;
   }
 }
+
+/* The chain map at the top of a post: a small tree of the subject, problems and ideas. */
+.map {
+  font-size: var(--text-small);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.map ul {
+  list-style: none;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+}
+
+.map > ul {
+  padding-inline-start: 0;
+}
+
+.layer-picker .field {
+  flex-direction: row;
+  align-items: center;
+  margin-block: var(--space-2);
+}

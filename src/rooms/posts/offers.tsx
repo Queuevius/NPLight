@@ -10,6 +10,7 @@ import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
 import { saveVersion, versionById } from "../versions/offers.tsx";
 import { ReactionBox, averagesOf, summaryOf } from "../reactions/offers.tsx";
 import { TrackButton, isTracking } from "../notifications/offers.tsx";
+import { groupsOf } from "../groups/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -38,6 +39,23 @@ const LAYER_NAMES: Record<string, string> = {
   identity: "Identity",
   nvc: "NVC",
 };
+
+// A layer kind is one of the kinds above, or a group's own layer: "group-" then its ID.
+function isLayerKind(kind: string): boolean {
+  return (LAYER_KINDS as readonly string[]).includes(kind) || /^group-[0-9a-z]{26}$/.test(kind);
+}
+
+// The layer of a post for one kind, or null when nobody has started it yet.
+async function layerOf(db: Database, mainId: string, kind: string): Promise<Post | null> {
+  const rows = await db.sql<Row[]>`
+    select * from posts_posts
+    where parent_id = ${mainId} and post_type = 'layer' and layer_kind = ${kind}
+      and deleted_at is null
+    order by created_at limit 1
+  `;
+  const row = rows[0];
+  return row === undefined ? null : fromRow(row);
+}
 
 export type Post = {
   id: string;
@@ -175,7 +193,10 @@ function when(at: Date): string {
 }
 
 function kindLabel(post: Post): string {
-  if (post.type === "layer") return `${LAYER_NAMES[post.layerKind ?? ""] ?? "Discussion"} layer`;
+  if (post.type === "layer") {
+    if ((post.layerKind ?? "").startsWith("group-")) return "Group layer";
+    return `${LAYER_NAMES[post.layerKind ?? ""] ?? "Discussion"} layer`;
+  }
   return TYPE_NAMES[post.type];
 }
 
@@ -243,6 +264,115 @@ async function namesFor(db: Database, ids: string[]): Promise<Map<string, string
     if (name !== null) names.set(id, name);
   }
   return names;
+}
+
+// How many posts of each level the map shows before saying how many more there are.
+const MAP_LIMIT = 8;
+
+type MapView = {
+  subject: Post | null;
+  problems: Post[];
+  moreProblems: number;
+  problem: Post | null;
+  ideas: Post[];
+  moreIdeas: number;
+};
+
+// The part of the Subject, Problem and Idea tree around a post.
+async function mapAround(db: Database, post: Post, trail: Post[]): Promise<MapView | null> {
+  const chain = [...trail, post];
+  const subject = chain.find((p) => p.type === "subject") ?? null;
+  const problem = chain.find((p) => p.type === "problem") ?? null;
+  if (subject === null && problem === null) return null;
+  const allProblems = subject === null ? [] : await childrenOf(db, subject.id, "problem");
+  const shownProblems = allProblems.slice(0, MAP_LIMIT);
+  if (problem !== null && !shownProblems.some((p) => p.id === problem.id)) {
+    shownProblems.push(problem);
+  }
+  let ideas = problem === null ? [] : await childrenOf(db, problem.id, "idea");
+  const scores = await averagesOf(
+    db,
+    ideas.map((p) => p.id),
+  );
+  ideas = [...ideas].sort((a, b) => (scores.get(b.id) ?? -1) - (scores.get(a.id) ?? -1));
+  const idea = chain.find((p) => p.type === "idea") ?? null;
+  const shownIdeas = ideas.slice(0, MAP_LIMIT);
+  if (idea !== null && !shownIdeas.some((p) => p.id === idea.id)) shownIdeas.push(idea);
+  return {
+    subject,
+    problems: shownProblems,
+    moreProblems: Math.max(0, allProblems.length - shownProblems.length),
+    problem,
+    ideas: shownIdeas,
+    moreIdeas: Math.max(0, ideas.length - shownIdeas.length),
+  };
+}
+
+function MapLink(props: { post: Post; here: string }) {
+  return props.post.id === props.here ? (
+    <span class="chosen">{props.post.title}</span>
+  ) : (
+    <a href={`/posts/${props.post.id}`}>{props.post.title}</a>
+  );
+}
+
+// The chain map: the subject, its problems, and the ideas under the problem on the chain.
+function ChainMap(props: { view: MapView; here: string }) {
+  const v = props.view;
+  const ideas = (
+    <ul>
+      {v.ideas.map((i) => (
+        <li>
+          <span class="kind">Idea</span> <MapLink post={i} here={props.here} />
+        </li>
+      ))}
+      {v.moreIdeas > 0 ? <li class="meta">and {v.moreIdeas} more ideas</li> : null}
+    </ul>
+  );
+  const problems = (
+    <ul>
+      {v.problems.map((p) => (
+        <li>
+          <span class="kind">Problem</span> <MapLink post={p} here={props.here} />
+          {v.problem !== null && p.id === v.problem.id ? ideas : null}
+        </li>
+      ))}
+      {v.moreProblems > 0 ? <li class="meta">and {v.moreProblems} more problems</li> : null}
+    </ul>
+  );
+  return (
+    <nav class="map" aria-label="Where this post sits">
+      {v.subject === null ? (
+        problems
+      ) : (
+        <ul>
+          <li>
+            <span class="kind">Subject</span> <MapLink post={v.subject} here={props.here} />
+            {problems}
+          </li>
+        </ul>
+      )}
+    </nav>
+  );
+}
+
+// The drop-down that moves between the main post and its layers.
+function LayerPicker(props: {
+  mainId: string;
+  current: string;
+  groups: { id: string; name: string }[];
+}) {
+  const choices = [
+    { value: "main", label: "Main post" },
+    ...LAYER_KINDS.map((k) => ({ value: k as string, label: `${LAYER_NAMES[k] ?? k} layer` })),
+    ...props.groups.map((g) => ({ value: `group-${g.id}`, label: `${g.name} (group layer)` })),
+  ];
+  return (
+    <form class="row layer-picker" method="get" action={`/posts/${props.mainId}/layer`}>
+      <Select label="Layer" name="kind" choices={choices} value={props.current} />
+      <Button label="Go" kind="plain" />
+    </form>
+  );
 }
 
 const NEW_CHOICES = [
@@ -486,13 +616,26 @@ export const room: Room = {
       const post = await postById(kit.db, c.req.param("id"));
       if (post === null || !allowed(actor, "posts.read-public")) return c.notFound();
       const holder = { ownerId: post.ownerId, members: [] };
-      const canEdit = allowed(actor, "posts.edit-public", holder);
+      const myGroups = actor.personId === null ? [] : await groupsOf(kit.db, actor.personId);
+      // A layer is a full copy of its main post for one kind of voice or one group.
+      const isLayer = post.type === "layer";
+      const main = isLayer ? await postById(kit.db, post.parentId ?? "") : post;
+      if (main === null) return c.notFound();
+      const groupKind = isLayer && (post.layerKind ?? "").startsWith("group-");
+      const inGroup = myGroups.some((g) => `group-${g.id}` === post.layerKind);
+      const canEdit = allowed(actor, "posts.edit-public", holder) && (!groupKind || inGroup);
       const canDelete = allowed(actor, "posts.delete-own", holder);
       const canWrite = allowed(actor, "posts.create");
-      const trail = await trailOf(kit.db, post);
-      const layers = await childrenOf(kit.db, post.id, "layer");
-      const childType: PostType | null =
-        post.type === "subject" ? "problem" : post.type === "problem" ? "idea" : null;
+      const trail = await trailOf(kit.db, main);
+      const map = await mapAround(kit.db, main, trail);
+      const layers: Post[] = [];
+      const childType: PostType | null = isLayer
+        ? null
+        : post.type === "subject"
+          ? "problem"
+          : post.type === "problem"
+            ? "idea"
+            : null;
       let children = childType === null ? [] : await childrenOf(kit.db, post.id, childType);
       const scores = await averagesOf(
         kit.db,
@@ -522,16 +665,18 @@ export const room: Room = {
       const childName = childType === null ? "" : TYPE_NAMES[childType];
       const body = (
         <article>
-          {trail.length === 0 ? null : (
-            <p class="trail">
-              {trail.map((p, i) => (
-                <>
-                  {i > 0 ? " / " : ""}
-                  <a href={`/posts/${p.id}`}>{p.title}</a>
-                </>
-              ))}
+          {map === null ? null : <ChainMap view={map} here={main.id} />}
+          <LayerPicker
+            mainId={main.id}
+            current={isLayer ? (post.layerKind ?? "main") : "main"}
+            groups={myGroups}
+          />
+          {isLayer ? (
+            <p class="notice">
+              {kindLabel(post)} of <a href={`/posts/${main.id}`}>{main.title}</a>. It has everything
+              the main post has, kept separate for this group of people.
             </p>
-          )}
+          ) : null}
           <p class="kind">{kindLabel(post)}</p>
           <h1>{post.title}</h1>
           <div class="meta">
@@ -564,17 +709,6 @@ export const room: Room = {
             </section>
           )}
           <section class="panel">
-            <h2>Layers</h2>
-            <PostList posts={layers} names={names} />
-            {canWrite ? (
-              <LinkButton
-                href={`/posts/new?type=layer&parent=${post.id}`}
-                label="Add a layer"
-                kind="plain"
-              />
-            ) : null}
-          </section>
-          <section class="panel">
             <h2>Comments</h2>
             {comments.length === 0 ? <p>No comments yet.</p> : null}
             {comments.map((x) => (
@@ -595,6 +729,41 @@ export const room: Room = {
         </article>
       );
       return screen(c, kit, post.title, body);
+    });
+
+    // Opens a post's layer of one kind, starting it as a copy of the main post if needed.
+    router.get("/:id/layer", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      let main = await postById(kit.db, c.req.param("id"));
+      if (main !== null && main.type === "layer")
+        main = await postById(kit.db, main.parentId ?? "");
+      if (main === null) return c.notFound();
+      const kind = c.req.query("kind") ?? "main";
+      if (kind === "main" || !isLayerKind(kind)) return c.redirect(`/posts/${main.id}`, 303);
+      const found = await layerOf(kit.db, main.id, kind);
+      if (found !== null) return c.redirect(`/posts/${found.id}`, 303);
+      if (!allowed(actor, "posts.create") || actor.personId === null)
+        return c.redirect("/accounts/sign-in", 303);
+      if (kind.startsWith("group-")) {
+        const mine = await groupsOf(kit.db, actor.personId);
+        if (!mine.some((g) => `group-${g.id}` === kind))
+          return c.redirect(`/posts/${main.id}`, 303);
+      }
+      const id = newId();
+      const ref = makeRef(kit.home, id);
+      await kit.db.sql`
+        insert into posts_posts (id, home, owner_id, post_type, parent_id, layer_kind, title, body)
+        values (${id}, ${ref.home}, ${actor.personId}, 'layer', ${main.id}, ${kind},
+          ${main.title}, ${main.body})
+      `;
+      await saveTags(kit.db, id, main.title, main.body);
+      await saveVersion(kit.db, id, main.title, main.body, actor.personId);
+      await kit.events.emit("posts.created", by(actor), ref, { title: main.title, type: "layer" });
+      await kit.events.emit("posts.layer-added", by(actor), makeRef(main.home, main.id), {
+        title: main.title,
+        link: `/posts/${id}`,
+      });
+      return c.redirect(`/posts/${id}`, 303);
     });
 
     router.get("/:id/edit", async (c) => {

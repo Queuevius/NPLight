@@ -110,6 +110,8 @@ export type Auth = {
   middleware: MiddlewareHandler;
   addLogin(email: string, password: string): Promise<string | null>;
   signIn(c: Context, email: string, password: string): Promise<string | null>;
+  makeSignInCode(personId: string): Promise<string>;
+  signInWithCode(c: Context, code: string): Promise<string | null>;
   signOut(c: Context): Promise<void>;
   devices(c: Context): Promise<Device[]>;
   nameDevice(c: Context, deviceId: string, name: string): Promise<boolean>;
@@ -269,21 +271,48 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     const ok = await verifyPassword(password, login.password_hash);
     if (!ok) return null;
     // Two-step login will go here in a later wave.
+    await startSession(c, login.person_id, login.sign_out_on_close);
+    return login.person_id;
+  };
+
+  // Starts a session for a person on this browser, after their identity is proven.
+  const startSession = async (c: Context, personId: string, endsWithBrowser: boolean) => {
     const at = now();
-    const deviceId = await deviceFor(c, login.person_id, at);
+    const deviceId = await deviceFor(c, personId, at);
     const token = freshSecret();
     const sessionId = newId();
-    const endsWithBrowser = login.sign_out_on_close;
     const expires = sessionEndsAt(at, endsWithBrowser);
     await db.sql`
       insert into auth_sessions
         (id, token_hash, person_id, device_id, ends_with_browser, renewed_at, expires_at)
       values
-        (${sessionId}, ${sha256Hex(token)}, ${login.person_id}, ${deviceId}, ${endsWithBrowser}, ${at}, ${expires})
+        (${sessionId}, ${sha256Hex(token)}, ${personId}, ${deviceId}, ${endsWithBrowser}, ${at}, ${expires})
     `;
     sendSession(c, token, endsWithBrowser, options);
-    signedIn.set(c.req.raw, { personId: login.person_id, sessionId, deviceId });
-    return login.person_id;
+    signedIn.set(c.req.raw, { personId, sessionId, deviceId });
+  };
+
+  // Makes a one-time sign-in link code for a person. Only the code's hash is stored.
+  const makeSignInCode = async (personId: string): Promise<string> => {
+    const code = freshSecret();
+    await db.sql`
+      insert into auth_link_codes (code_hash, person_id) values (${sha256Hex(code)}, ${personId})
+    `;
+    return code;
+  };
+
+  // Signs in with a one-time link code, which then stops working. Codes last one day.
+  const signInWithCode = async (c: Context, code: string): Promise<string | null> => {
+    const at = now();
+    const rows = await db.sql<{ person_id: string }[]>`
+      delete from auth_link_codes
+      where code_hash = ${sha256Hex(code)} and made_at > ${new Date(at.getTime() - BROWSER_CLOSE_MS)}
+      returning person_id
+    `;
+    const row = rows[0];
+    if (row === undefined) return null;
+    await startSession(c, row.person_id, false);
+    return row.person_id;
   };
 
   const signOut = async (c: Context): Promise<void> => {
@@ -385,6 +414,8 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     middleware,
     addLogin,
     signIn,
+    makeSignInCode,
+    signInWithCode,
     signOut,
     devices,
     nameDevice,

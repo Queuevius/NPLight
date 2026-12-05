@@ -195,6 +195,21 @@ export const room: Room = {
       return c.redirect("/posts", 303);
     });
 
+    // A one-time sign-in link, made by tools/admin.ts. It keeps this browser signed in.
+    router.get("/link/:code", async (c) => {
+      const personId = await kit.auth.signInWithCode(c, c.req.param("code"));
+      if (personId === null) {
+        const body = (
+          <>
+            <h1>Link used up</h1>
+            <p>This sign-in link was already used or is more than a day old.</p>
+          </>
+        );
+        return screen(c, kit, "Link used up", body);
+      }
+      return c.redirect("/posts", 303);
+    });
+
     router.post("/sign-out", async (c) => {
       await kit.auth.signOut(c);
       return c.redirect("/posts", 303);
