@@ -1,140 +1,228 @@
-/* The light look: a bright page with reading labels. Standing still. */
-/* Every value comes from a setting in theme.css (rule 18). Logical sides only. */
+/* Needpedia look (NP40): the old site's white icon bar, light page and Bootstrap-style cards.
+   This is the light look. The rich look still adds its own bracket corners on top. */
+
+:root,
+:root[data-mode="dark"] {
+  --font-body: Poppins, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-label: Poppins, "Segoe UI", Roboto, system-ui, sans-serif;
+  --color-page: #ffffff;
+  --color-text: #343a40;
+  --color-muted: #6c757d;
+  --color-line: #dee2e6;
+  --color-accent: #007bff;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #0069d9;
+  --color-accent-soft: #e7f1ff;
+  --color-danger: #dc3545;
+  --color-danger-soft: #f8d7da;
+  --color-focus: #005cbf;
+  --color-mark: #ffe9a8;
+  --line-height: 1.6;
+  --text-base: 1rem;
+  --text-small: 0.875rem;
+  --text-large: 1.25rem;
+  --text-title: 2rem;
+  --label-space: 0;
+  --button-height: 2.25rem;
+  --button-pad: 0.75rem;
+  --round: 0.25rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+  --width-page: 56rem;
+  --picture-height: 11rem;
+  --color-overlay: rgba(15, 23, 42, 0.7);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
 body {
   margin: 0;
-  background: var(--color-page);
+  background: #f2f3f7;
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: var(--text-base);
   line-height: var(--line-height);
 }
 
-header,
-main,
-footer {
-  max-width: var(--width-page);
-  margin-inline: auto;
-  padding-block: var(--space-3);
-  padding-inline: var(--space-3);
+a {
+  color: var(--color-accent);
+  text-decoration: none;
 }
 
+a:hover {
+  color: var(--color-accent-hover);
+  text-decoration: underline;
+}
+
+/* The old site's white sticky icon bar. */
 header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--color-page);
+  border-bottom: 1px solid var(--color-line);
+  padding: 0.5rem 1rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  border-block-end: 1px solid var(--color-line);
 }
 
-footer {
-  border-block-start: 1px solid var(--color-line);
-  color: var(--color-muted);
-  font-size: var(--text-small);
+header .brand {
   font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
-}
-
-/* The site name reads as a screen label. */
-header a {
-  font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
-  text-decoration: none;
+  font-weight: 700;
+  font-size: var(--text-large);
   color: var(--color-text);
+}
+
+/* One centred, wrapping row of top links, like the old site. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.bar a {
+  font-size: var(--text-small);
+  color: var(--color-text);
+}
+
+.bar a:hover {
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+.bar .search input {
+  min-height: 2rem;
+  padding-inline: var(--space-2);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  font-family: var(--font-body);
+  font-size: var(--text-small);
+  background: var(--color-page);
+  color: var(--color-text);
+}
+
+.bar form {
+  display: inline;
+}
+
+.bar .button {
+  min-height: 2rem;
+  padding-block: 0.25rem;
+  font-size: var(--text-small);
+}
+
+/* Page column, centred with breathing room. */
+main {
+  max-width: var(--width-page);
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-3);
 }
 
 h1 {
   font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
+  font-weight: 700;
   font-size: var(--text-title);
-  line-height: var(--line-height);
-  margin-block: var(--space-4) var(--space-3);
+  line-height: 1.25;
+  margin-block: var(--space-4) var(--space-2);
+  color: var(--color-text);
 }
 
 h2 {
   font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
+  font-weight: 600;
   font-size: var(--text-large);
   line-height: var(--line-height);
   margin-block: var(--space-4) var(--space-2);
+  color: var(--color-text);
+}
+
+h3 {
+  font-family: var(--font-label);
+  font-weight: 600;
+  font-size: var(--text-base);
+  margin-block: var(--space-2);
 }
 
 p {
-  margin-block: var(--space-3);
+  margin-block: var(--space-2);
 }
 
-a {
-  color: var(--color-accent);
-  text-decoration: underline;
-}
-
-/* Buttons: big, with two corners cut off like a ship's screen. */
+/* Bootstrap-style buttons, small and rounded like the old site's. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: var(--button-height);
-  padding-block: var(--space-2);
+  padding-block: 0.375rem;
   padding-inline: var(--button-pad);
-  border: 1px solid var(--color-accent);
+  border: 1px solid transparent;
+  border-radius: var(--round);
   font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
   font-size: var(--text-small);
-  line-height: var(--line-height);
+  line-height: 1.5;
   text-decoration: none;
   text-align: center;
   cursor: pointer;
   user-select: text;
-  clip-path: polygon(
-    var(--cut) 0,
-    100% 0,
-    100% calc(100% - var(--cut)),
-    calc(100% - var(--cut)) 100%,
-    0 100%,
-    0 var(--cut)
-  );
+  background: #e9ecef;
+  color: #495057;
+  border-color: #ced4da;
 }
 
-/* The same cut, mirrored for right to left. */
-[dir="rtl"] .button {
-  clip-path: polygon(
-    calc(100% - var(--cut)) 0,
-    100% var(--cut),
-    100% 100%,
-    var(--cut) 100%,
-    0 calc(100% - var(--cut)),
-    0 0
-  );
+.button:hover {
+  text-decoration: none;
 }
 
 .button-main {
   background: var(--color-accent);
+  border-color: var(--color-accent);
   color: var(--color-accent-text);
 }
 
 .button-main:hover {
   background: var(--color-accent-hover);
+  border-color: var(--color-accent-hover);
   color: var(--color-accent-text);
 }
 
 .button-plain {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  border-color: var(--color-accent-soft);
+  background: #e9ecef;
+  border-color: #ced4da;
+  color: #495057;
+}
+
+.button-plain:hover {
+  background: #d3d9df;
+  border-color: #c1c7cd;
 }
 
 .button-danger {
-  background: var(--color-danger-soft);
-  color: var(--color-danger);
-  border-color: var(--color-danger-soft);
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+  color: #ffffff;
 }
 
-/* A field is a label above a full width box. */
+.button-danger:hover {
+  background: #bd2130;
+  border-color: #b21f2d;
+  color: #ffffff;
+}
+
+/* A field is a label above a full-width box. */
 .field {
   display: flex;
   flex-direction: column;
@@ -143,9 +231,6 @@ a {
 }
 
 .field label {
-  font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
   color: var(--color-text);
   font-size: var(--text-small);
 }
@@ -153,7 +238,7 @@ a {
 .field input,
 .field textarea,
 .field select {
-  min-height: var(--button-height);
+  min-height: 2.5rem;
   padding-block: var(--space-2);
   padding-inline: var(--space-3);
   border: 1px solid var(--color-line);
@@ -165,7 +250,11 @@ a {
   line-height: var(--line-height);
 }
 
-/* A clear ring on anything you can tab to. */
+.field textarea {
+  min-height: 14rem;
+  resize: vertical;
+}
+
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
@@ -174,86 +263,33 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
-/* A button's clip-path would cut an outer ring, so draw its ring inside. */
 .button:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--color-focus);
+  outline: 2px solid var(--color-focus);
 }
 
-/* Right to left: a typewriter font breaks Arabic and Urdu letters apart,
-   so those labels use the body font with ordinary spacing. */
-[dir="rtl"] .button,
-[dir="rtl"] .field label,
-[dir="rtl"] header a,
-[dir="rtl"] h1,
-[dir="rtl"] h2,
-[dir="rtl"] footer {
-  font-family: var(--font-body);
-  letter-spacing: normal;
-}
-
-/* Room for a whole post. */
-.field textarea {
-  min-height: 16rem;
-  resize: vertical;
-}
-
-/* The site name, larger than the links beside it. */
-header .brand {
-  font-size: var(--text-large);
-  font-weight: 700;
-}
-
-/* The links along the top of every page. */
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-}
-
-.bar a {
-  font-size: var(--text-small);
-}
-
-.bar a:hover {
-  color: var(--color-accent);
-}
-
-.bar .search input {
-  min-height: 2.25rem;
-  padding-inline: var(--space-2);
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
-  font-family: var(--font-body);
-  font-size: var(--text-small);
-}
-
-.bar .button {
-  min-height: 2.25rem;
-  font-size: var(--text-small);
-}
-
-/* A tag inside a post, such as #PDX. */
-a.tag {
-  font-family: var(--font-label);
-  text-decoration: none;
-}
-
-.bar form {
-  display: inline;
-}
-
-/* A short message after a form, such as a refusal. */
+/* Message banners and notices. */
 .notice {
   padding: var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
+  background: var(--color-page);
 }
 
-/* Small grey details, such as who wrote a post and when. */
+.notice.warning,
+.warning {
+  border-color: #f5c6cb;
+  background: var(--color-danger-soft);
+  color: #721c24;
+}
+
+.warning h2 {
+  margin-block-start: 0;
+}
+
+/* Grey detail lines. */
 .meta {
   font-size: var(--text-small);
+  color: var(--color-muted);
 }
 
 .post-list {
@@ -263,36 +299,39 @@ a.tag {
 
 .post-list li {
   margin-block: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-page);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
 }
 
-/* A box of related things on a post page, such as its ideas or its layers. */
-.panel {
+/* A card, like the old site's ui-block shadow-lg rounded. */
+.panel,
+.post-box {
   margin-block: var(--space-4);
   padding: var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
+  background: var(--color-page);
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08);
 }
 
 .panel h2 {
   margin-block-start: 0;
 }
 
-/* The chain a post sits in, such as Subject, then Problem, then Idea. */
-.trail {
-  font-size: var(--text-small);
-  color: var(--color-muted);
-}
-
-/* A small word naming a post type, such as IDEA. */
+.trail,
 .kind {
-  font-family: var(--font-label);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
   font-size: var(--text-small);
   color: var(--color-muted);
 }
 
-/* A row of small forms side by side, such as rating buttons. */
+.kind {
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* Rows of small forms side by side. */
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -305,7 +344,7 @@ a.tag {
 }
 
 .row .button {
-  min-height: 2.25rem;
+  min-height: 2rem;
   font-size: var(--text-small);
 }
 
@@ -317,96 +356,100 @@ a.tag {
   font-weight: 700;
 }
 
-/* Phones: the bar wraps under the site name, the search box takes a full line,
-   and buttons stay big enough to tap. */
-@media (max-width: 640px) {
-  header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .bar {
-    gap: var(--space-2) var(--space-3);
-  }
-
-  .bar .search {
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  .bar .search input {
-    width: 100%;
-    box-sizing: border-box;
-  }
-
-  h1 {
-    font-size: var(--text-large);
-  }
-
-  .panel {
-    padding: var(--space-2);
-  }
-
-  .row .button {
-    min-width: 2.75rem;
-  }
+/* Old-site pop-up boxes: click the trigger line once to open a centred card. */
+details.modal-box > summary,
+details.rating > summary {
+  cursor: pointer;
+  list-style: none;
+  user-select: text;
 }
 
-/* The chain map at the top of a post: a small tree of the subject, problems and ideas. */
-.map {
+details.modal-box > summary::-webkit-details-marker,
+details.rating > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.modal-box > summary {
+  color: var(--color-accent);
+}
+
+details.modal-box[open],
+details.rating[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+details.modal-box[open] > summary,
+details.rating[open] > summary {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  color: #ffffff;
   font-size: var(--text-small);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-line);
+  padding: 1rem;
+  text-align: right;
+}
+
+details.modal-box[open] > summary::after,
+details.rating[open] > summary::after {
+  content: "Close \u2715";
+}
+
+details.modal-box[open] > *:not(summary),
+details.rating[open] > *:not(summary) {
+  position: relative;
+  z-index: 1;
+  background: var(--color-page);
   border-radius: var(--round);
-  max-height: 16rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.25);
+  padding: var(--space-3);
+  min-width: min(92vw, 22rem);
+  max-width: min(92vw, 34rem);
+  max-height: 90vh;
   overflow: auto;
 }
 
-.map ul {
-  list-style: none;
-  margin: 0;
-  padding-inline-start: var(--space-3);
+details.modal-box[open] > .modal-card {
+  display: block;
 }
 
-.map > ul {
-  padding-inline-start: 0;
+details.report-share > summary {
+  color: var(--color-text);
 }
 
-.layer-picker .field {
-  flex-direction: row;
-  align-items: center;
+details.rating > summary {
+  color: var(--color-accent);
+  font-size: var(--text-large);
+  font-weight: 700;
+}
+
+.points {
+  font-weight: 700;
+}
+
+.rating-table {
+  border-collapse: collapse;
   margin-block: var(--space-2);
 }
 
-/* Subject page (NP39). */
-
-/* A warning, such as a blocked word or a private post. */
-.warning {
-  border-color: var(--color-danger);
-  background: var(--color-danger-soft);
-}
-
-.warning h2 {
-  margin-block-start: 0;
-}
-
-/* A tick box with its words beside it. */
-.check {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  margin-block: var(--space-2);
-}
-
-.check input {
-  inline-size: 1.4rem;
-  block-size: 1.4rem;
-}
-
-fieldset.choices {
+.rating-table th,
+.rating-table td {
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-line);
-  border-radius: var(--round);
-  margin-block: var(--space-3);
+  text-align: center;
+}
+
+/* A tag shown as #tag. */
+a.tag {
+  text-decoration: none;
+}
+
+a.tag:hover {
+  text-decoration: underline;
 }
 
 /* Fold-open boxes: sections, See more, Reply and Edit. */
@@ -420,6 +463,7 @@ details.fold {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
+  background: var(--color-page);
 }
 
 details.fold > summary h2 {
@@ -429,19 +473,17 @@ details.fold > summary h2 {
 
 details.more > summary,
 .entry-actions summary,
-.report-share summary,
 .track summary,
 .version-tools summary,
 .token-add summary {
   color: var(--color-accent);
-  text-decoration: underline;
 }
 
 details.more {
   display: inline;
 }
 
-/* Entries in a section or comment list, with replies set in under each. */
+/* Sections and comments: old-site list style on a bordered row. */
 .entries,
 .replies {
   list-style: none;
@@ -454,12 +496,12 @@ details.more {
 }
 
 .entry {
-  padding-block: var(--space-2);
-  border-block-end: 1px solid var(--color-line);
+  padding-block: var(--space-3);
+  border-block-end: 1px dashed #dddddd;
 }
 
 .entry-head {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .entry-text {
@@ -481,33 +523,10 @@ details.more {
   flex-basis: 100%;
 }
 
-/* The points heading and its score table. */
-details.rating > summary {
-  font-family: var(--font-label);
-  font-size: var(--text-large);
-  color: var(--color-accent);
-}
-
-.points {
-  font-weight: 700;
-}
-
-.rating-table {
-  border-collapse: collapse;
-  margin-block: var(--space-2);
-}
-
-.rating-table th,
-.rating-table td {
-  padding: var(--space-1) var(--space-2);
-  text-align: center;
-}
-
-/* The box around a post's words, with the token bar on top. */
+/* Post body box with the token bar on top. */
 .post-box {
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
-  margin-block: var(--space-3);
+  padding: 0;
+  overflow: hidden;
 }
 
 .token-bar {
@@ -517,15 +536,13 @@ details.rating > summary {
 }
 
 .post-body {
-  padding-inline: var(--space-3);
+  padding: var(--space-3);
 }
 
 .token-count,
 .token-chip {
-  font-family: var(--font-label);
   font-size: var(--text-small);
-  text-transform: uppercase;
-  letter-spacing: var(--label-space);
+  color: var(--color-accent);
 }
 
 .token-list {
@@ -538,11 +555,28 @@ details.rating > summary {
   padding-inline: var(--space-1);
   border: 1px solid var(--color-accent);
   border-radius: var(--round);
-  margin-inline-start: var(--space-1);
 }
 
 a.token-chip {
-  margin-inline-start: 0;
+  display: inline-block;
+  margin-block: var(--space-1);
+  text-decoration: none;
+}
+
+/* The N / ? / D buttons above the post text. */
+.token-buttons {
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.token-buttons .button {
+  min-width: 7rem;
+}
+
+.token-debate .token-chip,
+a.token-debate {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
 }
 
 .token-mark {
@@ -550,11 +584,6 @@ a.token-chip {
   color: var(--color-text);
   text-decoration: none;
   border-block-end: 2px solid var(--color-accent);
-}
-
-.token-debate .token-chip,
-a.token-debate {
-  border-color: var(--color-danger);
 }
 
 blockquote {
@@ -571,7 +600,53 @@ blockquote {
   gap: var(--space-3);
 }
 
-/* Pictures: a row of up to four, or a strip to slide through when there are more. */
+/* The chain map. */
+.map {
+  font-size: var(--text-small);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  background: var(--color-page);
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.map ul {
+  list-style: none;
+  margin: 0;
+  padding-inline-start: var(--space-3);
+}
+
+.map > ul {
+  padding-inline-start: 0;
+}
+
+.layer-picker .field,
+.translate .field {
+  flex-direction: row;
+  align-items: center;
+  margin-block: var(--space-2);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.check input {
+  inline-size: 1.3rem;
+  block-size: 1.3rem;
+}
+
+fieldset.choices {
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  margin-block: var(--space-3);
+}
+
+/* Pictures: up to four in a row, then a slide strip. */
 .pictures {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -584,6 +659,7 @@ blockquote {
   block-size: var(--picture-height);
   object-fit: cover;
   border-radius: var(--round);
+  border: 1px solid var(--color-line);
 }
 
 .pictures-slide > .picture {
@@ -601,7 +677,6 @@ blockquote {
   scroll-snap-align: start;
 }
 
-/* A picture made big covers the page; pressing it closes it again. */
 .lightbox {
   display: none;
 }
@@ -610,7 +685,7 @@ blockquote {
   display: flex;
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 60;
   align-items: center;
   justify-content: center;
   background: var(--color-overlay);
@@ -635,18 +710,8 @@ blockquote {
   margin: var(--space-2) var(--space-3);
 }
 
-.translate .field,
-.layer-picker .field {
-  margin-block: var(--space-2);
-}
-
-.translate .field {
-  flex-direction: row;
-  align-items: center;
-}
-
 .group-label {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .button.disabled {
@@ -654,17 +719,55 @@ blockquote {
   cursor: not-allowed;
 }
 
-.actions,
-.report-share {
+.actions {
   margin-block: var(--space-3);
 }
 
+/* No inline admin switches: they moved to /admin (NP40). */
 .admin-switches {
-  border-color: var(--color-danger);
+  display: none;
 }
 
-/* Phones: one picture per screen width in the strip, debates stacked, tables scroll. */
+.admin-switches-link {
+  display: block;
+  margin-block: var(--space-3);
+}
+
+/* Phones: one column, wrapping bar, cards flush. */
 @media (max-width: 640px) {
+  header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bar {
+    gap: var(--space-2) var(--space-3);
+    justify-content: flex-start;
+  }
+
+  .bar .search {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .bar .search input {
+    width: 100%;
+  }
+
+  main {
+    padding: var(--space-3) var(--space-2);
+  }
+
+  h1 {
+    font-size: var(--text-large);
+  }
+
+  .panel,
+  .post-box,
+  .post-list li {
+    padding: var(--space-2);
+  }
+
   .pictures {
     grid-template-columns: repeat(2, 1fr);
   }
@@ -685,7 +788,8 @@ blockquote {
     padding-inline-start: var(--space-2);
   }
 
-  .translate .field {
+  .translate .field,
+  .layer-picker .field {
     flex-direction: column;
     align-items: stretch;
   }

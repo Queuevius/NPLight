@@ -217,37 +217,39 @@ export function ReportShare(props: {
     );
   }
   return (
-    <div class="row report-share">
-      <strong>Report post:</strong>
-      {s.mine.flagged ? (
-        <form method="post" action={`${base}/unflag`}>
-          <Button label={`Un-flag (${s.flags})`} kind="main" />
-        </form>
-      ) : (
-        <details>
-          <summary>Flag ({s.flags})</summary>
+    <details class="modal-box report-share">
+      <summary>
+        <span class="points">{s.flags}</span> flags, <span class="points">{s.likes}</span> likes,{" "}
+        <span class="points">{props.shares.count}</span> shares
+      </summary>
+      <div class="modal-card">
+        <h3>Report, share and like</h3>
+        {s.mine.flagged ? (
+          <form method="post" action={`${base}/unflag`}>
+            <Button label={`Un-flag (${s.flags})`} kind="main" />
+          </form>
+        ) : (
           <form method="post" action={`${base}/flag`}>
             <Field label="What is wrong?" name="reason" />
             <Button label="Send to admins" kind="danger" />
           </form>
-        </details>
-      )}
-      <strong>Share:</strong>
-      <form method="post" action={`${base}/share`}>
-        <Button
-          label={
-            props.shares.mine ? `Shared (${props.shares.count})` : `Share (${props.shares.count})`
-          }
-          kind={props.shares.mine ? "main" : "plain"}
-        />
-      </form>
-      <form method="post" action={`${base}/like`}>
-        <Button
-          label={s.mine.liked ? `Liked (${s.likes})` : `Like (${s.likes})`}
-          kind={s.mine.liked ? "main" : "plain"}
-        />
-      </form>
-    </div>
+        )}
+        <form method="post" action={`${base}/share`}>
+          <Button
+            label={
+              props.shares.mine ? `Shared (${props.shares.count})` : `Share (${props.shares.count})`
+            }
+            kind={props.shares.mine ? "main" : "plain"}
+          />
+        </form>
+        <form method="post" action={`${base}/like`}>
+          <Button
+            label={s.mine.liked ? `Liked (${s.likes})` : `Like (${s.likes})`}
+            kind={s.mine.liked ? "main" : "plain"}
+          />
+        </form>
+      </div>
+    </details>
   );
 }
 

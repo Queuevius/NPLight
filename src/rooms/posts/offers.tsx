@@ -1519,40 +1519,11 @@ export const room: Room = {
             ) : null}
           </div>
           {canLock || canSwitchOff ? (
-            <section class="panel admin-switches">
-              <h2>Admin switches</h2>
-              <div class="row">
-                {canLock ? (
-                  <form method="post" action={`/posts/${main.id}/switch`}>
-                    <Hidden name="what" value="editing" />
-                    <Hidden name="to" value={main.editingOff ? "no" : "yes"} />
-                    <Button
-                      label={main.editingOff ? "Turn editing back on" : "Turn editing off"}
-                      kind="plain"
-                    />
-                  </form>
-                ) : null}
-                {canLock ? (
-                  <form method="post" action={`/posts/${main.id}/switch`}>
-                    <Hidden name="what" value="layers" />
-                    <Hidden name="to" value={main.layersOff ? "no" : "yes"} />
-                    <Button
-                      label={
-                        main.layersOff ? "Turn adding layers back on" : "Turn adding layers off"
-                      }
-                      kind="plain"
-                    />
-                  </form>
-                ) : null}
-                {canSwitchOff ? (
-                  <form method="post" action={`/posts/${main.id}/switch`}>
-                    <Hidden name="what" value="off" />
-                    <Hidden name="to" value="yes" />
-                    <Button label="Turn this whole page off" kind="danger" />
-                  </form>
-                ) : null}
-              </div>
-            </section>
+            <p class="meta admin-switches-link">
+              <a class="button button-plain" href={`/admin/post/${main.id}`}>
+                Admin controls for this post
+              </a>
+            </p>
           ) : null}
           {childType === null ? null : (
             <section class="panel" id="problems">

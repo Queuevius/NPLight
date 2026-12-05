@@ -100,18 +100,11 @@ export function TokenBar(props: { postId: string; tokens: Token[]; canWrite: boo
         </ul>
       )}
       {props.canWrite ? (
-        <details class="token-add">
-          <summary>Add a Note, Question or Debate</summary>
-          <form method="post" action={`/tokens/on/${props.postId}`}>
-            <Select label="Kind" name="kind" choices={KIND_CHOICES} value="note" />
-            <Field
-              label="Words from the post it is about (copy them in, or leave empty)"
-              name="quote"
-            />
-            <TextArea label="Your note, question or debate topic" name="body" />
-            <Button label="Add token" />
-          </form>
-        </details>
+        <div class="row token-buttons">
+          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=note`}>N</a>
+          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=question`}>?</a>
+          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=debate`}>D</a>
+        </div>
       ) : null}
     </div>
   );
@@ -304,6 +297,35 @@ export const room: Room = {
         </article>
       );
       return screen(c, kit, TOKEN_NAMES[token.kind], body);
+    });
+
+    router.get("/on/:postId", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const postId = c.req.param("postId");
+      const post = await openPost(kit.db, actor, postId, true);
+      if (post === null) return c.notFound();
+      if (actor.personId === null || !allowed(actor, "tokens.write"))
+        return c.redirect("/accounts/sign-in", 303);
+      const kind = c.req.query("kind") ?? "";
+      const value = (TOKEN_KINDS as readonly string[]).includes(kind) ? (kind as TokenKind) : "note";
+      const body = (
+        <article>
+          <p>
+            <a class="button button-plain" href={`/posts/${postId}`}>Back</a>
+          </p>
+          <h1>Add a {TOKEN_NAMES[value]}</h1>
+          <form method="post" action={`/tokens/on/${postId}`}>
+            <Select label="Kind" name="kind" choices={KIND_CHOICES} value={value} />
+            <Field
+              label="Words from the post it is about (copy them in, or leave empty)"
+              name="quote"
+            />
+            <TextArea label="Your note, question or debate topic" name="body" />
+            <Button label="Add token" />
+          </form>
+        </article>
+      );
+      return screen(c, kit, `Add ${TOKEN_NAMES[value]}`, body);
     });
 
     router.post("/:id/reply", async (c) => {
