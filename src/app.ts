@@ -15,10 +15,9 @@ import { ROOMS } from "./rooms.ts";
 import { aiFor, filesFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
 
-// The theme's style files, served from src/theme so one file changes every page (rule 18).
 const THEME_DIR = join(process.cwd(), "src", "theme");
+const ASSET_DIR = join(process.cwd(), "assets");
 
-// The room keys in rooms.json, read once.
 function knownRooms(): string[] {
   const text = readFileSync(join(process.cwd(), "rooms.json"), "utf8");
   const list = JSON.parse(text) as { rooms: { key: string }[] };
@@ -27,14 +26,11 @@ function knownRooms(): string[] {
 
 export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOMS): Hono {
   const app = new Hono();
-  // One sign-in piece for this copy, secure only when the public address is secure.
   const secure = new URL(settings.publicUrl).protocol === "https:";
   const auth = createAuth(db, { secure });
   app.use("*", auth.middleware);
-  // One event hub and one admin record for this copy (rules 5 and 7).
   const events = createEvents(db);
   const adminRecord = createAdminRecord(db, events);
-  // The latest admin record fingerprint is public, so other copies notice a rewritten record.
   app.get("/admin-record/latest", async (c) => {
     try {
       return c.json(await adminRecord.latest());
@@ -42,15 +38,12 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.json({ error: "database unavailable" }, 503);
     }
   });
-  // Fediverse accounts, WebFinger, NodeInfo and the shared sheet (W0-07).
-  // The accounts room says who goes by each name.
   const findPerson = async (name: string) => {
     const person = await personNamed(db, name);
     return person === null ? null : { name: person.name, displayName: person.name };
   };
   const fediverse = createFediverse(db, { origin: settings.publicUrl, findPerson });
   app.use("*", fediverse.middleware);
-  // The front page is the list of posts for now.
   app.get("/", (c) => c.redirect("/posts"));
   app.get("/health", async (c) => {
     try {
@@ -70,7 +63,6 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.notFound();
     }
   });
-  // Font files for the theme. Browsers keep them for a week, so most pages load none.
   app.get("/theme/fonts/:file", async (c) => {
     const file = c.req.param("file");
     if (!/^[a-z0-9-]+\.woff2$/.test(file)) return c.notFound();
@@ -84,7 +76,35 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.notFound();
     }
   });
-  // Every room gets the same kit and its own address, /KEY (gap 1, NP35).
+  const assetTypes: Record<string, string> = {
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".svg": "image/svg+xml",
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
+    ".otf": "font/otf",
+    ".eot": "application/vnd.ms-fontobject",
+  };
+  app.get("/assets/*", async (c) => {
+    const rel = (c.req.param("*") ?? "").replace(/^\/+/, "");
+    if (rel === "" || rel.includes("..") || rel.includes("\\")) return c.notFound();
+    try {
+      const data = await readFile(join(ASSET_DIR, rel));
+      const ext = rel.slice(rel.lastIndexOf(".")).toLowerCase();
+      const type = assetTypes[ext] ?? "application/octet-stream";
+      return c.body(new Uint8Array(data), 200, {
+        "content-type": type,
+        "cache-control": "public, max-age=86400",
+      });
+    } catch {
+      return c.notFound();
+    }
+  });
   const kit = {
     home: settings.publicUrl,
     look: settings.look,

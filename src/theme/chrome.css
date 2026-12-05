@@ -1,0 +1,18 @@
+html, body { height: 100%; margin: 0; display: flex; flex-direction: column; }
+.content-wrapper { flex: 1; }
+.footer { background-color: #f8f9fa; }
+.navbar .fa-home { font-size: x-large; }
+.map-icon img { max-height: 40px; width: auto; }
+.buttler-img { max-height: 40px; width: auto; }
+.nav-search { margin: 0; display: inline-flex; align-items: center; }
+.nav-search input { width: 10rem; }
+.nav-drop { position: relative; }
+summary.nav-toggle { list-style: none; cursor: pointer; }
+details.nav-drop[open] > .dropdown-menu { display: block; }
+.account-menu { position: absolute; top: 100%; right: 0; left: auto; min-width: 12rem; }
+.chat-dropdown { position: absolute; top: 100%; right: 0; margin-top: 0 !important; z-index: 1050; width: 22rem; max-width: 90vw; }
+.chat-frame { border: 0; height: 26rem; }
+@media (max-width: 36rem) {
+  .chat-dropdown { position: fixed; top: auto; right: 0; left: 0; bottom: 0; width: 100%; max-width: 100%; height: 85vh; }
+  .chat-frame { height: calc(85vh - 2.8rem); }
+}

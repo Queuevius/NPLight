@@ -2,7 +2,6 @@
 // Every look comes from the theme file; these parts only name classes (rule 18).
 import type { Child } from "hono/jsx";
 
-// Languages written right to left.
 const RTL_LANGS = new Set(["ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "ckb", "dv"]);
 
 export function dirFor(lang: string): "ltr" | "rtl" {
@@ -10,22 +9,18 @@ export function dirFor(lang: string): "ltr" | "rtl" {
   return RTL_LANGS.has(base) ? "rtl" : "ltr";
 }
 
-// A view is a moving layer a user can pick on top of the light look.
 export type View = { key: string; label: string; moving: boolean; light: boolean };
 
-// The views people can pick. Plain is the light look with nothing moving.
 export const VIEWS: View[] = [
   { key: "plain", label: "Plain", moving: false, light: true },
   { key: "readouts", label: "Screen readouts", moving: true, light: false },
 ];
 
-// Names come from settings and links, so never trust them.
 export function viewFor(name: string | undefined): string {
   if (name !== undefined && VIEWS.some((v) => v.key === name)) return name;
   return "plain";
 }
 
-// A whole page, without the doctype: the caller adds that.
 export function Page(props: {
   title: string;
   lang: string;
@@ -39,46 +34,64 @@ export function Page(props: {
   const mode = props.mode === "dark" ? "dark" : "light";
   const view = viewFor(props.view);
   return (
-    <html lang={props.lang} dir={dirFor(props.lang)} data-mode={mode} data-view={view}>
+    <html lang={props.lang} dir={dirFor(props.lang)} data-mode={mode}>
       <head>
-        <meta charset="utf-8" />
+        <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{props.title} - Needpedia</title>
-        <link rel="stylesheet" href="/theme/theme.css" />
         {props.fonts === "device" ? null : <link rel="stylesheet" href="/theme/fonts.css" />}
-        <link rel="stylesheet" href="/theme/look-light.css" />
-        {props.look === "rich" ? <link rel="stylesheet" href="/theme/look-rich.css" /> : null}
-        {view === "plain" ? null : <link rel="stylesheet" href={`/theme/view-${view}.css`} />}
+        <link rel="stylesheet" href="/theme/oldsite.css" />
+        <link rel="stylesheet" href="/theme/chrome.css" />
+        {props.look === "rich" ? (
+          <link rel="stylesheet" href="/theme/look-rich.css" />
+        ) : (
+          <link rel="stylesheet" href="/theme/look-light.css" />
+        )}
+        {view === "plain" ? null : <link rel="stylesheet" href="/theme/view-readouts.css" />}
       </head>
-      <body>
-        <header>
-          <a class="brand" href="/">
-            Needpedia
-          </a>
-          {props.nav ?? null}
-        </header>
-        <main>{props.children}</main>
+      <body data-mode={mode}>
+        <nav class="navbar navbar-custom sticky-top" id="navbar-container">
+          {props.nav ?? (
+            <ul class="list-inline mx-auto justify-content-center">
+              <li>
+                <a href="/">
+                  <span>
+                    <i class="fa fa-home" aria-hidden="true"></i>
+                  </span>
+                </a>
+              </li>
+            </ul>
+          )}
+        </nav>
+        <main class="content-wrapper">{props.children}</main>
+        <footer class="footer text-dark navbar-custom">
+          <div class="container">
+            <span>© {new Date().getFullYear()} Needpedia</span>
+            <ul class="list-inline mb-0 float-right">
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/contact_us">Contact Us</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/faq">FAQs</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/about_us">About Us</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/terms">Terms of Service</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/privacy">Privacy</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/careers">Careers</a></li>
+              <li class="list-inline-item mr-3"><a class="text-dark" target="_blank" rel="noopener" href="https://needpedia.org/apipie">API Docs</a></li>
+            </ul>
+          </div>
+        </footer>
       </body>
     </html>
   );
 }
 
-// A submit button that carries one of the theme's button looks.
-export function Button(props: {
-  label: string;
-  kind?: "main" | "plain" | "danger";
-  name?: string;
-  value?: string;
-}) {
+export function Button(props: { label: string; kind?: "main" | "plain" | "danger"; name?: string; value?: string }) {
   const kind = props.kind ?? "main";
   return (
-    <button type="submit" class={`button button-${kind}`} name={props.name} value={props.value}>
+    <button class={`button button-${kind}`} type="submit" name={props.name} value={props.value}>
       {props.label}
     </button>
   );
 }
 
-// A link that looks like a button. Only a site path or a web address is allowed.
 export function LinkButton(props: { href: string; label: string; kind?: "main" | "plain" }) {
   const isPath = props.href.startsWith("/") && !props.href.startsWith("//");
   const web = "http";
@@ -92,45 +105,30 @@ export function LinkButton(props: { href: string; label: string; kind?: "main" |
   );
 }
 
-// A label and a box. The box name is lowercase letters, digits, dash or underscore.
-export function Field(props: {
-  label: string;
-  name: string;
-  type?: "text" | "email" | "password";
-  value?: string;
-}) {
+export function Field(props: { label: string; name: string; type?: "text" | "email" | "password"; value?: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   const type = props.type ?? "text";
   return (
     <div class="field">
       <label for={id}>{props.label}</label>
-      <input id={id} name={props.name} type={type} value={props.value} />
+      <input id={id} name={props.name} type={type} value={props.value ?? ""} />
     </div>
   );
 }
 
-// A label and a large box for long text, such as the body of a post.
 export function TextArea(props: { label: string; name: string; value?: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
     <div class="field">
       <label for={id}>{props.label}</label>
-      <textarea id={id} name={props.name}>
-        {props.value ?? ""}
-      </textarea>
+      <textarea id={id} name={props.name}>{props.value ?? ""}</textarea>
     </div>
   );
 }
 
-// A label and a drop-down list. Each choice is a value and the words shown for it.
-export function Select(props: {
-  label: string;
-  name: string;
-  choices: { value: string; label: string }[];
-  value?: string;
-}) {
+export function Select(props: { label: string; name: string; choices: { value: string; label: string }[]; value?: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
@@ -138,37 +136,32 @@ export function Select(props: {
       <label for={id}>{props.label}</label>
       <select id={id} name={props.name}>
         {props.choices.map((c) => (
-          <option value={c.value} selected={c.value === props.value}>
-            {c.label}
-          </option>
+          <option value={c.value} selected={c.value === (props.value ?? "")}>{c.label}</option>
         ))}
       </select>
     </div>
   );
 }
 
-// A value a form sends back without showing it, such as which post a reply belongs to.
 export function Hidden(props: { name: string; value: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   return <input type="hidden" name={props.name} value={props.value} />;
 }
 
-// A tick box with its label beside it. Sends "yes" when ticked.
 export function Check(props: { label: string; name: string; checked?: boolean | undefined }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
-    <div class="check">
-      <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked} />
-      <label for={id}>{props.label}</label>
-    </div>
+    <label class="check" for={id}>
+      <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked === true} />
+      {props.label}
+    </label>
   );
 }
 
-// The box shown when words were refused because of a blocked word, as on the old site.
 export function BlockedWord(props: { word: string; feedback: string }) {
   return (
-    <div class="notice warning" role="alert">
+    <div class="notice warning">
       <h2>Warning!</h2>
       <p>
         We apologize for the inconvenience but in order to keep Needpedia a productive and enjoyable
@@ -177,27 +170,22 @@ export function BlockedWord(props: { word: string; feedback: string }) {
         feedback here below, or in the part of Needpedia's wiki section devoted to discussing the
         site itself.
       </p>
-      <p>*What does our program want you to edit?</p>
       <p>
-        "<strong>{props.word}</strong>"
+        *What does our program want you to edit? <br />
+        &quot;{props.word}&quot;
       </p>
-      <p>
-        <a class="button button-main" href={props.feedback}>
-          Provide Feedback
-        </a>
-      </p>
+      <LinkButton href={props.feedback} label="Provide Feedback" kind="plain" />
     </div>
   );
 }
 
-// A box for choosing picture files from the computer or phone.
 export function FileField(props: { label: string; name: string; accept: string; many?: boolean }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
     <div class="field">
       <label for={id}>{props.label}</label>
-      <input id={id} name={props.name} type="file" accept={props.accept} multiple={props.many} />
+      <input id={id} type="file" name={props.name} accept={props.accept} multiple={props.many === true} />
     </div>
   );
 }

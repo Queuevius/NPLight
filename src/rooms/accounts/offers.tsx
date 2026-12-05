@@ -1,5 +1,4 @@
 // Room 1: Accounts. Sign up, sign in and sign out, and each person's public name.
-// The name is also the fediverse handle, so it follows the same shape: a to z, 0 to 9, _.
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
@@ -11,65 +10,88 @@ import { unreadCount } from "../notifications/offers.tsx";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
 
-// The public name of a person, or null when they have none.
 export async function nameOf(db: Database, personId: string): Promise<string | null> {
-  const rows = await db.sql<{ name: string }[]>`
-    select name from accounts_people where person_id = ${personId}
-  `;
+  const rows = await db.sql<{ name: string }[]>`select name from accounts_people where person_id = ${personId}`;
   return rows[0]?.name ?? null;
 }
 
-// The person who goes by this name, or null.
 export async function personNamed(
   db: Database,
   name: string,
 ): Promise<{ personId: string; name: string } | null> {
   if (!NAME_SHAPE.test(name)) return null;
-  const rows = await db.sql<{ person_id: string; name: string }[]>`
-    select person_id, name from accounts_people where name = ${name}
-  `;
+  const rows = await db.sql<{ person_id: string; name: string }[]>`select person_id, name from accounts_people where name = ${name}`;
   const row = rows[0];
   return row === undefined ? null : { personId: row.person_id, name: row.name };
 }
 
-// The links along the top of every page: where to go, a search box, and who is signed in.
+// The top bar, cloned from needpedia.org: home icon, Sign Up / Login (or your
+// account links when signed in), the map icon, and the Lotte chat drop-down.
 export function Bar(props: { name: string | null; unread?: number }) {
   return (
-    <nav class="bar">
-      <a href="/posts">Posts</a>
-      <a href="/groups">Groups</a>
-      <form class="search" method="get" action="/posts">
-        <input name="q" type="search" placeholder="Search or #tag" aria-label="Search" />
-      </form>
+    <ul class="list-inline mx-auto justify-content-center">
+      <li>
+        <a href="/">
+          <span><i class="fa fa-home" aria-hidden="true"></i></span>
+        </a>
+      </li>
       {props.name === null ? (
         <>
-          <a href="/accounts/sign-in">Sign in</a>
-          <a href="/accounts/sign-up">Sign up</a>
+          <li class="nav-item"><a class="mt-2" href="/accounts/sign-up">Sign Up</a></li>
+          <li class="nav-item"><a class="mt-2" href="/accounts/sign-in">Login</a></li>
         </>
       ) : (
         <>
-          <a href="/posts/new">Write a post</a>
-          <a href="/notifications">
-            Notifications
-            {props.unread === undefined || props.unread === 0 ? "" : ` (${props.unread})`}
-          </a>
-          <a href={`/posts/by/${props.name}`}>{props.name}</a>
-          <form method="post" action="/accounts/sign-out">
-            <Button label="Sign out" kind="plain" />
-          </form>
+          <li class="nav-item">
+            <form class="nav-search" method="get" action="/posts">
+              <input class="form-control form-control-sm" name="q" placeholder="Search" />
+            </form>
+          </li>
+          <li class="nav-item"><a class="mt-2" href="/groups">Groups</a></li>
+          <li class="nav-item">
+            <a class="mt-2" href="/notifications">
+              Notifications{props.unread === undefined || props.unread === 0 ? "" : ` (${props.unread})`}
+            </a>
+          </li>
+          <li class="nav-item">
+            <details class="nav-drop">
+              <summary class="nav-toggle mt-2">{props.name}</summary>
+              <div class="dropdown-menu account-menu">
+                <a class="dropdown-item" href={`/posts/by/${props.name}`}>Profile</a>
+                <form method="post" action="/accounts/sign-out">
+                  <button class="dropdown-item" type="submit">Logout</button>
+                </form>
+              </div>
+            </details>
+          </li>
         </>
       )}
-    </nav>
+      <li class="map-icon">
+        <a href="/posts"><img class="img-fluid" alt="Map" src="/assets/map-small-f183d28a37b8a07ed3cddb39da857741dc03b3545984dd0760de80344f7fd1a8.png" /></a>
+      </li>
+      <li class="nav-item">
+        <details class="nav-drop">
+          <summary class="nav-toggle">
+            <img id="toggleImage" class="img-fluid buttler-img" alt="AI helper" src="/assets/buttler-cb9fae3a41d5541280bc7b7afe61e8533f507cf485afc83e913e686a3e3e4490.png" />
+          </summary>
+          <div class="dropdown-menu chat-dropdown border shadow">
+            <div class="card border-0">
+              <div class="card-body p-0">
+                <iframe class="w-100 chat-frame" title="Needpedia chat" src="https://needpedia-greeter-production.vercel.app/?sidebar=false" />
+              </div>
+            </div>
+          </div>
+        </details>
+      </li>
+    </ul>
   );
 }
 
-// The name of whoever is signed in on this request, or null.
 export async function signedInName(c: Context, db: Database): Promise<string | null> {
   const who = whoIs(c);
   return who === null ? null : nameOf(db, who.personId);
 }
 
-// A whole page with the bar on top.
 export async function screen(c: Context, kit: Kit, title: string, body: Child) {
   const name = await signedInName(c, kit.db);
   const who = whoIs(c);
@@ -96,9 +118,10 @@ function SignUpForm(props: { name: string; email: string; problem?: string }) {
       <form method="post" action="/accounts/sign-up">
         <Field label="Name" name="name" value={props.name} />
         <Field label="Email" name="email" type="email" value={props.email} />
-        <Field label="Password (8 or more letters)" name="password" type="password" />
+        <Field label="Password" name="password" type="password" />
         <Button label="Sign up" />
       </form>
+      <p><a href="/accounts/sign-in">Already have an account? Sign in</a></p>
     </>
   );
 }
@@ -113,6 +136,7 @@ function SignInForm(props: { email: string; problem?: string }) {
         <Field label="Password" name="password" type="password" />
         <Button label="Sign in" />
       </form>
+      <p><a href="/accounts/sign-up">Need an account? Sign up</a></p>
     </>
   );
 }
@@ -127,8 +151,10 @@ export const room: Room = {
           <>
             <h1>Accounts</h1>
             <p>Sign in or make an account to write posts.</p>
-            <LinkButton href="/accounts/sign-in" label="Sign in" />{" "}
-            <LinkButton href="/accounts/sign-up" label="Sign up" kind="plain" />
+            <p>
+              <LinkButton href="/accounts/sign-in" label="Sign in" />{" "}
+              <LinkButton href="/accounts/sign-up" label="Sign up" kind="plain" />
+            </p>
           </>
         ) : (
           <>
@@ -165,9 +191,7 @@ export const room: Room = {
       }
       if (personId === null) return again("That email already has an account. Sign in instead.");
       try {
-        await kit.db.sql`
-          insert into accounts_people (person_id, name) values (${personId}, ${name})
-        `;
+        await kit.db.sql`insert into accounts_people (person_id, name) values (${personId}, ${name})`;
       } catch {
         return again("That name is taken.");
       }
@@ -186,16 +210,19 @@ export const room: Room = {
       const password = text(form, "password");
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "accounts.sign-in"))
-        return screen(c, kit, "Sign in", <SignInForm email={email} problem="Closed." />);
+        return screen(c, kit, "Sign in", <SignInForm email={email} problem="Signing in is closed." />);
       const personId = await kit.auth.signIn(c, email, password);
       if (personId === null) {
-        const problem = "That email and password do not match an account.";
-        return screen(c, kit, "Sign in", <SignInForm email={email} problem={problem} />);
+        return screen(
+          c,
+          kit,
+          "Sign in",
+          <SignInForm email={email} problem="That email and password do not match an account." />,
+        );
       }
       return c.redirect("/posts", 303);
     });
 
-    // A one-time sign-in link, made by tools/admin.ts. It keeps this browser signed in.
     router.get("/link/:code", async (c) => {
       const personId = await kit.auth.signInWithCode(c, c.req.param("code"));
       if (personId === null) {

@@ -3,8 +3,8 @@
 
 :root,
 :root[data-mode="dark"] {
-  --font-body: Poppins, "Segoe UI", Roboto, system-ui, sans-serif;
-  --font-label: Poppins, "Segoe UI", Roboto, system-ui, sans-serif;
+  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-label: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --color-page: #ffffff;
   --color-text: #343a40;
   --color-muted: #6c757d;
