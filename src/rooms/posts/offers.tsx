@@ -668,7 +668,7 @@ function LayerMenu(props: {
       <div class="drop-menu end">
         {props.onLayer ? (
           <a class={`kind-${props.main.type}`} href={`/posts/${props.main.id}`}>
-            Default Layer
+            Public / Main Layer
           </a>
         ) : null}
         <a href={`/posts/new?type=layer&parent=${props.main.id}`}>Add Layer</a>
@@ -1630,6 +1630,15 @@ export const room: Room = {
       }
       const note = pictureProblem === null ? "" : `?note=${encodeURIComponent(pictureProblem)}`;
       return c.redirect(`/posts/${id}${note}`, 303);
+    });
+
+    // An old needpedia.org post number opens the same post here, if it was imported.
+    router.get("/:id{[0-9]+}", async (c) => {
+      const rows = await kit.db.sql<{ id: string }[]>`
+        select id from posts_posts where old_number = ${Number(c.req.param("id"))}
+      `;
+      const found = rows[0];
+      return found === undefined ? c.notFound() : c.redirect(`/posts/${found.id}`, 301);
     });
 
     router.get("/:id", async (c) => {
