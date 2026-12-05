@@ -4,8 +4,9 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button } from "../../theme/offers.tsx";
+import { Button, Hidden, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
+import { openPost } from "../posts/offers.tsx";
 
 export type Version = {
   id: string;
@@ -14,12 +15,29 @@ export type Version = {
   body: string;
   byId: string;
   at: Date;
+  restoredFrom: string | null;
 };
 
-type Row = { id: string; post_id: string; title: string; body: string; by_id: string; at: Date };
+type Row = {
+  id: string;
+  post_id: string;
+  title: string;
+  body: string;
+  by_id: string;
+  at: Date;
+  restored_from: string | null;
+};
 
 function fromRow(r: Row): Version {
-  return { id: r.id, postId: r.post_id, title: r.title, body: r.body, byId: r.by_id, at: r.at };
+  return {
+    id: r.id,
+    postId: r.post_id,
+    title: r.title,
+    body: r.body,
+    byId: r.by_id,
+    at: r.at,
+    restoredFrom: r.restored_from,
+  };
 }
 
 // Keeps one saved state of a post.
@@ -29,11 +47,12 @@ export async function saveVersion(
   title: string,
   body: string,
   byId: string,
+  restoredFrom: string | null = null,
 ): Promise<string> {
   const id = newId();
   await db.sql`
-    insert into versions_versions (id, post_id, title, body, by_id)
-    values (${id}, ${postId}, ${title}, ${body}, ${byId})
+    insert into versions_versions (id, post_id, title, body, by_id, restored_from)
+    values (${id}, ${postId}, ${title}, ${body}, ${byId}, ${restoredFrom})
   `;
   return id;
 }
@@ -42,7 +61,7 @@ export async function saveVersion(
 export async function versionsOf(db: Database, postId: string): Promise<Version[]> {
   if (!isId(postId)) return [];
   const rows = await db.sql<Row[]>`
-    select id, post_id, title, body, by_id, at from versions_versions
+    select id, post_id, title, body, by_id, at, restored_from from versions_versions
     where post_id = ${postId} order by at desc
   `;
   return rows.map(fromRow);
@@ -52,7 +71,7 @@ export async function versionsOf(db: Database, postId: string): Promise<Version[
 export async function versionById(db: Database, id: string): Promise<Version | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<Row[]>`
-    select id, post_id, title, body, by_id, at from versions_versions where id = ${id}
+    select id, post_id, title, body, by_id, at, restored_from from versions_versions where id = ${id}
   `;
   const row = rows[0];
   return row === undefined ? null : fromRow(row);
@@ -62,12 +81,106 @@ function when(at: Date): string {
   return at.toISOString().slice(0, 16).replace("T", " ");
 }
 
+// The versions of a post this person asked to have deleted.
+export async function myDeleteAsks(db: Database, postId: string, personId: string | null) {
+  if (personId === null) return new Set<string>();
+  const rows = await db.sql<{ version_id: string }[]>`
+    select a.version_id from versions_delete_asks a
+    join versions_versions v on v.id = a.version_id
+    where v.post_id = ${postId} and a.person_id = ${personId}
+  `;
+  return new Set(rows.map((r) => r.version_id));
+}
+
+// The buttons for one old version: look at it, bring it back, flag it, ask to delete it.
+function VersionTools(props: {
+  v: Version;
+  current: boolean;
+  flagged: boolean;
+  asked: boolean;
+  back: string;
+}) {
+  const v = props.v;
+  return (
+    <div class="row version-tools">
+      <a class="button button-plain" href={`/versions/${v.id}`}>
+        Preview
+      </a>
+      {props.current ? (
+        <span class="meta">Current version</span>
+      ) : (
+        <form method="post" action={`/posts/${v.postId}/restore/${v.id}`}>
+          <Button label="Restore" kind="plain" />
+        </form>
+      )}
+      {props.flagged ? (
+        <span class="meta">You flagged this version</span>
+      ) : (
+        <details>
+          <summary>Flag</summary>
+          <form method="post" action={`/reactions/${v.postId}/item/version/${v.id}`}>
+            <Hidden name="back" value={props.back} />
+            <TextArea label="Report this version: what is wrong?" name="reason" />
+            <Button label="Send to admins" kind="danger" />
+          </form>
+        </details>
+      )}
+      {props.asked ? (
+        <span class="meta">You asked to delete this</span>
+      ) : (
+        <details>
+          <summary>Ask to delete</summary>
+          <form method="post" action={`/versions/${v.id}/ask-delete`}>
+            <TextArea label="Delete request: why should it go?" name="reason" />
+            <Button label="Submit Request" kind="danger" />
+          </form>
+        </details>
+      )}
+    </div>
+  );
+}
+
+// The "Revert to Previous Editions" fold on a post: every version with its date and writer.
+export function PreviousEditions(props: {
+  versions: Version[];
+  names: Map<string, string>;
+  flagged: Set<string>;
+  asked: Set<string>;
+  back: string;
+}) {
+  if (props.versions.length === 0) return null;
+  return (
+    <details class="fold editions">
+      <summary>Revert to Previous Editions</summary>
+      <ul class="post-list">
+        {props.versions.map((v, i) => (
+          <li>
+            <div class="meta">
+              {v.at.toISOString().slice(0, 10)} &amp; {props.names.get(v.byId) ?? "someone"}
+              {v.restoredFrom === null ? "" : " (restored an older version)"}
+            </div>
+            <VersionTools
+              v={v}
+              current={i === 0}
+              flagged={props.flagged.has(v.id)}
+              asked={props.asked.has(v.id)}
+              back={props.back}
+            />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export const room: Room = {
   key: "versions",
   mount(router, kit) {
     router.get("/of/:postId", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const list = await versionsOf(kit.db, c.req.param("postId"));
+      const post = await openPost(kit.db, actor, c.req.param("postId"), false);
+      if (post === null) return c.notFound();
+      const list = await versionsOf(kit.db, post.id);
       if (list.length === 0) return c.notFound();
       const canRestore = allowed(actor, "versions.restore");
       const rows = [];
@@ -100,16 +213,41 @@ export const room: Room = {
       return screen(c, kit, "History", body);
     });
 
-    router.get("/:id", async (c) => {
+    router.post("/:id/ask-delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
       const v = await versionById(kit.db, c.req.param("id"));
       if (v === null) return c.notFound();
+      if (actor.personId === null || !allowed(actor, "versions.ask-delete"))
+        return c.redirect("/accounts/sign-in", 303);
+      if ((await openPost(kit.db, actor, v.postId, false)) === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const raw = typeof form["reason"] === "string" ? form["reason"] : "";
+      const checked = await kit.doorIn.takeIn(raw === "" ? "No reason given" : raw, "site");
+      const reason = checked.ok ? checked.text.slice(0, 2000) : "No reason given";
+      await kit.db.sql`
+        insert into versions_delete_asks (id, version_id, person_id, reason)
+        values (${newId()}, ${v.id}, ${actor.personId}, ${reason})
+        on conflict (version_id, person_id) do nothing
+      `;
+      const by = { personId: actor.personId, throughAssistant: false };
+      await kit.events.emit("versions.delete-asked", by, null, { versionId: v.id, reason });
+      return c.redirect(`/posts/${v.postId}`, 303);
+    });
+
+    router.get("/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const v = await versionById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      if ((await openPost(kit.db, actor, v.postId, false)) === null) return c.notFound();
       const by = (await nameOf(kit.db, v.byId)) ?? "someone";
+      const restorer = v.restoredFrom === null ? null : <p class="notice">Restored by {by}.</p>;
       const body = (
         <article>
           <p class="meta">
             Saved {when(v.at)} by {by}. <a href={`/versions/of/${v.postId}`}>All versions</a>
           </p>
-          <h1>{v.title}</h1>
+          <h1>Preview: {v.title}</h1>
+          {restorer}
           {v.body.split(/\n\s*\n/).map((part) => (
             <p>{part}</p>
           ))}

@@ -94,44 +94,175 @@ export async function closeFlag(db: Database, id: string): Promise<void> {
   await db.sql`update reactions_flags set open = false where id = ${id}`;
 }
 
-// The rating, Lol, like and flag buttons shown on a post.
-export function ReactionBox(props: { postId: string; summary: Summary; signedIn: boolean }) {
+// How many people gave each score, and the points total the old site showed (Lol not counted).
+export async function scoreCounts(
+  db: Database,
+  postId: string,
+): Promise<{ counts: Map<number, number>; total: number }> {
+  const rows = await db.sql<{ score: number; n: string }[]>`
+    select score, count(*)::text as n from reactions_given
+    where post_id = ${postId} and score is not null group by score
+  `;
+  const counts = new Map<number, number>();
+  let total = 0;
+  for (const r of rows) {
+    counts.set(r.score, Number(r.n));
+    total += r.score * Number(r.n);
+  }
+  return { counts, total };
+}
+
+// The points heading at the top of a post. Opening it shows how many gave each score;
+// signed-in people pick theirs there.
+export function RatingHeading(props: {
+  postId: string;
+  summary: Summary;
+  counts: Map<number, number>;
+  total: number;
+  signedIn: boolean;
+}) {
   const s = props.summary;
-  const avg = s.average === null ? "not rated yet" : `${s.average.toFixed(1)} of 5`;
-  const counts = `${avg} (${s.ratings} ratings), ${s.lols} Lol, ${s.likes} likes`;
-  if (!props.signedIn) return <p class="meta">{counts}</p>;
+  const avg = s.average === null ? "0" : s.average.toFixed(1);
   const base = `/reactions/${props.postId}`;
   return (
-    <div>
-      <p class="meta">{counts}</p>
-      <div class="row">
-        <span>Rate:</span>
-        {[0, 1, 2, 3, 4, 5].map((n) => (
-          <form method="post" action={`${base}/rate`}>
-            <Hidden name="score" value={String(n)} />
-            <Button label={String(n)} kind={s.mine.score === n ? "main" : "plain"} />
-          </form>
-        ))}
-        <form method="post" action={`${base}/lol`}>
-          <Button label="Lol" kind={s.mine.lol ? "main" : "plain"} />
-        </form>
-        <form method="post" action={`${base}/like`}>
-          <Button label={s.mine.liked ? "Liked" : "Like"} kind={s.mine.liked ? "main" : "plain"} />
-        </form>
-      </div>
+    <details class="rating">
+      <summary>
+        <span class="points">{props.total}</span> Points - {avg} Point Average ({s.ratings}{" "}
+        {s.ratings === 1 ? "rating" : "ratings"})
+      </summary>
+      <table class="rating-table">
+        <thead>
+          <tr>
+            {[0, 1, 2, 3, 4, 5].map((n) => (
+              <th>{n}:</th>
+            ))}
+            <th>Lol:</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            {[0, 1, 2, 3, 4, 5].map((n) => (
+              <td>
+                {props.signedIn ? (
+                  <form method="post" action={`${base}/rate`}>
+                    <Hidden name="score" value={String(n)} />
+                    <Button
+                      label={String(props.counts.get(n) ?? 0)}
+                      kind={s.mine.score === n ? "main" : "plain"}
+                    />
+                  </form>
+                ) : (
+                  String(props.counts.get(n) ?? 0)
+                )}
+              </td>
+            ))}
+            <td>
+              {props.signedIn ? (
+                <form method="post" action={`${base}/lol`}>
+                  <Button label={String(s.lols)} kind={s.mine.lol ? "main" : "plain"} />
+                </form>
+              ) : (
+                String(s.lols)
+              )}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="meta">
+        {props.signedIn
+          ? "Press a number's count to give that score. Your choice is filled in."
+          : "Sign in to rate."}
+      </p>
+    </details>
+  );
+}
+
+// How many people shared a post, and whether this person did.
+export async function sharesOf(
+  db: Database,
+  postId: string,
+  personId: string | null,
+): Promise<{ count: number; mine: boolean }> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from reactions_shares where post_id = ${postId}
+  `;
+  return {
+    count: rows.length,
+    mine: personId !== null && rows.some((r) => r.person_id === personId),
+  };
+}
+
+// The posts one person shared, newest first, as IDs.
+export async function sharedBy(db: Database, personId: string): Promise<string[]> {
+  const rows = await db.sql<{ post_id: string }[]>`
+    select post_id from reactions_shares where person_id = ${personId} order by at desc limit 100
+  `;
+  return rows.map((r) => r.post_id);
+}
+
+// The Report post, Share and Like controls under a post.
+export function ReportShare(props: {
+  postId: string;
+  summary: Summary;
+  shares: { count: number; mine: boolean };
+  signedIn: boolean;
+}) {
+  const s = props.summary;
+  const base = `/reactions/${props.postId}`;
+  if (!props.signedIn) {
+    return (
+      <p class="meta">
+        {s.flags} flags, {s.likes} likes, {props.shares.count} shares
+      </p>
+    );
+  }
+  return (
+    <div class="row report-share">
+      <strong>Report post:</strong>
       {s.mine.flagged ? (
-        <p class="meta">You flagged this post for the admins.</p>
+        <form method="post" action={`${base}/unflag`}>
+          <Button label={`Un-flag (${s.flags})`} kind="main" />
+        </form>
       ) : (
         <details>
-          <summary>Flag this post</summary>
+          <summary>Flag ({s.flags})</summary>
           <form method="post" action={`${base}/flag`}>
             <Field label="What is wrong?" name="reason" />
             <Button label="Send to admins" kind="danger" />
           </form>
         </details>
       )}
+      <strong>Share:</strong>
+      <form method="post" action={`${base}/share`}>
+        <Button
+          label={
+            props.shares.mine ? `Shared (${props.shares.count})` : `Share (${props.shares.count})`
+          }
+          kind={props.shares.mine ? "main" : "plain"}
+        />
+      </form>
+      <form method="post" action={`${base}/like`}>
+        <Button
+          label={s.mine.liked ? `Liked (${s.likes})` : `Like (${s.likes})`}
+          kind={s.mine.liked ? "main" : "plain"}
+        />
+      </form>
     </div>
   );
+}
+
+// The comments and versions of a post this person flagged.
+export async function myItemFlags(
+  db: Database,
+  postId: string,
+  personId: string | null,
+): Promise<Set<string>> {
+  if (personId === null) return new Set();
+  const rows = await db.sql<{ item_id: string }[]>`
+    select item_id from reactions_item_flags
+    where post_id = ${postId} and person_id = ${personId} and open
+  `;
+  return new Set(rows.map((r) => r.item_id));
 }
 
 export const room: Room = {
@@ -161,6 +292,31 @@ export const room: Room = {
       }
     };
 
+    // A flag on a comment or an old version, for the admins.
+    router.post("/:postId/item/:kind/:itemId", async (c) => {
+      const postId = c.req.param("postId");
+      const kind = c.req.param("kind");
+      const itemId = c.req.param("itemId");
+      if (!isId(postId) || !isId(itemId) || (kind !== "comment" && kind !== "version"))
+        return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "reactions.flag"))
+        return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const raw = typeof form["reason"] === "string" ? form["reason"] : "";
+      const checked = await kit.doorIn.takeIn(raw === "" ? "No reason given" : raw, "site");
+      const reason = checked.ok ? checked.text.slice(0, 500) : "No reason given";
+      await kit.db.sql`
+        insert into reactions_item_flags (id, item_kind, item_id, post_id, person_id, reason)
+        values (${newId()}, ${kind}, ${itemId}, ${postId}, ${actor.personId}, ${reason})
+      `;
+      const by = { personId: actor.personId, throughAssistant: false };
+      await kit.events.emit("reactions.item-flagged", by, null, { postId, kind, itemId, reason });
+      const back =
+        typeof form["back"] === "string" && form["back"].startsWith("/") ? form["back"] : "";
+      return c.redirect(back !== "" && !back.startsWith("//") ? back : `/posts/${postId}`, 303);
+    });
+
     router.post("/:postId/:what", async (c) => {
       const postId = c.req.param("postId");
       const what = c.req.param("what");
@@ -175,6 +331,21 @@ export const room: Room = {
         }
       } else if ((what === "lol" || what === "like") && allowed(actor, "reactions.react")) {
         await save(postId, actor.personId, what);
+      } else if (what === "share" && allowed(actor, "reactions.react")) {
+        const had = await kit.db.sql`
+          delete from reactions_shares where post_id = ${postId} and person_id = ${actor.personId}
+          returning post_id
+        `;
+        if (had.length === 0) {
+          await kit.db.sql`
+            insert into reactions_shares (post_id, person_id) values (${postId}, ${actor.personId})
+          `;
+        }
+      } else if (what === "unflag" && allowed(actor, "reactions.flag")) {
+        await kit.db.sql`
+          update reactions_flags set open = false
+          where post_id = ${postId} and person_id = ${actor.personId} and open
+        `;
       } else if (what === "flag" && allowed(actor, "reactions.flag")) {
         const raw = typeof form["reason"] === "string" ? form["reason"] : "";
         const checked = await kit.doorIn.takeIn(raw === "" ? "No reason given" : raw, "site");

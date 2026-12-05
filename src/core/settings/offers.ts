@@ -9,6 +9,9 @@ export type Settings = {
   publicUrl: string;
   databaseUrl: string;
   look: Look;
+  filesDir: string;
+  aiKey: string;
+  testRig: boolean;
 };
 
 export function readSettings(env: Record<string, string | undefined>): Settings {
@@ -27,5 +30,8 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     publicUrl: need("NP_PUBLIC_URL").replace(/\/$/, ""),
     databaseUrl: need("NP_DATABASE_URL"),
     look,
+    filesDir: env["NP_FILES_DIR"] ?? "",
+    aiKey: env["NP_AI_KEY"] ?? "",
+    testRig: env["NP_TEST_RIG"] === "1",
   };
 }

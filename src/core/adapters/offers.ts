@@ -2,6 +2,9 @@
 // Wave 0: shapes and stand-ins only. Real services come in later waves.
 // The stand-ins never use the network.
 
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 export type EmailMessage = { to: string; subject: string; text: string };
 
 export interface Email {
@@ -203,4 +206,85 @@ export function standInAdapters(): StandIns {
     ai,
     record: { emails, alerts, ai: aiRequests },
   };
+}
+
+// Pictures and other files kept in a folder on disk, one file per key plus its type.
+export function diskFiles(dir: string): FileStore {
+  const where = (key: string): string => {
+    if (!isFileKey(key)) throw new Error("bad file key");
+    return join(dir, key.replace(/\//g, "_"));
+  };
+  return {
+    async put(key: string, file: StoredFile): Promise<void> {
+      const at = where(key);
+      await mkdir(dir, { recursive: true });
+      await writeFile(at, file.bytes);
+      await writeFile(at + ".type", file.type);
+    },
+    async get(key: string): Promise<StoredFile | null> {
+      const at = where(key);
+      try {
+        const bytes = new Uint8Array(await readFile(at));
+        const type = (await readFile(at + ".type", "utf8")).trim();
+        return { bytes, type };
+      } catch {
+        return null;
+      }
+    },
+    async remove(key: string): Promise<void> {
+      const at = where(key);
+      await rm(at, { force: true });
+      await rm(at + ".type", { force: true });
+    },
+  };
+}
+
+// A folder when one is set, else files kept in memory (gone when the copy stops).
+export function filesFor(dir: string): FileStore {
+  return dir === "" ? standInAdapters().files : diskFiles(dir);
+}
+
+// Claude, reached with this copy's own key. Prices are per million words-pieces (tokens),
+// used only to estimate what each reply cost.
+const AI_ADDRESS = "https://api.anthropic.com/v1/messages";
+const AI_MODEL = "claude-haiku-5-5";
+const AI_PRICE_IN = 1;
+const AI_PRICE_OUT = 5;
+
+export function claudeAi(key: string): AiService {
+  return {
+    async reply(r: AiRequest): Promise<{ text: string; cost: number }> {
+      const res = await fetch(AI_ADDRESS, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": key,
+          "anthropic-version": "2023-06-01",
+        },
+        body: JSON.stringify({
+          model: AI_MODEL,
+          max_tokens: 8000,
+          system: r.system,
+          messages: r.messages.map((m) => ({ role: m.role, content: m.text })),
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!res.ok) throw new Error(`AI service said ${res.status}`);
+      const data = (await res.json()) as {
+        content?: { type: string; text?: string }[];
+        usage?: { input_tokens?: number; output_tokens?: number };
+      };
+      const text = (data.content ?? []).map((c) => c.text ?? "").join("");
+      const used = data.usage ?? {};
+      const cost =
+        ((used.input_tokens ?? 0) * AI_PRICE_IN + (used.output_tokens ?? 0) * AI_PRICE_OUT) / 1e6;
+      return { text, cost };
+    },
+  };
+}
+
+// The real AI when a key is set, the stand-in on the test rig, else none.
+export function aiFor(key: string, testRig: boolean): AiService | null {
+  if (key !== "") return claudeAi(key);
+  return testRig ? standInAdapters().ai : null;
 }

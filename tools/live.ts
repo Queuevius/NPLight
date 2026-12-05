@@ -92,6 +92,8 @@ for (const c of COPIES) {
       NP_PUBLIC_URL: url,
       NP_DATABASE_URL: `postgres://${user}@127.0.0.1:${DB_PORT}/${c.db}`,
       NP_LOOK: "light",
+      NP_FILES_DIR: resolve(folder, `files-${c.name}`),
+      NP_AI_KEY: process.env["NP_AI_KEY"] ?? "",
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

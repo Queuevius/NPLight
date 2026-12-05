@@ -152,3 +152,52 @@ export function Hidden(props: { name: string; value: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   return <input type="hidden" name={props.name} value={props.value} />;
 }
+
+// A tick box with its label beside it. Sends "yes" when ticked.
+export function Check(props: { label: string; name: string; checked?: boolean | undefined }) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  const id = "field-" + props.name;
+  return (
+    <div class="check">
+      <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked} />
+      <label for={id}>{props.label}</label>
+    </div>
+  );
+}
+
+// The box shown when words were refused because of a blocked word, as on the old site.
+export function BlockedWord(props: { word: string; feedback: string }) {
+  return (
+    <div class="notice warning" role="alert">
+      <h2>Warning!</h2>
+      <p>
+        We apologize for the inconvenience but in order to keep Needpedia a productive and enjoyable
+        place to be we've created a program that prevents the posting of certain content. If this
+        has happened in error or was simply unhelpful to the community we encourage you to provide
+        feedback here below, or in the part of Needpedia's wiki section devoted to discussing the
+        site itself.
+      </p>
+      <p>*What does our program want you to edit?</p>
+      <p>
+        "<strong>{props.word}</strong>"
+      </p>
+      <p>
+        <a class="button button-main" href={props.feedback}>
+          Provide Feedback
+        </a>
+      </p>
+    </div>
+  );
+}
+
+// A box for choosing picture files from the computer or phone.
+export function FileField(props: { label: string; name: string; accept: string; many?: boolean }) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  const id = "field-" + props.name;
+  return (
+    <div class="field">
+      <label for={id}>{props.label}</label>
+      <input id={id} name={props.name} type="file" accept={props.accept} multiple={props.many} />
+    </div>
+  );
+}

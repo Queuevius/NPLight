@@ -377,3 +377,316 @@ a.tag {
   align-items: center;
   margin-block: var(--space-2);
 }
+
+/* Subject page (NP39). */
+
+/* A warning, such as a blocked word or a private post. */
+.warning {
+  border-color: var(--color-danger);
+  background: var(--color-danger-soft);
+}
+
+.warning h2 {
+  margin-block-start: 0;
+}
+
+/* A tick box with its words beside it. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
+}
+
+.check input {
+  inline-size: 1.4rem;
+  block-size: 1.4rem;
+}
+
+fieldset.choices {
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  margin-block: var(--space-3);
+}
+
+/* Fold-open boxes: sections, See more, Reply and Edit. */
+details > summary {
+  cursor: pointer;
+  user-select: text;
+}
+
+details.fold {
+  margin-block: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+}
+
+details.fold > summary h2 {
+  display: inline;
+  margin: 0;
+}
+
+details.more > summary,
+.entry-actions summary,
+.report-share summary,
+.track summary,
+.version-tools summary,
+.token-add summary {
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+details.more {
+  display: inline;
+}
+
+/* Entries in a section or comment list, with replies set in under each. */
+.entries,
+.replies {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.replies {
+  padding-inline-start: var(--space-4);
+  border-inline-start: 2px solid var(--color-line);
+}
+
+.entry {
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.entry-head {
+  font-weight: 700;
+}
+
+.entry-text {
+  margin-block: var(--space-2);
+  white-space: pre-wrap;
+}
+
+.entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.edited {
+  font-style: italic;
+}
+
+.entry-actions details[open] {
+  flex-basis: 100%;
+}
+
+/* The points heading and its score table. */
+details.rating > summary {
+  font-family: var(--font-label);
+  font-size: var(--text-large);
+  color: var(--color-accent);
+}
+
+.points {
+  font-weight: 700;
+}
+
+.rating-table {
+  border-collapse: collapse;
+  margin-block: var(--space-2);
+}
+
+.rating-table th,
+.rating-table td {
+  padding: var(--space-1) var(--space-2);
+  text-align: center;
+}
+
+/* The box around a post's words, with the token bar on top. */
+.post-box {
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  margin-block: var(--space-3);
+}
+
+.token-bar {
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+  background: var(--color-accent-soft);
+}
+
+.post-body {
+  padding-inline: var(--space-3);
+}
+
+.token-count,
+.token-chip {
+  font-family: var(--font-label);
+  font-size: var(--text-small);
+  text-transform: uppercase;
+  letter-spacing: var(--label-space);
+}
+
+.token-list {
+  list-style: none;
+  padding-inline-start: 0;
+  font-size: var(--text-small);
+}
+
+.token-chip {
+  padding-inline: var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--round);
+  margin-inline-start: var(--space-1);
+}
+
+a.token-chip {
+  margin-inline-start: 0;
+}
+
+.token-mark {
+  background: var(--color-mark);
+  color: var(--color-text);
+  text-decoration: none;
+  border-block-end: 2px solid var(--color-accent);
+}
+
+.token-debate .token-chip,
+a.token-debate {
+  border-color: var(--color-danger);
+}
+
+blockquote {
+  margin-inline: 0;
+  padding-inline-start: var(--space-3);
+  border-inline-start: 4px solid var(--color-accent);
+  color: var(--color-muted);
+}
+
+/* Debate columns side by side on wide screens. */
+.debate {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-3);
+}
+
+/* Pictures: a row of up to four, or a strip to slide through when there are more. */
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.pictures img {
+  inline-size: 100%;
+  block-size: var(--picture-height);
+  object-fit: cover;
+  border-radius: var(--round);
+}
+
+.pictures-slide > .picture {
+  flex: 0 0 23%;
+}
+
+.pictures-slide {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+
+.pictures-slide > .picture {
+  scroll-snap-align: start;
+}
+
+/* A picture made big covers the page; pressing it closes it again. */
+.lightbox {
+  display: none;
+}
+
+.lightbox:target {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-overlay);
+  cursor: zoom-out;
+}
+
+.lightbox:target img {
+  inline-size: min(95vw, 64rem);
+  block-size: auto;
+  max-inline-size: 95vw;
+  max-block-size: 90vh;
+  object-fit: contain;
+}
+
+.picture-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.notice.translated {
+  margin: var(--space-2) var(--space-3);
+}
+
+.translate .field,
+.layer-picker .field {
+  margin-block: var(--space-2);
+}
+
+.translate .field {
+  flex-direction: row;
+  align-items: center;
+}
+
+.group-label {
+  font-weight: 700;
+}
+
+.button.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.actions,
+.report-share {
+  margin-block: var(--space-3);
+}
+
+.admin-switches {
+  border-color: var(--color-danger);
+}
+
+/* Phones: one picture per screen width in the strip, debates stacked, tables scroll. */
+@media (max-width: 640px) {
+  .pictures {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .pictures-slide > .picture {
+    flex: 0 0 80%;
+  }
+
+  .debate {
+    grid-template-columns: 1fr;
+  }
+
+  details.rating {
+    overflow-x: auto;
+  }
+
+  .replies {
+    padding-inline-start: var(--space-2);
+  }
+
+  .translate .field {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

@@ -12,6 +12,7 @@ import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
+import { aiFor, filesFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
 
 // The theme's style files, served from src/theme so one file changes every page (rule 18).
@@ -92,6 +93,8 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     doorIn: createDoorIn(db),
     events,
     adminRecord,
+    files: filesFor(settings.filesDir),
+    ai: aiFor(settings.aiKey, settings.testRig),
   };
   mountRooms(app, rooms, kit, knownRooms());
   return app;

@@ -6,7 +6,7 @@ import type { Database } from "../../core/db/offers.ts";
 import type { HubEvent } from "../../core/events/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button } from "../../theme/offers.tsx";
+import { Button, Check, Hidden } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 
 // True when this person tracks this post.
@@ -25,15 +25,95 @@ export async function unreadCount(db: Database, personId: string): Promise<numbe
   return Number(rows[0]?.n ?? 0);
 }
 
-// The track or stop-tracking button shown on a post.
-export function TrackButton(props: { postId: string; tracking: boolean }) {
+export type TrackChoices = { edits: boolean; layers: boolean; related: boolean };
+
+// This person's choices for a post they track, or null when they do not track it.
+export async function trackChoices(
+  db: Database,
+  personId: string,
+  postId: string,
+): Promise<TrackChoices | null> {
+  const rows = await db.sql<TrackChoices[]>`
+    select edits, layers, related from notifications_tracks
+    where person_id = ${personId} and post_id = ${postId}
+  `;
+  return rows[0] ?? null;
+}
+
+// Leaves a notice for one person.
+export async function notifyPerson(
+  db: Database,
+  personId: string,
+  text: string,
+  link: string,
+): Promise<void> {
+  await db.sql`
+    insert into notifications_items (id, person_id, text, link)
+    values (${newId()}, ${personId}, ${text}, ${link})
+  `;
+}
+
+function ChoiceBoxes(props: { choices: TrackChoices; withRelated: boolean }) {
   return (
-    <form method="post" action={`/notifications/track/${props.postId}`}>
-      <Button
-        label={props.tracking ? "Stop tracking" : "Track this post"}
-        kind={props.tracking ? "main" : "plain"}
+    <>
+      <Check
+        label="When someone edits this post (public layer only)"
+        name="edits"
+        checked={props.choices.edits}
       />
-    </form>
+      <Check
+        label="When someone adds or edits expert layers"
+        name="layers"
+        checked={props.choices.layers}
+      />
+      {props.withRelated ? (
+        <Check
+          label="When someone adds a related wiki post"
+          name="related"
+          checked={props.choices.related}
+        />
+      ) : null}
+      <p class="meta">You always hear about new comments, problems, ideas and answers.</p>
+    </>
+  );
+}
+
+// Track Post: opening it shows what to be told about. Tracking people can change or stop.
+export function TrackButton(props: {
+  postId: string;
+  choices: TrackChoices | null;
+  withRelated?: boolean;
+}) {
+  const action = `/notifications/track/${props.postId}`;
+  const withRelated = props.withRelated ?? true;
+  if (props.choices === null) {
+    return (
+      <details class="track">
+        <summary>Track Post</summary>
+        <form method="post" action={action}>
+          <h3>Notification Events</h3>
+          <ChoiceBoxes
+            choices={{ edits: true, layers: true, related: true }}
+            withRelated={withRelated}
+          />
+          <Button label="Submit" />
+        </form>
+      </details>
+    );
+  }
+  return (
+    <details class="track">
+      <summary>Tracking (change)</summary>
+      <form method="post" action={action}>
+        <h3>Notification Events</h3>
+        <ChoiceBoxes choices={props.choices} withRelated={withRelated} />
+        <Button label="Save choices" />
+      </form>
+      <form method="post" action={action}>
+        <Hidden name="stop" value="yes" />
+        <Button label="Stop tracking" kind="danger" />
+      </form>
+    </details>
   );
 }
 
@@ -44,6 +124,19 @@ const SAYS: Record<string, string> = {
   "posts.child-added": "added to",
   "posts.commented": "commented on",
   "posts.restored": "restored an old version of",
+  "posts.access-asked": "asked to see",
+  "sections.objective-added": "added an objective to",
+  "sections.interest-added": "said they are interested in",
+  "sections.related-added": "added related content to",
+  "tokens.added": "added a token to",
+};
+
+// Which choice each kind of event needs. Kinds not listed always come through.
+const NEEDS_CHOICE: Record<string, keyof TrackChoices> = {
+  "posts.edited": "edits",
+  "posts.restored": "edits",
+  "posts.layer-added": "layers",
+  "sections.related-added": "related",
 };
 
 export const room: Room = {
@@ -60,11 +153,13 @@ export const room: Room = {
       const title = typeof event.data["title"] === "string" ? event.data["title"] : "a post";
       const link = typeof event.data["link"] === "string" ? event.data["link"] : `/posts/${postId}`;
       const text = `${who} ${says} ${title}`;
-      const trackers = await kit.db.sql<{ person_id: string }[]>`
-        select person_id from notifications_tracks where post_id = ${postId}
+      const trackers = await kit.db.sql<({ person_id: string } & TrackChoices)[]>`
+        select person_id, edits, layers, related from notifications_tracks where post_id = ${postId}
       `;
+      const choice = NEEDS_CHOICE[event.kind];
       for (const t of trackers) {
         if (t.person_id === actorId) continue;
+        if (choice !== undefined && !t[choice]) continue;
         await kit.db.sql`
           insert into notifications_items (id, person_id, text, link)
           values (${newId()}, ${t.person_id}, ${text}, ${link})
@@ -124,15 +219,21 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null || !allowed(actor, "notifications.follow"))
         return c.redirect("/accounts/sign-in", 303);
-      if (await isTracking(kit.db, actor.personId, postId)) {
+      const form = await c.req.parseBody();
+      const yes = (k: string) => form[k] === "yes";
+      if (yes("stop")) {
         await kit.db.sql`
           delete from notifications_tracks
           where person_id = ${actor.personId} and post_id = ${postId}
         `;
       } else {
         await kit.db.sql`
-          insert into notifications_tracks (person_id, post_id)
-          values (${actor.personId}, ${postId}) on conflict do nothing
+          delete from notifications_tracks
+          where person_id = ${actor.personId} and post_id = ${postId}
+        `;
+        await kit.db.sql`
+          insert into notifications_tracks (person_id, post_id, edits, layers, related)
+          values (${actor.personId}, ${postId}, ${yes("edits")}, ${yes("layers")}, ${yes("related")})
         `;
       }
       return c.redirect(`/posts/${postId}`, 303);

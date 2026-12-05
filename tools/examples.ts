@@ -3,6 +3,7 @@
 // example person "ada" already exists, it does nothing.
 // Use: node tools/examples.ts ADDRESS   (for example the local address of copy A)
 import { randomBytes } from "node:crypto";
+import { crc32, deflateSync } from "node:zlib";
 
 const base = (process.argv[2] ?? "http://localhost:8801").replace(/\/$/, "");
 
@@ -49,9 +50,271 @@ async function post(
   return id;
 }
 
+// Sends a form with files, such as a post with pictures.
+async function sendFiles(
+  p: Person,
+  path: string,
+  fields: Record<string, string>,
+  files: { name: string; bytes: Uint8Array; type: string }[],
+): Promise<string> {
+  const cookie = [...p.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.append(k, v);
+  for (const f of files)
+    form.append("pictures", new Blob([f.bytes.slice()], { type: f.type }), f.name);
+  const r = await fetch(base + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { cookie },
+    body: form,
+  });
+  return r.headers.get("location") ?? "";
+}
+
+// The page at a path, as this person sees it.
+async function page(p: Person, path: string): Promise<string> {
+  const cookie = [...p.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+  return (await fetch(base + path, { headers: { cookie } })).text();
+}
+
+// A small PNG picture: stripes of one color on a lighter one.
+function png(r: number, g: number, b: number): Uint8Array {
+  const w = 240;
+  const h = 160;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0;
+    for (let x = 0; x < w; x++) {
+      const stripe = Math.floor((x + y) / 20) % 2 === 0;
+      const at = y * (w * 3 + 1) + 1 + x * 3;
+      raw[at] = stripe ? r : 255 - (255 - r) / 3;
+      raw[at + 1] = stripe ? g : 255 - (255 - g) / 3;
+      raw[at + 2] = stripe ? b : 255 - (255 - b) / 3;
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(w, 0);
+  head.writeUInt32BE(h, 4);
+  head[8] = 8;
+  head[9] = 2;
+  const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  return new Uint8Array(
+    Buffer.concat([
+      sig,
+      chunk("IHDR", head),
+      chunk("IDAT", deflateSync(raw)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
+}
+
+// Second batch (NP39): the Subject page features. Runs once: skipped when "dana" exists.
+async function subjectExamples(): Promise<void> {
+  const dana = await person("dana");
+  if (dana === null) {
+    console.log("Subject page examples are already in place.");
+    return;
+  }
+  const eli = await person("eli");
+  const fern = await person("fern");
+  if (eli === null || fern === null) throw new Error("Could not make the second example people");
+  const groupTo = await send(dana, "/groups/new", {
+    name: "River Keepers",
+    about: "An example open group, used to show posting and commenting as a group.",
+    join: "open",
+  });
+  const group = groupTo.split("/").pop() ?? "";
+  await send(eli, `/groups/${group}/join`, {});
+  const colors: [number, number, number][] = [
+    [37, 99, 235],
+    [22, 163, 74],
+    [217, 119, 6],
+    [190, 24, 93],
+    [124, 58, 237],
+    [8, 145, 178],
+  ];
+  const pics = (n: number) =>
+    colors.slice(0, n).map(([r, g, b], i) => ({
+      name: `river-${i + 1}.png`,
+      bytes: png(r, g, b),
+      type: "image/png",
+    }));
+  const filler =
+    "Rivers carry rain from the hills through the neighborhoods and out to the sea. " +
+    "Along the way they pick up whatever the city leaves on the streets. ";
+  const longBody =
+    "This is the example Subject page. Every feature copied from needpedia.org has something to try here. " +
+    "#PDX #water\n\n" +
+    "Storm drains carry street runoff straight into the river. Tokens are pinned to some of these words.\n\n" +
+    `${filler.repeat(12)}\n\n` +
+    "This part is past the first 2000 letters, so it sits under See more. You found it.";
+  const riversTo = await sendFiles(
+    dana,
+    "/posts/new",
+    { type: "subject", title: "Clean rivers in Portland", body: longBody },
+    pics(6),
+  );
+  const rivers = riversTo.split("/").pop()?.split("?")[0] ?? "";
+  if (!/^[0-9a-z]{26}$/.test(rivers)) throw new Error("Could not post the Subject example");
+  const runoff = await post(
+    eli,
+    "problem",
+    "Street runoff carries trash into the river",
+    "After big rains the river fills with plastic. Example Problem under the example Subject.",
+    rivers,
+  );
+  await post(
+    fern,
+    "idea",
+    "Rain gardens on every block",
+    "Plants soak up runoff before it reaches drains.",
+    runoff,
+  );
+
+  // Sections: objectives, interested people, related content, with replies and a group voice.
+  await send(dana, `/sections/${rivers}/objective/add`, {
+    body: "Example objective: cut river trash in half by 2030.",
+  });
+  await send(eli, `/sections/${rivers}/objective/add`, {
+    body: "Example objective: a cleanup every month.",
+    as: group,
+  });
+  await send(eli, `/sections/${rivers}/interest/add`, {
+    body: "I kayak on the Willamette every week and want to help.",
+  });
+  await send(fern, `/sections/${rivers}/related/add`, {
+    body: "Related: the Food access subject has a similar setup.",
+  });
+  await send(dana, `/posts/${rivers}/resources`, {
+    resources: "kayaks, trash grabbers, volunteers",
+  });
+
+  // Seven comments, so Load more shows; a reply, a group comment and an edited one.
+  for (let i = 1; i <= 7; i++) {
+    const who = [dana, eli, fern][i % 3] ?? dana;
+    await send(who, `/posts/${rivers}/comment`, { body: `Example comment number ${i}.` });
+  }
+  await send(eli, `/posts/${rivers}/comment`, {
+    body: "Example comment written as a group.",
+    as: group,
+  });
+
+  // Ratings, Lol, share, and tracking choices.
+  await send(eli, `/reactions/${rivers}/rate`, { score: "5" });
+  await send(fern, `/reactions/${rivers}/rate`, { score: "4" });
+  await send(fern, `/reactions/${rivers}/lol`, {});
+  await send(eli, `/reactions/${rivers}/share`, {});
+  await send(fern, `/notifications/track/${rivers}`, { edits: "yes" });
+
+  // Tokens: a note on some words, a question with answers, a debate with arguments.
+  const noteTo = await send(dana, `/tokens/on/${rivers}`, {
+    kind: "note",
+    quote: "Storm drains carry street runoff",
+    body: "Example Note: Portland has over 50,000 storm drains.",
+  });
+  void noteTo;
+  const questionTo = await send(eli, `/tokens/on/${rivers}`, {
+    kind: "question",
+    quote: "",
+    body: "Example Question: who cleans the storm drains now?",
+  });
+  const question = questionTo.split("/").pop() ?? "";
+  await send(fern, `/tokens/${question}/reply`, {
+    side: "answer",
+    body: "The city's environmental services bureau.",
+  });
+  await send(dana, `/tokens/${question}/reply`, {
+    side: "answer",
+    body: "Neighbors can adopt a drain too.",
+  });
+  const debateTo = await send(fern, `/tokens/on/${rivers}`, {
+    kind: "debate",
+    quote: "Tokens are pinned",
+    body: "Example Debate: should the city fine businesses for runoff?",
+  });
+  const debate = debateTo.split("/").pop() ?? "";
+  await send(dana, `/tokens/${debate}/reply`, { side: "for", body: "Fines pay for cleanup." });
+  await send(eli, `/tokens/${debate}/reply`, { side: "against", body: "Help them fix it first." });
+  await send(fern, `/tokens/${debate}/reply`, {
+    side: "neutral",
+    body: "Start with the biggest sources.",
+  });
+
+  // An edit, then a flag and a delete request on the first version.
+  await send(eli, `/posts/${rivers}/edit`, {
+    title: "Clean rivers in Portland",
+    body: longBody + " (Edited by eli.)",
+  });
+
+  // eli edits one of his comments; fern replies to one of dana's and flags the oldest version.
+  const asEli = await page(eli, `/posts/${rivers}`);
+  const eliComment = /\/comment\/([0-9a-z]{26})\/edit/.exec(asEli)?.[1];
+  if (eliComment !== undefined) {
+    await send(eli, `/posts/${rivers}/comment/${eliComment}/edit`, {
+      body: "Example comment, edited after it was written.",
+    });
+  }
+  const asDana = await page(dana, `/posts/${rivers}`);
+  const danaComment = /\/comment\/([0-9a-z]{26})\/edit/.exec(asDana)?.[1] ?? "";
+  await send(fern, `/posts/${rivers}/comment`, {
+    body: "Example reply to a comment.",
+    parent: danaComment,
+  });
+  const oldVersion = /\/restore\/([0-9a-z]{26})/.exec(asDana)?.[1] ?? "";
+  await send(fern, `/reactions/${rivers}/item/version/${oldVersion}`, {
+    reason: "Example flag on an old version.",
+  });
+  await send(fern, `/versions/${oldVersion}/ask-delete`, {
+    reason: "Example request to delete an old version.",
+  });
+  await send(dana, `/reactions/${rivers}/like`, {});
+
+  // A private subject only eli may see; fern asks to see it.
+  const secretTo = await send(dana, "/posts/new", {
+    type: "subject",
+    title: "Private planning subject",
+    body: "Example private Subject. Only dana and eli can see it. Others are asked if they want access.",
+    private: "yes",
+    see: "eli",
+  });
+  const secret = secretTo.split("/").pop() ?? "";
+  await send(fern, `/posts/${secret}/ask-access`, {});
+
+  // A curated subject only dana and eli may edit, posted as a group, with three pictures.
+  await sendFiles(
+    dana,
+    "/posts/new",
+    {
+      type: "subject",
+      title: "River cleanup crew",
+      body: "Example curated Subject, posted as the River Keepers group. Only dana and eli can edit it.",
+      curated: "yes",
+      editors: "eli",
+      as: group,
+    },
+    pics(3),
+  );
+  await post(
+    dana,
+    "subject",
+    "Try the admin switches here",
+    "Example Subject for admins: turn editing off, adding layers off, or the whole page off, then back on.",
+  );
+  console.log("Subject page examples are in place.");
+}
+
 const ada = await person("ada");
 if (ada === null) {
   console.log("Examples are already in place.");
+  await subjectExamples();
   process.exit(0);
 }
 const ben = await person("ben");
@@ -183,3 +446,4 @@ const openTo = await send(ben, "/groups/new", {
 await send(cleo, `/groups/${openTo.split("/").pop() ?? ""}/join`, {});
 
 console.log("Example posts, people and groups are in place.");
+await subjectExamples();

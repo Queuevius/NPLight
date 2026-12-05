@@ -41,6 +41,18 @@ export async function groupsOf(
   `;
 }
 
+// The names of groups by their IDs. Unknown IDs are left out.
+export async function groupNames(db: Database, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const wanted = [...new Set(ids.filter((id) => isId(id)))];
+  if (wanted.length === 0) return out;
+  const rows = await db.sql<{ id: string; name: string }[]>`
+    select id, name from groups_groups where id in ${db.sql(wanted)}
+  `;
+  for (const r of rows) out.set(r.id, r.name);
+  return out;
+}
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";

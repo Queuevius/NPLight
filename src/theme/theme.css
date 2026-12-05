@@ -43,6 +43,11 @@
   --ring-size: 18rem;
   --scan-start: -100vh;
   --scan-travel: 100vh;
+
+  /* Pictures on a post, and the dark cover behind one made big. */
+  --picture-height: 11rem;
+  --color-overlay: rgba(15, 23, 42, 0.88);
+  --color-mark: #fef3c7;
 }
 
 :root[data-mode="dark"] {
@@ -58,4 +63,5 @@
   --color-danger: #fca5a5;
   --color-danger-soft: #7f1d1d;
   --color-focus: #bfdbfe;
+  --color-mark: #4a3b10;
 }
