@@ -1537,12 +1537,14 @@ export const room: Room = {
               ) : null}
             </section>
           )}
-          <SectionPanel
-            {...threadBase}
-            postId={post.id}
-            kind="objective"
-            entries={sections.get("objective") ?? []}
-          />
+          {post.type === "idea" ? (
+            <SectionPanel
+              {...threadBase}
+              postId={post.id}
+              kind="objective"
+              entries={sections.get("objective") ?? []}
+            />
+          ) : null}
           <details class="fold" id="resources" open={resources.length > 0}>
             <summary>
               <h2>Resources:</h2>
@@ -1572,14 +1574,16 @@ export const room: Room = {
               </details>
             ) : null}
           </details>
-          {KINDS.filter((k) => k !== "objective").map((k) => (
-            <SectionPanel
-              {...threadBase}
-              postId={post.id}
-              kind={k}
-              entries={sections.get(k) ?? []}
-            />
-          ))}
+          {post.type === "idea"
+            ? KINDS.filter((k) => k !== "objective").map((k) => (
+                <SectionPanel
+                  {...threadBase}
+                  postId={post.id}
+                  kind={k}
+                  entries={sections.get(k) ?? []}
+                />
+              ))
+            : null}
           <details class="fold" id="comments" open={comments.total > 0}>
             <summary>
               <h2>Comments: ({comments.total})</h2>

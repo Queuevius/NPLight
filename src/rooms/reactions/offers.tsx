@@ -107,7 +107,8 @@ export async function scoreCounts(
   let total = 0;
   for (const r of rows) {
     counts.set(r.score, Number(r.n));
-    total += r.score * Number(r.n);
+    // The old site never counted a score of 6 in the points total.
+    if (r.score !== 6) total += r.score * Number(r.n);
   }
   return { counts, total };
 }
