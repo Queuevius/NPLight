@@ -247,6 +247,37 @@ export function Icon(props: { name: string; label?: string; size?: "small" | "bi
   );
 }
 
+// The drawing the old site shows in search results for a post with no pictures: a page with
+// a light bulb and lines of writing (its thumbs_for_bars picture), drawn in grey lines.
+export function NoPicture() {
+  const idea = ICONS["idea-old"];
+  return (
+    <svg class="no-picture" viewBox="0 0 120 140" role="presentation" aria-hidden="true">
+      <path
+        d="M 10 18 L 18 10 H 92 V 4 H 108 L 114 10 V 112 L 96 132 H 10 Z M 14 20 L 20 14 H 104 V 110 L 92 126 H 14 Z"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+      />
+      {idea === undefined ? null : (
+        <svg x="24" y="22" width="22" height="22" viewBox={idea.box}>
+          <path d={idea.d.join(" ")} fill="currentColor" />
+        </svg>
+      )}
+      <path
+        d={[
+          "M 56 26 H 96 M 56 34 H 96 M 56 42 H 96 M 56 50 H 96 M 24 62 H 96",
+          "M 24 74 H 56 M 64 74 H 96 M 24 82 H 56 M 64 82 H 96 M 24 90 H 56 M 64 90 H 96",
+          "M 24 98 H 56 M 64 98 H 96 M 24 106 H 56 M 64 106 H 90",
+        ].join(" ")}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="3"
+      />
+    </svg>
+  );
+}
+
 // A round letter badge, as on the old site's Note (N), Question (?) and Debate (D) buttons.
 export function Letter(props: { letter: string }) {
   return <span class="letter">{props.letter}</span>;

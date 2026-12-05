@@ -20,6 +20,18 @@ export async function nameOf(db: Database, personId: string): Promise<string | n
   return rows[0]?.name ?? null;
 }
 
+// People whose name has these letters in it, as the old site's People search. At most 200.
+export async function peopleMatching(
+  db: Database,
+  words: string,
+): Promise<{ personId: string; name: string }[]> {
+  const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.sql<{ person_id: string; name: string }[]>`
+    select person_id, name from accounts_people where name ilike ${like} order by name limit 200
+  `;
+  return rows.map((r) => ({ personId: r.person_id, name: r.name }));
+}
+
 // The person who goes by this name, or null.
 export async function personNamed(
   db: Database,

@@ -71,6 +71,20 @@ export async function averagesOf(db: Database, postIds: string[]): Promise<Map<s
   return out;
 }
 
+// The points total of each post in a list, as the old site's search results show it: every
+// score added up, with Lol (6) left out. Posts nobody rated are 0.
+export async function pointsOf(db: Database, postIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const id of postIds) out.set(id, 0);
+  if (postIds.length === 0) return out;
+  const rows = await db.sql<{ post_id: string; total: string }[]>`
+    select post_id, sum(score)::text as total from reactions_given
+    where post_id in ${db.sql(postIds)} and score is not null and score <> 6 group by post_id
+  `;
+  for (const r of rows) out.set(r.post_id, Number(r.total));
+  return out;
+}
+
 // The open flags, newest first, for the admins.
 export async function openFlags(
   db: Database,
@@ -120,11 +134,13 @@ export function RatingModal(props: {
   title: string;
   summary: Summary;
   counts: Map<number, number>;
+  id?: string;
+  back?: string;
 }) {
   const s = props.summary;
   const base = `/reactions/${props.postId}`;
   return (
-    <Modal id="rate" title={`Rate ${props.title}`}>
+    <Modal id={props.id ?? "rate"} title={`Rate ${props.title}`}>
       <div class="rating-grid">
         {[0, 1, 2, 3, 4, 5].map((n) => (
           <b>{n}:</b>
@@ -133,12 +149,14 @@ export function RatingModal(props: {
         {[0, 1, 2, 3, 4, 5].map((n) => (
           <form method="post" action={`${base}/rate`}>
             <Hidden name="score" value={String(n)} />
+            {props.back === undefined ? null : <Hidden name="back" value={props.back} />}
             <button class={s.mine.score === n ? "as-link mine" : "as-link"} type="submit">
               {String(props.counts.get(n) ?? 0)}
             </button>
           </form>
         ))}
         <form method="post" action={`${base}/lol`}>
+          {props.back === undefined ? null : <Hidden name="back" value={props.back} />}
           <button class={s.mine.lol ? "as-link mine" : "as-link"} type="submit">
             {String(s.lols)}
           </button>
@@ -177,6 +195,7 @@ export function ReportShare(props: {
   summary: Summary;
   shares: { count: number; mine: boolean };
   signedIn: boolean;
+  bare?: boolean;
 }) {
   const s = props.summary;
   const base = `/reactions/${props.postId}`;
@@ -197,7 +216,7 @@ export function ReportShare(props: {
   }
   return (
     <>
-      <strong>Report post:</strong>
+      {props.bare === true ? null : <strong>Report post:</strong>}
       <span class="count-button">
         {s.mine.flagged ? (
           <form method="post" action={`${base}/unflag`}>
@@ -212,7 +231,7 @@ export function ReportShare(props: {
         )}
         <span>{s.flags}</span>
       </span>
-      <strong>Share:</strong>
+      {props.bare === true ? null : <strong>Share:</strong>}
       <span class="count-button">
         {props.shares.mine ? (
           <span class="button button-main" title="Already Shared by me">
@@ -343,6 +362,9 @@ export const room: Room = {
       } else {
         return c.notFound();
       }
+      // A list page, such as search results, can ask to come back to itself.
+      const to = typeof form["back"] === "string" ? form["back"] : "";
+      if (to.startsWith("/") && !to.startsWith("//")) return c.redirect(to, 303);
       return c.redirect(back(postId), 303);
     });
   },

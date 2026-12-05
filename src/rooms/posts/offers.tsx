@@ -17,10 +17,11 @@ import {
   Icon,
   Letter,
   LinkButton,
+  NoPicture,
   Select,
   TextArea,
 } from "../../theme/offers.tsx";
-import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
+import { nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
 import {
   PreviousEditions,
   myDeleteAsks,
@@ -33,10 +34,12 @@ import {
   ReportShare,
   averagesOf,
   myItemFlags,
+  pointsOf,
   scoreCounts,
   sharedBy,
   sharesOf,
   summaryOf,
+  type Summary,
 } from "../reactions/offers.tsx";
 import { TrackButton, trackChoices } from "../notifications/offers.tsx";
 import { actingGroup, groupNames, groupsOf } from "../groups/offers.tsx";
@@ -45,6 +48,7 @@ import {
   SectionPanel,
   SectionTitle,
   Thread,
+  AddForm,
   blockedAt,
   sectionsOf,
   type Entry,
@@ -265,23 +269,6 @@ export async function setSwitches(
   `;
 }
 
-// The newest posts first, leaving out layers. A type narrows the list.
-async function newestPosts(db: Database, v: Viewer, type = "", limit = 100): Promise<Post[]> {
-  const rows =
-    type !== "" && type !== "layer"
-      ? await db.sql<Row[]>`
-          select * from posts_posts p where deleted_at is null and post_type = ${type}
-            and ${seeable(db, v)}
-          order by updated_at desc limit ${limit}
-        `
-      : await db.sql<Row[]>`
-          select * from posts_posts p where deleted_at is null and post_type <> 'layer'
-            and ${seeable(db, v)}
-          order by updated_at desc limit ${limit}
-        `;
-  return rows.map(fromRow);
-}
-
 // The posts directly under a post, of one type.
 async function childrenOf(db: Database, v: Viewer, id: string, type: PostType): Promise<Post[]> {
   const rows = await db.sql<Row[]>`
@@ -348,17 +335,6 @@ async function postsWithResource(db: Database, v: Viewer, tag: string): Promise<
     select p.* from posts_posts p join posts_resource_tags t on t.post_id = p.id
     where t.tag = ${tag.toLowerCase()} and p.deleted_at is null and ${seeable(db, v)}
     order by p.updated_at desc limit 100
-  `;
-  return rows.map(fromRow);
-}
-
-// The newest posts whose title or text holds the words.
-async function postsMatching(db: Database, v: Viewer, words: string, limit = 100): Promise<Post[]> {
-  const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-  const rows = await db.sql<Row[]>`
-    select * from posts_posts p
-    where (title ilike ${like} or body ilike ${like}) and deleted_at is null and ${seeable(db, v)}
-    order by updated_at desc limit ${limit}
   `;
   return rows.map(fromRow);
 }
@@ -657,6 +633,11 @@ function ChainMap(props: { view: MapView; here: string }) {
 }
 
 // Old-site titles: each word starts with a capital letter.
+// Text cut to at most this many letters with ... at the end, as the old site's truncate.
+function cut(text: string, most: number): string {
+  return text.length <= most ? text : `${text.slice(0, most - 3)}...`;
+}
+
 function titleize(text: string): string {
   return text.replace(
     /(^|\s)(\p{Ll})/gu,
@@ -938,6 +919,59 @@ async function savedLanguages(db: Database, postId: string): Promise<Set<string>
 }
 
 // The Translate page to... picker. Languages with a saved translation load at once, free.
+// The notice above a translated page, with its buttons, or the note that there is none yet.
+function TranslatedNotice(props: {
+  postId: string;
+  updatedAt: Date;
+  shown: Translation | null;
+  me: string | null;
+  lang: string;
+  noAi: boolean;
+}) {
+  return (
+    <>
+      {props.shown === null ? null : (
+        <div class="notice translated">
+          <span>
+            <strong>Page temporarily edited for you.</strong> Translated to{" "}
+            {LANGUAGES[props.shown.lang]}. The original content is unchanged.
+            {props.shown.madeAt < props.updatedAt
+              ? " The post was changed after this translation was made."
+              : ""}
+          </span>
+          <span class="row">
+            {!props.shown.saved && props.shown.askedBy === props.me ? (
+              <form
+                method="post"
+                action={`/posts/${props.postId}/translation/${props.shown.lang}/save`}
+              >
+                <Button label="Confirm & Save" />
+              </form>
+            ) : null}
+            {props.me !== null ? (
+              <form method="post" action={`/posts/${props.postId}/translate`}>
+                <Hidden name="lang" value={props.shown.lang} />
+                <Hidden name="again" value="yes" />
+                <Button label="Retranslate" kind="plain" />
+              </form>
+            ) : null}
+            <a class="button button-danger" href={`/posts/${props.postId}`}>
+              Restore original
+            </a>
+          </span>
+        </div>
+      )}
+      {props.lang !== "" && props.shown === null ? (
+        <p class="notice">
+          {props.noAi
+            ? "Translation is not switched on for this copy of Needpedia yet."
+            : `There is no saved ${LANGUAGES[props.lang] ?? ""} translation yet.`}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 function TranslatePicker(props: { postId: string; saved: Set<string>; current: string }) {
   return (
     <form class="translate-row" method="post" action={`/posts/${props.postId}/translate`}>
@@ -1021,6 +1055,351 @@ async function commentsOf(
   return { entries, total: top.length };
 }
 
+// The Search page's choices, as the old site lists them. Kinds this copy does not have yet
+// (map posts, social media, have, want, task cards) are left out.
+const SEARCH_TYPES: [string, string][] = [
+  ["All Wiki Posts", "All Wiki Posts"],
+  ["Subject", "subject"],
+  ["Problem", "problem"],
+  ["Idea", "idea"],
+  ["Layer", "layer"],
+  ["Quick Share", "quick"],
+  ["All", "All"],
+];
+const SORTS = ["Highest-Rated", "Highest-Rated/View", "New", "Random"];
+const ACCESS = ["Public", "All", "Curated"];
+const SEARCH_PAGE = 10;
+
+// The kind of post as the search results name it, such as Idea or Quick Share.
+function kindName(type: PostType): string {
+  return type === "quick" ? "Quick Share" : TYPE_NAMES[type];
+}
+
+// The old site's Search page: a Posts tab with a keyword, a sort and Advanced Features, and a
+// People tab to find people by name. Reached from the top bar and from the Problems and Ideas
+// buttons, which open it already set to the posts under one post.
+async function searchPage(c: Context, kit: Kit, actor: Actor) {
+  const v = viewerOf(actor);
+  const canRead = allowed(actor, "posts.read-public");
+  const signedIn = actor.personId !== null;
+  const ask = (name: string) => (c.req.query(name) ?? "").trim().slice(0, 200);
+  const keyword = ask("q");
+  const sortedBy = SORTS.includes(ask("sorted_by")) ? ask("sorted_by") : "";
+  const oldType = ask("type");
+  const postType = SEARCH_TYPES.some(([, value]) => value === ask("post_type"))
+    ? ask("post_type")
+    : SEARCH_TYPES.some(([, value]) => value === oldType)
+      ? oldType
+      : "";
+  const access = ACCESS.includes(ask("access_type")) ? ask("access_type") : "";
+  const author = ask("author");
+  const resourceTags = ask("resource_tags");
+  const treeUrl = ask("tree_url");
+  const underId = ask("problem_id") || ask("subject_id");
+  const personWords = ask("name");
+  const page = Math.max(1, Math.min(1000, Number(ask("posts")) || 1));
+  const filtered =
+    postType !== "" || access !== "" || author !== "" || resourceTags !== "" || treeUrl !== "";
+  let posts: Post[] = [];
+  if (canRead) {
+    const rows = await kit.db.sql<Row[]>`
+      select * from posts_posts p where deleted_at is null and ${seeable(kit.db, v)}
+      order by updated_at desc limit 5000
+    `;
+    posts = rows.map(fromRow);
+  }
+  // Post type: All Wiki Posts (the default) is subjects, problems, ideas and quick shares.
+  const wiki: string[] = ["subject", "problem", "idea", "quick"];
+  if (postType === "" || postType === "All Wiki Posts") {
+    posts = posts.filter((p) => wiki.includes(p.type));
+  } else if (postType !== "All") {
+    posts = posts.filter((p) => p.type === postType);
+  }
+  if (keyword !== "") {
+    const k = keyword.toLowerCase();
+    posts = posts.filter((p) => p.title.toLowerCase().includes(k));
+  }
+  if (access === "Public") posts = posts.filter((p) => !p.private);
+  if (access === "Curated") posts = posts.filter((p) => p.curated);
+  if (underId !== "") posts = posts.filter((p) => p.parentId === underId);
+  if (author !== "") {
+    const ids = new Set((await peopleMatching(kit.db, author)).map((x) => x.personId));
+    posts = posts.filter((p) => ids.has(p.ownerId));
+  }
+  if (resourceTags !== "") {
+    const wanted = resourceTagsIn(resourceTags);
+    const rows = await kit.db.sql<{ post_id: string }[]>`
+      select distinct post_id from posts_resource_tags where tag in ${kit.db.sql(wanted.length === 0 ? [""] : wanted)}
+    `;
+    const ids = new Set(rows.map((r) => r.post_id));
+    posts = posts.filter((p) => ids.has(p.id));
+  }
+  // Data Tree: a post's address, then every post in the tree it belongs to.
+  if (treeUrl !== "") {
+    const id = /\/posts\/([0-9a-z]{26})/.exec(treeUrl)?.[1] ?? "";
+    const start = await postById(kit.db, id);
+    const root = start === null ? null : ((await trailOf(kit.db, start))[0] ?? start);
+    const inTree = new Set<string>(root === null ? [] : [root.id]);
+    for (let grew = true; grew;) {
+      grew = false;
+      for (const p of posts) {
+        if (!inTree.has(p.id) && p.parentId !== null && inTree.has(p.parentId)) {
+          inTree.add(p.id);
+          grew = true;
+        }
+      }
+    }
+    posts = posts.filter((p) => inTree.has(p.id));
+  }
+  const points = await pointsOf(
+    kit.db,
+    posts.map((p) => p.id),
+  );
+  if (sortedBy === "Highest-Rated" || sortedBy === "Highest-Rated/View") {
+    posts = [...posts].sort((a, b) => (points.get(b.id) ?? 0) - (points.get(a.id) ?? 0));
+  } else if (sortedBy === "New") {
+    posts = [...posts].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  } else if (sortedBy === "Random") {
+    posts = [...posts].sort(() => Math.random() - 0.5);
+  }
+  // People: searched by name from the People tab, or with the keyword when nothing else is set.
+  const personSearch = personWords !== "" ? personWords : !filtered ? keyword : "";
+  const people = personSearch === "" ? [] : await peopleMatching(kit.db, personSearch);
+  const tab =
+    ask("tab") === "people" || personWords !== ""
+      ? "people"
+      : ask("tab") === "posts" || filtered
+        ? "posts"
+        : people.length > posts.length
+          ? "people"
+          : "posts";
+  const pages = Math.max(1, Math.ceil(posts.length / SEARCH_PAGE));
+  const shown = posts.slice((page - 1) * SEARCH_PAGE, page * SEARCH_PAGE);
+  const firstPictures = new Map<string, string>();
+  const summaries = new Map<string, Summary>();
+  const counts = new Map<string, Map<number, number>>();
+  for (const p of shown) {
+    const pics = await picturesOf(kit.db, p.id);
+    if (pics[0] !== undefined) firstPictures.set(p.id, pics[0].id);
+    if (signedIn) {
+      summaries.set(p.id, await summaryOf(kit.db, p.id, actor.personId));
+      counts.set(p.id, (await scoreCounts(kit.db, p.id)).counts);
+    }
+  }
+  // The same search with one setting changed, for the tabs and page numbers.
+  const here = new URL(c.req.url);
+  const withSetting = (name: string, value: string) => {
+    const u = new URLSearchParams(here.search);
+    u.set(name, value);
+    return `/posts?${u.toString()}`;
+  };
+  const back = `${here.pathname}${here.search}`;
+  const newType = (TYPES as readonly string[]).includes(postType) ? postType : "subject";
+  const body = (
+    <div class="search-page">
+      <h1 class="center">
+        <b>Search</b>
+      </h1>
+      <p class="center">
+        {posts.length} posts and {people.length} users found
+        {keyword === "" ? "" : ` for '${keyword}'`}
+      </p>
+      <ul class="tabs">
+        <li>
+          <a class={tab === "posts" ? "active" : ""} href={withSetting("tab", "posts")}>
+            <b>Posts</b>
+          </a>
+        </li>
+        <li>
+          <a class={tab === "people" ? "active" : ""} href={withSetting("tab", "people")}>
+            <b>People</b>
+          </a>
+        </li>
+      </ul>
+      {tab === "posts" ? (
+        <>
+          <form class="card search-form" method="get" action="/posts">
+            <Hidden name="tab" value="posts" />
+            {underId === "" ? null : (
+              <Hidden
+                name={ask("problem_id") === "" ? "subject_id" : "problem_id"}
+                value={underId}
+              />
+            )}
+            <div class="search-grid">
+              <label for="search-keyword">Keyword</label>
+              <div>
+                <input
+                  id="search-keyword"
+                  name="q"
+                  type="text"
+                  placeholder="Enter search keyword"
+                  value={keyword}
+                />
+                {keyword === "" ? null : (
+                  <small class="meta">Currently searching for: "{keyword}"</small>
+                )}
+              </div>
+              <label for="search-sort">Sort By</label>
+              <select id="search-sort" name="sorted_by">
+                {SORTS.map((x) => (
+                  <option value={x} selected={x === sortedBy}>
+                    {x}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <details class="advanced">
+              <summary>
+                Advanced Features <Icon name="angle-down" />
+              </summary>
+              <div class="search-grid">
+                <label for="search-type">Post Type</label>
+                <select id="search-type" name="post_type">
+                  {SEARCH_TYPES.map(([name, value]) => (
+                    <option value={value} selected={value === postType}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <label for="search-access">Access Type</label>
+                <select id="search-access" name="access_type">
+                  {ACCESS.map((x) => (
+                    <option value={x} selected={x === access}>
+                      {x}
+                    </option>
+                  ))}
+                </select>
+                <label for="search-author">Author</label>
+                <input id="search-author" name="author" type="text" value={author} />
+                <label for="search-tree">Data Tree</label>
+                <div>
+                  <input
+                    id="search-tree"
+                    name="tree_url"
+                    type="text"
+                    placeholder="Paste wiki post URL"
+                    value={treeUrl}
+                    title="Paste a URL from any Subject, Problem, or Idea post to find all related posts in that tree"
+                  />
+                  <small class="meta">Shows all related posts in the tree</small>
+                </div>
+                <label for="search-resources">Resource Tags</label>
+                <input
+                  id="search-resources"
+                  name="resource_tags"
+                  type="text"
+                  value={resourceTags}
+                />
+              </div>
+            </details>
+            <div class="search-buttons">
+              <a class="button button-main" href={`/posts/new?type=${newType}`}>
+                Create Post
+              </a>
+              <Button label="Search" />
+            </div>
+          </form>
+          {shown.length === 0 ? (
+            <div class="notice warning center">
+              There doesn't currently seem to be anything on that on Needpedia, would you like to be
+              the one to add it?
+              <div class="center-row">
+                <a class="button button-main" href="/posts/new?type=subject">
+                  Add New Post
+                </a>
+              </div>
+              Global
+            </div>
+          ) : null}
+          {shown.map((p) => {
+            const picture = firstPictures.get(p.id);
+            const summary = summaries.get(p.id);
+            const words = withoutTokens(p.body).replace(/\s+/g, " ").trim();
+            return (
+              <div class="card result">
+                {signedIn ? (
+                  <a class="result-points" href={`#rate-${p.id}`}>
+                    {points.get(p.id) ?? 0}
+                  </a>
+                ) : (
+                  <span class="result-points">{points.get(p.id) ?? 0}</span>
+                )}
+                <a class="result-link" href={`/posts/${p.id}`}>
+                  <span class="result-picture">
+                    {picture === undefined ? (
+                      <NoPicture />
+                    ) : (
+                      <img src={`/posts/picture/${picture}`} alt="" loading="lazy" />
+                    )}
+                  </span>
+                  <span class="result-words">
+                    <b>{kindName(p.type)}:</b>
+                    <h6>{p.title}</h6>
+                    <p>{cut(words, 150)}</p>
+                  </span>
+                </a>
+                {summary === undefined ? null : (
+                  <RatingModal
+                    postId={p.id}
+                    title={p.title}
+                    summary={summary}
+                    counts={counts.get(p.id) ?? new Map()}
+                    id={`rate-${p.id}`}
+                    back={back}
+                  />
+                )}
+              </div>
+            );
+          })}
+          {pages <= 1 ? null : (
+            <nav class="pager">
+              {page > 1 ? <a href={withSetting("posts", "1")}>&laquo; First</a> : null}
+              {page > 1 ? <a href={withSetting("posts", String(page - 1))}>&lsaquo; Prev</a> : null}
+              {Array.from({ length: pages }, (_x, i) => i + 1)
+                .filter((n) => Math.abs(n - page) <= 4)
+                .map((n) =>
+                  n === page ? (
+                    <span class="current">{n}</span>
+                  ) : (
+                    <a href={withSetting("posts", String(n))}>{n}</a>
+                  ),
+                )}
+              {page < pages ? (
+                <a href={withSetting("posts", String(page + 1))}>Next &rsaquo;</a>
+              ) : null}
+              {page < pages ? <a href={withSetting("posts", String(pages))}>Last &raquo;</a> : null}
+            </nav>
+          )}
+        </>
+      ) : (
+        <>
+          <form class="card people-form" method="get" action="/posts">
+            <Hidden name="tab" value="people" />
+            <label for="search-name">Name</label>
+            <input
+              id="search-name"
+              name="name"
+              type="text"
+              placeholder="Search"
+              value={personWords}
+            />
+            <Button label="Search" />
+          </form>
+          <div class="center-row">
+            {people.map((x) => (
+              <a class="person-chip" href={`/posts/by/${x.name}`}>
+                <Icon name="user" /> {x.name}
+              </a>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+  return screen(c, kit, "Search", body, { bare: true });
+}
+
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
@@ -1029,10 +1408,11 @@ export const room: Room = {
       const v = viewerOf(actor);
       const canRead = allowed(actor, "posts.read-public");
       const q = (c.req.query("q") ?? "").trim().slice(0, 200);
-      const type = (c.req.query("type") ?? "").trim();
       const resource = (c.req.query("resource") ?? "").trim().toLowerCase().slice(0, 50);
       let tag = (c.req.query("tag") ?? "").trim().toLowerCase().slice(0, 50);
       if (tag === "" && q.startsWith("#")) tag = q.slice(1).toLowerCase();
+      // Everything but a tag or resource tag list is the old site's Search page.
+      if (tag === "" && resource === "") return searchPage(c, kit, actor);
       let heading = "All posts";
       let posts: Post[] = [];
       if (canRead && resource !== "") {
@@ -1041,13 +1421,6 @@ export const room: Room = {
       } else if (canRead && tag !== "") {
         heading = `#${tag}`;
         posts = await postsTagged(kit.db, v, tag);
-      } else if (canRead && q !== "") {
-        heading = `Search: ${q}`;
-        posts = await postsMatching(kit.db, v, q);
-      } else if (canRead) {
-        const known = (TYPES as readonly string[]).includes(type) ? type : "";
-        if (known !== "") heading = `${TYPE_NAMES[known as PostType]}s`;
-        posts = await newestPosts(kit.db, v, known);
       }
       const canWrite = allowed(actor, "posts.create");
       const body = (
@@ -1378,6 +1751,154 @@ export const room: Room = {
               : `/posts?type=${post.type}`;
       const shownTitle = shownTr === null ? post.title : shownTr.title;
       const shownBody = shownTr === null ? post.body : shownTr.body;
+      // Problem pages use the old site's older post page, not the Subject one (its show view).
+      if (post.type === "problem") {
+        const subject = trail.find((p) => p.type === "subject") ?? null;
+        const older = (
+          <>
+            {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
+            {note === undefined ? null : <p class="notice">{note}</p>}
+            <h1 class="older-title kind-problem">
+              {main.private ? (
+                <span title="Private Post">
+                  <Icon name="lock" label="Private Post" />{" "}
+                </span>
+              ) : null}
+              {shownTitle}
+            </h1>
+            {signedIn ? (
+              <a class="older-points" href="#rate">
+                {counts.total}
+              </a>
+            ) : (
+              <span class="older-points">{counts.total}</span>
+            )}
+            <div class="card">
+              <div class="toolbar">
+                <a class="button button-main small" href={backHref}>
+                  back
+                </a>
+                <div class="toolbar-end">
+                  <a class="older-ideas" href={`/posts/${post.id}/ideas`} title="Ideas">
+                    <Icon name="idea-old" label="Ideas" />
+                  </a>
+                  {!signedIn ? null : main.editingOff ? (
+                    <span
+                      class="button button-main small disabled"
+                      title="Editing disabled by Admins"
+                    >
+                      Edit
+                    </span>
+                  ) : canEdit ? (
+                    <a class="button button-main small" href={`/posts/${post.id}/edit`}>
+                      Edit
+                    </a>
+                  ) : null}
+                  <LayerMenu main={main} onLayer={false} layers={layers} groups={myGroups} />
+                </div>
+              </div>
+            </div>
+            <div class="card">
+              {subject === null ? null : (
+                <>
+                  <a href={`/posts/${subject.id}`} title={subject.title}>
+                    {cut(subject.title, 30)}
+                  </a>{" "}
+                  &gt;{" "}
+                </>
+              )}
+              <a href={`/posts/${post.id}`} title={post.title}>
+                {cut(post.title, 30)}
+              </a>
+            </div>
+            <div class="card">
+              <div class="older-body">
+                <TranslatedNotice
+                  postId={post.id}
+                  updatedAt={post.updatedAt}
+                  shown={shownTr}
+                  me={me}
+                  lang={lang}
+                  noAi={c.req.query("noai") === "yes"}
+                />
+                {shownBody === "" ? (
+                  <p>No details provided</p>
+                ) : (
+                  <Body body={shownBody} tokens={tokens} />
+                )}
+              </div>
+              <TranslatePicker postId={post.id} saved={saved} current={lang} />
+              <div class="older-pictures">
+                {pictures.map((p, i) => (
+                  <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
+                ))}
+              </div>
+              <div class="older-actions">
+                <ReportShare
+                  postId={post.id}
+                  summary={summary}
+                  shares={shares}
+                  signedIn={signedIn}
+                  bare
+                />
+                {signedIn ? (
+                  <>
+                    <TrackButton postId={post.id} choices={choices} withRelated />
+                    {canWrite ? (
+                      <AddForm
+                        action={`/posts/${post.id}/comment`}
+                        label="Add Comment"
+                        id="add-comment"
+                      />
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+              {tags.length === 0 ? null : (
+                <p>
+                  Tags:{" "}
+                  {tags.map((t, i) => (
+                    <>
+                      {i === 0 ? "" : ", "}
+                      <a href={`/posts?tag=${encodeURIComponent(t)}`}>#{t}</a>
+                    </>
+                  ))}
+                </p>
+              )}
+              <h4 class="older-count" id="comments">
+                {comments.total} Comments
+              </h4>
+              <Thread
+                {...threadBase}
+                entries={comments.entries}
+                placeholder="Add Comment"
+                flagged={flagged}
+                noAddBox
+                urls={{
+                  add: `/posts/${post.id}/comment`,
+                  edit: (id) => `/posts/${post.id}/comment/${id}/edit`,
+                  remove: (id) => `/posts/${post.id}/comment/${id}/delete`,
+                  flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
+                }}
+              />
+              {comments.total > pages * COMMENT_PAGE ? (
+                <a class="load-more" href={`/posts/${post.id}?comments=${pages + 1}#comments`}>
+                  Load more
+                </a>
+              ) : null}
+            </div>
+            {signedIn ? (
+              <RatingModal
+                postId={post.id}
+                title={post.title}
+                summary={summary}
+                counts={counts.counts}
+              />
+            ) : null}
+          </>
+        );
+        return screen(c, kit, post.title, older, { bare: true });
+      }
       const body = (
         <>
           {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
@@ -1393,17 +1914,9 @@ export const room: Room = {
                 Back
               </a>
               <div class="toolbar-end">
-                {post.type === "subject" || post.type === "problem" ? (
-                  <a
-                    class="icon-button"
-                    href={`/posts/${post.id}/${post.type === "subject" ? "problems" : "ideas"}`}
-                    title={post.type === "subject" ? "Problems" : "Ideas"}
-                  >
-                    <Icon
-                      name="lightbulb"
-                      label={post.type === "subject" ? "Problems" : "Ideas"}
-                      size="big"
-                    />
+                {post.type === "subject" ? (
+                  <a class="icon-button" href={`/posts/${post.id}/problems`} title="Problems">
+                    <Icon name="lightbulb" label="Problems" size="big" />
                   </a>
                 ) : null}
                 {!signedIn ? null : main.editingOff ? (
@@ -1461,44 +1974,14 @@ export const room: Room = {
                 ))}
               </div>
               <div class="post-body">
-                {shownTr === null ? null : (
-                  <div class="notice translated">
-                    <span>
-                      <strong>Page temporarily edited for you.</strong> Translated to{" "}
-                      {LANGUAGES[shownTr.lang]}. The original content is unchanged.
-                      {shownTr.madeAt < post.updatedAt
-                        ? " The post was changed after this translation was made."
-                        : ""}
-                    </span>
-                    <span class="row">
-                      {!shownTr.saved && shownTr.askedBy === me ? (
-                        <form
-                          method="post"
-                          action={`/posts/${post.id}/translation/${shownTr.lang}/save`}
-                        >
-                          <Button label="Confirm & Save" />
-                        </form>
-                      ) : null}
-                      {signedIn ? (
-                        <form method="post" action={`/posts/${post.id}/translate`}>
-                          <Hidden name="lang" value={shownTr.lang} />
-                          <Hidden name="again" value="yes" />
-                          <Button label="Retranslate" kind="plain" />
-                        </form>
-                      ) : null}
-                      <a class="button button-danger" href={`/posts/${post.id}`}>
-                        Restore original
-                      </a>
-                    </span>
-                  </div>
-                )}
-                {lang !== "" && shownTr === null ? (
-                  <p class="notice">
-                    {c.req.query("noai") === "yes"
-                      ? "Translation is not switched on for this copy of Needpedia yet."
-                      : `There is no saved ${LANGUAGES[lang] ?? ""} translation yet.`}
-                  </p>
-                ) : null}
+                <TranslatedNotice
+                  postId={post.id}
+                  updatedAt={post.updatedAt}
+                  shown={shownTr}
+                  me={me}
+                  lang={lang}
+                  noAi={c.req.query("noai") === "yes"}
+                />
                 {shownBody === "" ? (
                   <p>No details provided</p>
                 ) : (
@@ -1643,49 +2126,19 @@ export const room: Room = {
       return screen(c, kit, post.title, body, { bare: true });
     });
 
-    // The list of problems under a subject, or of ideas under a problem, as on the old site.
+    // The Problems of a subject, or the Ideas of a problem: as on the old site, the Search page
+    // set to that post type, highest rated first, public only, under that post.
     const childPage = (type: "problem" | "idea") =>
       router.get(`/:id/${type}s`, async (c) => {
         const actor = await actorOf(kit.db, c);
         const parent = await openPost(kit.db, actor, c.req.param("id"), false);
         const needs = type === "problem" ? "subject" : "problem";
         if (parent === null || parent.type !== needs) return c.notFound();
-        let children = await childrenOf(kit.db, viewerOf(actor), parent.id, type);
-        const scores = await averagesOf(
-          kit.db,
-          children.map((p) => p.id),
+        const under = type === "problem" ? "subject_id" : "problem_id";
+        return c.redirect(
+          `/posts?post_type=${type}&sorted_by=Highest-Rated&access_type=Public&${under}=${parent.id}`,
+          303,
         );
-        children = [...children].sort(
-          (a, b) => (scores.get(b.id) ?? -1) - (scores.get(a.id) ?? -1),
-        );
-        const names = await namesFor(
-          kit.db,
-          children.map((p) => p.ownerId),
-        );
-        const canWrite = allowed(actor, "posts.create") && !parent.switchedOff;
-        const title = type === "problem" ? "Problems" : "Ideas";
-        const body = (
-          <div class="card">
-            <h1 class="center">
-              <b>{title}</b>
-            </h1>
-            <p class="center meta">
-              Under <a href={`/posts/${parent.id}`}>{parent.title}</a>
-            </p>
-            <div class="toolbar">
-              <a class="button button-main" href={`/posts/${parent.id}`}>
-                Back
-              </a>
-              {canWrite ? (
-                <a class="button button-main" href={`/posts/new?type=${type}&parent=${parent.id}`}>
-                  {type === "problem" ? "Create Problem Post" : "Create Idea Post"}
-                </a>
-              ) : null}
-            </div>
-            <PostList posts={children} names={names} scores={scores} />
-          </div>
-        );
-        return screen(c, kit, title, body, { bare: true });
       });
     childPage("problem");
     childPage("idea");

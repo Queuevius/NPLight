@@ -122,10 +122,12 @@ export type ThreadProps = {
   placeholder: string;
   canWrite: boolean;
   flagged?: Set<string>;
+  // When the page shows the box to write in somewhere else, as the old Problem page does.
+  noAddBox?: boolean;
 };
 
 // The box to write in and its Submit button beside it, as on the old site.
-function AddForm(props: { action: string; label: string; id: string; parent?: string }) {
+export function AddForm(props: { action: string; label: string; id: string; parent?: string }) {
   return (
     <form class="add-form" method="post" action={props.action}>
       {props.parent === undefined ? null : <Hidden name="parent" value={props.parent} />}
@@ -223,7 +225,7 @@ export function Thread(props: ThreadProps) {
     props.entries.filter((e) => e.parentId === id).sort((a, b) => a.at.getTime() - b.at.getTime());
   return (
     <div class="thread">
-      {props.canWrite ? (
+      {props.canWrite && props.noAddBox !== true ? (
         <AddForm action={props.urls.add} label={props.placeholder} id={`add-${props.urls.add}`} />
       ) : null}
       {top.map((e) => (
