@@ -4,7 +4,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Field, Hidden } from "../../theme/offers.tsx";
+import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
 
 export type Summary = {
   average: number | null;
@@ -113,68 +113,38 @@ export async function scoreCounts(
   return { counts, total };
 }
 
-// The points heading at the top of a post. Opening it shows how many gave each score;
-// signed-in people pick theirs there.
-export function RatingHeading(props: {
+// The Rate box that opens from the points heading, as the old site's pop-up: the number of
+// people who gave each score, and pressing a number gives that score.
+export function RatingModal(props: {
   postId: string;
+  title: string;
   summary: Summary;
   counts: Map<number, number>;
-  total: number;
-  signedIn: boolean;
 }) {
   const s = props.summary;
-  const avg = s.average === null ? "0" : s.average.toFixed(1);
   const base = `/reactions/${props.postId}`;
   return (
-    <details class="rating">
-      <summary>
-        <span class="points">{props.total}</span> Points - {avg} Point Average ({s.ratings}{" "}
-        {s.ratings === 1 ? "rating" : "ratings"})
-      </summary>
-      <table class="rating-table">
-        <thead>
-          <tr>
-            {[0, 1, 2, 3, 4, 5].map((n) => (
-              <th>{n}:</th>
-            ))}
-            <th>Lol:</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            {[0, 1, 2, 3, 4, 5].map((n) => (
-              <td>
-                {props.signedIn ? (
-                  <form method="post" action={`${base}/rate`}>
-                    <Hidden name="score" value={String(n)} />
-                    <Button
-                      label={String(props.counts.get(n) ?? 0)}
-                      kind={s.mine.score === n ? "main" : "plain"}
-                    />
-                  </form>
-                ) : (
-                  String(props.counts.get(n) ?? 0)
-                )}
-              </td>
-            ))}
-            <td>
-              {props.signedIn ? (
-                <form method="post" action={`${base}/lol`}>
-                  <Button label={String(s.lols)} kind={s.mine.lol ? "main" : "plain"} />
-                </form>
-              ) : (
-                String(s.lols)
-              )}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p class="meta">
-        {props.signedIn
-          ? "Press a number's count to give that score. Your choice is filled in."
-          : "Sign in to rate."}
-      </p>
-    </details>
+    <Modal id="rate" title={`Rate ${props.title}`}>
+      <div class="rating-grid">
+        {[0, 1, 2, 3, 4, 5].map((n) => (
+          <b>{n}:</b>
+        ))}
+        <b>Lol:</b>
+        {[0, 1, 2, 3, 4, 5].map((n) => (
+          <form method="post" action={`${base}/rate`}>
+            <Hidden name="score" value={String(n)} />
+            <button class={s.mine.score === n ? "as-link mine" : "as-link"} type="submit">
+              {String(props.counts.get(n) ?? 0)}
+            </button>
+          </form>
+        ))}
+        <form method="post" action={`${base}/lol`}>
+          <button class={s.mine.lol ? "as-link mine" : "as-link"} type="submit">
+            {String(s.lols)}
+          </button>
+        </form>
+      </div>
+    </Modal>
   );
 }
 
@@ -201,7 +171,7 @@ export async function sharedBy(db: Database, personId: string): Promise<string[]
   return rows.map((r) => r.post_id);
 }
 
-// The Report post, Share and Like controls under a post.
+// The Report post and Share buttons under a post, as on the old site.
 export function ReportShare(props: {
   postId: string;
   summary: Summary;
@@ -212,45 +182,60 @@ export function ReportShare(props: {
   const base = `/reactions/${props.postId}`;
   if (!props.signedIn) {
     return (
-      <p class="meta">
-        {s.flags} flags, {s.likes} likes, {props.shares.count} shares
-      </p>
+      <>
+        <span>
+          <span>{s.flags}</span> flags
+        </span>
+        <span>
+          <span>{s.likes}</span> likes
+        </span>
+        <span>
+          <span>{props.shares.count}</span> shares
+        </span>
+      </>
     );
   }
   return (
-    <details class="modal-box report-share">
-      <summary>
-        <span class="points">{s.flags}</span> flags, <span class="points">{s.likes}</span> likes,{" "}
-        <span class="points">{props.shares.count}</span> shares
-      </summary>
-      <div class="modal-card">
-        <h3>Report, share and like</h3>
+    <>
+      <strong>Report post:</strong>
+      <span class="count-button">
         {s.mine.flagged ? (
           <form method="post" action={`${base}/unflag`}>
-            <Button label={`Un-flag (${s.flags})`} kind="main" />
+            <button class="button button-main" type="submit" title="Un-Flag this post">
+              <Icon name="flag" label="Un-Flag this post" />
+            </button>
           </form>
         ) : (
-          <form method="post" action={`${base}/flag`}>
-            <Field label="What is wrong?" name="reason" />
-            <Button label="Send to admins" kind="danger" />
+          <a class="button button-plain" href="#flag-post" title="Flag this post">
+            <Icon name="flag-checkered" label="Flag this post" />
+          </a>
+        )}
+        <span>{s.flags}</span>
+      </span>
+      <strong>Share:</strong>
+      <span class="count-button">
+        {props.shares.mine ? (
+          <span class="button button-main" title="Already Shared by me">
+            <Icon name="share" label="Already Shared by me" />
+          </span>
+        ) : (
+          <form method="post" action={`${base}/share`}>
+            <button class="button button-plain" type="submit" title="Share this post">
+              <Icon name="share" label="Share this post" />
+            </button>
           </form>
         )}
-        <form method="post" action={`${base}/share`}>
-          <Button
-            label={
-              props.shares.mine ? `Shared (${props.shares.count})` : `Share (${props.shares.count})`
-            }
-            kind={props.shares.mine ? "main" : "plain"}
-          />
-        </form>
-        <form method="post" action={`${base}/like`}>
-          <Button
-            label={s.mine.liked ? `Liked (${s.likes})` : `Like (${s.likes})`}
-            kind={s.mine.liked ? "main" : "plain"}
-          />
-        </form>
-      </div>
-    </details>
+        <span>{props.shares.count}</span>
+      </span>
+      {s.mine.flagged ? null : (
+        <Modal id="flag-post" title="Flag this post">
+          <form method="post" action={`${base}/flag`}>
+            <TextArea label="Reason" name="reason" quiet id="flag-post-reason" />
+            <Button label="Create" />
+          </form>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -335,15 +320,11 @@ export const room: Room = {
       } else if ((what === "lol" || what === "like") && allowed(actor, "reactions.react")) {
         await save(postId, actor.personId, what);
       } else if (what === "share" && allowed(actor, "reactions.react")) {
-        const had = await kit.db.sql`
-          delete from reactions_shares where post_id = ${postId} and person_id = ${actor.personId}
-          returning post_id
+        // As on the old site, a share stays: the button shows "Already Shared by me".
+        await kit.db.sql`
+          insert into reactions_shares (post_id, person_id) values (${postId}, ${actor.personId})
+          on conflict do nothing
         `;
-        if (had.length === 0) {
-          await kit.db.sql`
-            insert into reactions_shares (post_id, person_id) values (${postId}, ${actor.personId})
-          `;
-        }
       } else if (what === "unflag" && allowed(actor, "reactions.flag")) {
         await kit.db.sql`
           update reactions_flags set open = false

@@ -5,8 +5,8 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Hidden, Select, TextArea } from "../../theme/offers.tsx";
-import { groupsOf } from "../groups/offers.tsx";
+import { Button, Hidden, Icon, TextArea } from "../../theme/offers.tsx";
+import { actingGroup } from "../groups/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
 
 export const KINDS = ["objective", "interest", "related"] as const;
@@ -118,21 +118,21 @@ export type ThreadProps = {
   names: Map<string, string>;
   groupNames: Map<string, string>;
   me: string | null;
-  myGroups: { id: string; name: string }[];
   urls: ThreadUrls;
   placeholder: string;
   canWrite: boolean;
   flagged?: Set<string>;
 };
 
-// Who to post as: yourself, or a group you are in.
-export function PostAs(props: { groups: { id: string; name: string }[]; me: string }) {
-  if (props.groups.length === 0) return null;
-  const choices = [
-    { value: "", label: `${props.me} (as yourself)` },
-    ...props.groups.map((g) => ({ value: g.id, label: `${g.name} (as a group)` })),
-  ];
-  return <Select label="Post as" name="as" choices={choices} value="" />;
+// The box to write in and its Submit button beside it, as on the old site.
+function AddForm(props: { action: string; label: string; id: string; parent?: string }) {
+  return (
+    <form class="add-form" method="post" action={props.action}>
+      {props.parent === undefined ? null : <Hidden name="parent" value={props.parent} />}
+      <TextArea label={props.label} name="body" quiet id={props.id} />
+      <Button label="Submit" />
+    </form>
+  );
 }
 
 function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
@@ -140,59 +140,65 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
   const who = props.names.get(e.personId) ?? "someone";
   const group = e.groupId === null ? undefined : props.groupNames.get(e.groupId);
   const mine = props.me !== null && props.me === e.personId;
-  const myName = props.me === null ? "" : (props.names.get(props.me) ?? "you");
   return (
-    <li class="entry">
-      <div class="entry-head">
+    <div class="media-box" id={`entry-${e.id}`}>
+      <h5 class="media-heading">
         <a href={`/posts/by/${who}`}>{who}</a>
-        {group === undefined ? null : (
-          <span class="meta">
-            {" "}
-            as a group (<a href={`/groups/${e.groupId}`}>{group}</a>)
-          </span>
-        )}
-      </div>
+      </h5>
+      {group === undefined ? null : (
+        <span class="as-group">
+          as a group (<a href={`/groups/${e.groupId}`}>{group}</a>)
+        </span>
+      )}
       <Longer text={e.body} />
-      <div class="meta entry-foot">
-        <span>{ago(e.at)}</span>
+      <ul class="media-detail">
+        <li>
+          <Icon name="calendar" /> {ago(e.at)}
+        </li>
         {e.editedAt === null ? null : (
-          <span class="edited">Edited: {e.editedAt.toISOString().slice(0, 10)}</span>
+          <li class="edited">Edited: {e.editedAt.toISOString().slice(0, 10)}</li>
         )}
-      </div>
+      </ul>
       {props.canWrite ? (
-        <div class="row entry-actions">
-          <details>
-            <summary>Reply</summary>
-            <form method="post" action={props.urls.add}>
-              <Hidden name="parent" value={e.parentId ?? e.id} />
-              <TextArea label="Your reply" name="body" />
-              <PostAs groups={props.myGroups} me={myName} />
-              <Button label="Reply" />
-            </form>
-          </details>
+        <div class="entry-actions">
           {mine ? (
-            <details>
+            <details class="inline">
               <summary>Edit</summary>
-              <form method="post" action={props.urls.edit(e.id)}>
-                <TextArea label="Change it" name="body" value={e.body} />
-                <Button label="Save" />
+              <form class="add-form" method="post" action={props.urls.edit(e.id)}>
+                <TextArea label="Edit" name="body" value={e.body} quiet id={`edit-${e.id}`} />
+                <Button label="Update" />
               </form>
             </details>
           ) : null}
           {mine ? (
             <form method="post" action={props.urls.remove(e.id)}>
-              <Button label="Delete" kind="danger" />
+              <button class="as-link" type="submit">
+                Delete
+              </button>
             </form>
           ) : null}
+          <details class="inline">
+            <summary>Reply</summary>
+            <AddForm
+              action={props.urls.add}
+              label="Reply"
+              id={`reply-${e.id}`}
+              parent={e.parentId ?? e.id}
+            />
+          </details>
           {!mine && props.urls.flag !== undefined ? (
             props.flagged?.has(e.id) === true ? (
-              <span class="meta">You flagged this</span>
+              <span class="icon-button chosen-flag" title="You flagged this">
+                <Icon name="flag" label="Flagged" />
+              </span>
             ) : (
-              <details>
-                <summary>Flag</summary>
-                <form method="post" action={props.urls.flag(e.id)}>
-                  <TextArea label="What is wrong?" name="reason" />
-                  <Button label="Send to admins" kind="danger" />
+              <details class="inline">
+                <summary class="icon-button" title="Flag this comment">
+                  <Icon name="flag-checkered" label="Flag" />
+                </summary>
+                <form class="add-form" method="post" action={props.urls.flag(e.id)}>
+                  <TextArea label="Reason" name="reason" quiet id={`flag-${e.id}`} />
+                  <Button label="Create" />
                 </form>
               </details>
             )
@@ -200,13 +206,13 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
         </div>
       ) : null}
       {props.replies.length === 0 ? null : (
-        <ul class="replies">
+        <div class="replies">
           {props.replies.map((r) => (
             <OneEntry {...props} entry={r} replies={[]} />
           ))}
-        </ul>
+        </div>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -215,23 +221,30 @@ export function Thread(props: ThreadProps) {
   const top = props.entries.filter((e) => e.parentId === null);
   const repliesTo = (id: string) =>
     props.entries.filter((e) => e.parentId === id).sort((a, b) => a.at.getTime() - b.at.getTime());
-  const myName = props.me === null ? "" : (props.names.get(props.me) ?? "you");
   return (
     <div class="thread">
       {props.canWrite ? (
-        <form method="post" action={props.urls.add}>
-          <TextArea label={props.placeholder} name="body" />
-          <PostAs groups={props.myGroups} me={myName} />
-          <Button label="Submit" />
-        </form>
+        <AddForm action={props.urls.add} label={props.placeholder} id={`add-${props.urls.add}`} />
       ) : null}
-      {top.length === 0 ? <p class="meta">Nothing here yet.</p> : null}
-      <ul class="entries">
-        {top.map((e) => (
-          <OneEntry {...props} entry={e} replies={repliesTo(e.id)} />
-        ))}
-      </ul>
+      {top.map((e) => (
+        <OneEntry {...props} entry={e} replies={repliesTo(e.id)} />
+      ))}
     </div>
+  );
+}
+
+// A section heading with the caret that shows whether it is open, as on the old site.
+export function SectionTitle(props: { title: string }) {
+  return (
+    <h1 class="section-title">
+      <span class="caret-closed">
+        <Icon name="caret-right" />
+      </span>
+      <span class="caret-open">
+        <Icon name="caret-down" />
+      </span>{" "}
+      {props.title}
+    </h1>
   );
 }
 
@@ -246,11 +259,13 @@ export function SectionPanel(
     remove: (id) => `${base}/entry/${id}/delete`,
   };
   return (
-    <details class="fold" id={props.kind} open={props.entries.length > 0}>
+    <details class="section" id={props.kind} open={props.entries.length > 0}>
       <summary>
-        <h2>{KIND_TITLES[props.kind]}:</h2>
+        <SectionTitle title={`${KIND_TITLES[props.kind]}:`} />
       </summary>
-      <Thread {...props} urls={urls} placeholder={KIND_ADD[props.kind]} />
+      <div class="section-body">
+        <Thread {...props} urls={urls} placeholder={KIND_ADD[props.kind]} />
+      </div>
     </details>
   );
 }
@@ -258,17 +273,6 @@ export function SectionPanel(
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
-}
-
-// The group a person may speak for, or null for themselves.
-export async function speakingFor(
-  db: Database,
-  personId: string,
-  groupId: string,
-): Promise<string | null> {
-  if (groupId === "" || !isId(groupId)) return null;
-  const mine = await groupsOf(db, personId);
-  return mine.some((g) => g.id === groupId) ? groupId : null;
 }
 
 // Where to send someone whose words had a blocked word in them.
@@ -305,7 +309,7 @@ export const room: Room = {
         `;
         parentId = found[0]?.id ?? null;
       }
-      const groupId = await speakingFor(kit.db, actor.personId, text(form, "as"));
+      const groupId = await actingGroup(kit.db, actor.personId);
       await kit.db.sql`
         insert into sections_entries (id, post_id, kind, person_id, group_id, parent_id, body)
         values (${newId()}, ${post.id}, ${kind}, ${actor.personId}, ${groupId}, ${parentId},

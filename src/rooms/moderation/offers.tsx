@@ -16,16 +16,19 @@ export const room: Room = {
       const words = await kit.doorIn.banned();
       const body = (
         <>
-          <h1>Blocked words</h1>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <h1>Banned Terms</h1>
           <p>
             Writing that holds one of these words is refused, and the writer sees a warning naming
             the word.
           </p>
           <form method="post" action="/moderation/words">
-            <Field label="Add a blocked word" name="word" />
-            <Button label="Add" />
+            <Field label="New banned term" name="word" />
+            <Button label="Create Banned Term" />
           </form>
-          {words.length === 0 ? <p>No blocked words yet.</p> : null}
+          {words.length === 0 ? <p>No banned terms yet.</p> : null}
           <ul class="post-list">
             {words.map((w) => (
               <li class="row">
@@ -39,7 +42,7 @@ export const room: Room = {
           </ul>
         </>
       );
-      return screen(c, kit, "Blocked words", body);
+      return screen(c, kit, "Banned Terms", body);
     });
 
     router.post("/words", async (c) => {

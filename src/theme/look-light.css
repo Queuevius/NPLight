@@ -1,56 +1,108 @@
-/* Needpedia look (NP40): the old site's white icon bar, light page and Bootstrap-style cards.
-   This is the light look. The rich look still adds its own bracket corners on top. */
-
-:root,
-:root[data-mode="dark"] {
-  --font-body: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-label: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-page: #ffffff;
-  --color-text: #343a40;
-  --color-muted: #6c757d;
-  --color-line: #dee2e6;
-  --color-accent: #007bff;
-  --color-accent-text: #ffffff;
-  --color-accent-hover: #0069d9;
-  --color-accent-soft: #e7f1ff;
-  --color-danger: #dc3545;
-  --color-danger-soft: #f8d7da;
-  --color-focus: #005cbf;
-  --color-mark: #ffe9a8;
-  --line-height: 1.6;
-  --text-base: 1rem;
-  --text-small: 0.875rem;
-  --text-large: 1.25rem;
-  --text-title: 2rem;
-  --label-space: 0;
-  --button-height: 2.25rem;
-  --button-pad: 0.75rem;
-  --round: 0.25rem;
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 1rem;
-  --space-4: 1.5rem;
-  --space-5: 2.5rem;
-  --width-page: 56rem;
-  --picture-height: 11rem;
-  --color-overlay: rgba(15, 23, 42, 0.7);
-}
+/* The light look: a copy of needpedia.org. A soft grey page, a white bar of icons on top,
+   white cards with a soft shadow, Bootstrap 4 buttons and boxes, Poppins headings.
+   Every value comes from a setting in theme.css (rule 18). Logical sides only. */
 
 * {
   box-sizing: border-box;
 }
 
 html {
-  scroll-behavior: smooth;
+  font-size: 16px;
 }
 
 body {
   margin: 0;
-  background: #f2f3f7;
+  background: var(--color-page);
   color: var(--color-text);
   font-family: var(--font-body);
   font-size: var(--text-base);
   line-height: var(--line-height);
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* The white bar of icons along the top, as on the old site. */
+header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--color-card);
+  box-shadow: var(--shadow-menu);
+}
+
+header > a.brand {
+  display: block;
+  padding: var(--space-3);
+  text-align: center;
+  color: var(--color-heading);
+  font-family: var(--font-heading);
+  font-size: var(--text-large);
+  text-decoration: none;
+}
+
+main {
+  inline-size: 100%;
+  max-inline-size: var(--width-page);
+  margin-inline: auto;
+  margin-block: var(--space-5) var(--space-4);
+  padding: var(--card-pad);
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  border-radius: var(--round-card);
+  box-shadow: var(--shadow-card);
+  flex: 1 0 auto;
+}
+
+/* A page made of several cards sets its own boxes. */
+main.bare {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+footer {
+  inline-size: 100%;
+  max-inline-size: var(--width-page);
+  margin-inline: auto;
+  padding: var(--space-3);
+  background: var(--color-card);
+  color: var(--color-text);
+  font-size: var(--text-small);
+  box-shadow: var(--shadow-menu);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5 {
+  font-family: var(--font-heading);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-heading);
+  margin-block: 0 var(--space-2);
+}
+
+h1 {
+  font-size: var(--text-title);
+}
+
+h2 {
+  font-size: 2rem;
+}
+
+h3 {
+  font-size: 1.5rem;
+}
+
+h5 {
+  font-size: 1.25rem;
+}
+
+p {
+  margin-block: 0 var(--space-3);
 }
 
 a {
@@ -63,124 +115,41 @@ a:hover {
   text-decoration: underline;
 }
 
-/* The old site's white sticky icon bar. */
-header {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  background: var(--color-page);
-  border-bottom: 1px solid var(--color-line);
-  padding: 0.5rem 1rem;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
+/* Icons sit in line with text, the size of the text, unless asked to be bigger. */
+.icon {
+  inline-size: 1em;
+  block-size: 1em;
+  vertical-align: -0.125em;
 }
 
-header .brand {
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: var(--text-large);
-  color: var(--color-text);
+.icon-big {
+  inline-size: var(--icon-nav);
+  block-size: var(--icon-nav);
 }
 
-/* One centred, wrapping row of top links, like the old site. */
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.25rem;
-  align-items: center;
-  justify-content: flex-end;
+.icon-small {
+  inline-size: 0.85em;
+  block-size: 0.85em;
 }
 
-.bar a {
-  font-size: var(--text-small);
-  color: var(--color-text);
-}
-
-.bar a:hover {
-  color: var(--color-accent);
-  text-decoration: none;
-}
-
-.bar .search input {
-  min-height: 2rem;
-  padding-inline: var(--space-2);
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
-  font-family: var(--font-body);
-  font-size: var(--text-small);
-  background: var(--color-page);
-  color: var(--color-text);
-}
-
-.bar form {
-  display: inline;
-}
-
-.bar .button {
-  min-height: 2rem;
-  padding-block: 0.25rem;
-  font-size: var(--text-small);
-}
-
-/* Page column, centred with breathing room. */
-main {
-  max-width: var(--width-page);
-  margin: 0 auto;
-  padding: var(--space-4) var(--space-3);
-}
-
-h1 {
-  font-family: var(--font-label);
-  font-weight: 700;
-  font-size: var(--text-title);
-  line-height: 1.25;
-  margin-block: var(--space-4) var(--space-2);
-  color: var(--color-text);
-}
-
-h2 {
-  font-family: var(--font-label);
-  font-weight: 600;
-  font-size: var(--text-large);
-  line-height: var(--line-height);
-  margin-block: var(--space-4) var(--space-2);
-  color: var(--color-text);
-}
-
-h3 {
-  font-family: var(--font-label);
-  font-weight: 600;
-  font-size: var(--text-base);
-  margin-block: var(--space-2);
-}
-
-p {
-  margin-block: var(--space-2);
-}
-
-/* Bootstrap-style buttons, small and rounded like the old site's. */
+/* Buttons, as Bootstrap 4: main is blue, plain is grey outline, danger is red outline. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: var(--button-height);
-  padding-block: 0.375rem;
-  padding-inline: var(--button-pad);
+  gap: var(--space-1);
+  padding: 0.375rem var(--button-pad);
   border: 1px solid transparent;
   border-radius: var(--round);
-  font-family: var(--font-label);
-  font-size: var(--text-small);
+  font-family: var(--font-body);
+  font-size: var(--text-button);
+  font-weight: 400;
   line-height: 1.5;
   text-decoration: none;
   text-align: center;
+  white-space: nowrap;
   cursor: pointer;
   user-select: text;
-  background: #e9ecef;
-  color: #495057;
-  border-color: #ced4da;
 }
 
 .button:hover {
@@ -195,98 +164,118 @@ p {
 
 .button-main:hover {
   background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
   color: var(--color-accent-text);
 }
 
 .button-plain {
-  background: #e9ecef;
-  border-color: #ced4da;
-  color: #495057;
+  background: transparent;
+  border-color: var(--color-muted);
+  color: var(--color-muted);
 }
 
 .button-plain:hover {
-  background: #d3d9df;
-  border-color: #c1c7cd;
+  background: var(--color-muted);
+  color: var(--color-accent-text);
 }
 
 .button-danger {
-  background: var(--color-danger);
+  background: transparent;
   border-color: var(--color-danger);
-  color: #ffffff;
+  color: var(--color-danger);
 }
 
 .button-danger:hover {
-  background: #bd2130;
-  border-color: #b21f2d;
-  color: #ffffff;
+  background: var(--color-danger);
+  color: var(--color-accent-text);
 }
 
-/* A field is a label above a full-width box. */
+/* Small buttons, as Bootstrap's btn-sm. */
+.small-buttons .button,
+.row .button,
+.button.small {
+  padding: 0.25rem 0.5rem;
+  font-size: var(--text-small);
+  line-height: 1.5;
+  border-radius: 0.2rem;
+}
+
+/* A label above a box that fills the width. */
 .field {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-block: var(--space-3);
+  gap: var(--space-1);
+  margin-block: 0 var(--space-3);
 }
 
 .field label {
+  font-weight: 700;
   color: var(--color-text);
-  font-size: var(--text-small);
 }
 
 .field input,
 .field textarea,
-.field select {
-  min-height: 2.5rem;
-  padding-block: var(--space-2);
-  padding-inline: var(--space-3);
+.field select,
+.search input {
+  display: block;
+  inline-size: 100%;
+  padding: 0.375rem 0.75rem;
   border: 1px solid var(--color-line);
   border-radius: var(--round);
-  background: var(--color-page);
+  background: var(--color-card);
   color: var(--color-text);
   font-family: var(--font-body);
-  font-size: var(--text-base);
-  line-height: var(--line-height);
+  font-size: var(--text-button);
+  line-height: 1.5;
+}
+
+.field input[type="file"] {
+  border: 0;
+  padding-inline: 0;
 }
 
 .field textarea {
-  min-height: 14rem;
+  min-block-size: 4.5rem;
   resize: vertical;
+}
+
+.field.big textarea {
+  min-block-size: 16rem;
+}
+
+/* Fields whose label is only for screen readers, as the old site's boxes with grey hints. */
+.field.quiet label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
-select:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
+select:focus-visible,
+summary:focus-visible,
 .button:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: none;
+  box-shadow: 0 0 0 0.2rem var(--color-focus);
 }
 
-/* Message banners and notices. */
+/* A short message, such as a refusal or a note after saving. */
 .notice {
-  padding: var(--space-3);
-  border: 1px solid var(--color-line);
+  padding: 0.75rem 1.25rem;
+  margin-block-end: var(--space-3);
+  border: 1px solid var(--color-card-line);
   border-radius: var(--round);
-  background: var(--color-page);
+  background: var(--color-info-soft);
 }
 
-.notice.warning,
 .warning {
-  border-color: #f5c6cb;
-  background: var(--color-danger-soft);
-  color: #721c24;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  border-color: var(--color-warning-soft);
 }
 
-.warning h2 {
-  margin-block-start: 0;
-}
-
-/* Grey detail lines. */
 .meta {
   font-size: var(--text-small);
   color: var(--color-muted);
@@ -295,43 +284,51 @@ select:focus-visible {
 .post-list {
   padding-inline-start: 0;
   list-style: none;
+  margin: 0;
 }
 
 .post-list li {
-  margin-block: var(--space-3);
-  padding: var(--space-3);
-  background: var(--color-page);
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
+  padding-block: var(--space-3);
+  border-block-end: 1px dashed var(--color-dash);
 }
 
-/* A card, like the old site's ui-block shadow-lg rounded. */
-.panel,
-.post-box {
-  margin-block: var(--space-4);
-  padding: var(--space-3);
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
-  background: var(--color-page);
-  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08);
+.post-list li > a {
+  font-family: var(--font-heading);
+  font-size: var(--text-large);
+}
+
+/* A box of related things on a page, such as a group's members. */
+.panel {
+  margin-block: var(--space-3);
+  padding: var(--card-pad);
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  border-radius: var(--round-card);
 }
 
 .panel h2 {
-  margin-block-start: 0;
+  font-size: 1.5rem;
 }
 
-.trail,
+/* A small word naming a post type, colored as on the old site. */
 .kind {
   font-size: var(--text-small);
   color: var(--color-muted);
 }
 
-.kind {
-  text-transform: none;
-  letter-spacing: normal;
+.kind-subject {
+  color: var(--color-heading);
 }
 
-/* Rows of small forms side by side. */
+.kind-problem {
+  color: var(--color-danger);
+}
+
+.kind-idea {
+  color: var(--color-success);
+}
+
+/* A row of things side by side, such as buttons. */
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -343,247 +340,363 @@ select:focus-visible {
   display: inline;
 }
 
-.row .button {
-  min-height: 2rem;
-  font-size: var(--text-small);
-}
-
-.chosen {
-  font-weight: 700;
-}
-
+.chosen,
 .unread {
   font-weight: 700;
 }
 
-/* Old-site pop-up boxes: click the trigger line once to open a centred card. */
-details.modal-box > summary,
-details.rating > summary {
-  cursor: pointer;
-  list-style: none;
-  user-select: text;
+.unread::after {
+  content: "";
+  display: inline-block;
+  inline-size: 8px;
+  block-size: 8px;
+  margin-inline-start: var(--space-1);
+  border-radius: 50%;
+  background: var(--color-danger);
+  vertical-align: top;
 }
 
-details.modal-box > summary::-webkit-details-marker,
-details.rating > summary::-webkit-details-marker {
+.trail {
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+
+/* The top bar: icons in a centered row with wide gaps, as on the old site. */
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bar > li > a,
+.bar > li > details > summary {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 14px var(--nav-gap);
+  color: var(--color-heading);
+  text-decoration: none;
+}
+
+.bar > li > a.text-link {
+  font-size: var(--text-button);
+}
+
+.bar .unread::after {
+  margin-inline-start: 0;
+}
+
+/* Drop-down menus that open when pressed, with no scripts. */
+.drop {
+  position: relative;
+}
+
+.drop > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.drop > summary::-webkit-details-marker {
   display: none;
 }
 
-details.modal-box > summary {
-  color: var(--color-accent);
+.drop > summary .caret {
+  font-size: 0.6em;
 }
 
-details.modal-box[open],
-details.rating[open] {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-details.modal-box[open] > summary,
-details.rating[open] > summary {
+.drop-menu {
   position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  color: #ffffff;
-  font-size: var(--text-small);
-  padding: 1rem;
-  text-align: right;
-}
-
-details.modal-box[open] > summary::after,
-details.rating[open] > summary::after {
-  content: "Close \u2715";
-}
-
-details.modal-box[open] > *:not(summary),
-details.rating[open] > *:not(summary) {
-  position: relative;
-  z-index: 1;
-  background: var(--color-page);
-  border-radius: var(--round);
-  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.25);
-  padding: var(--space-3);
-  min-width: min(92vw, 22rem);
-  max-width: min(92vw, 34rem);
-  max-height: 90vh;
-  overflow: auto;
-}
-
-details.modal-box[open] > .modal-card {
-  display: block;
-}
-
-details.report-share > summary {
-  color: var(--color-text);
-}
-
-details.rating > summary {
-  color: var(--color-accent);
-  font-size: var(--text-large);
-  font-weight: 700;
-}
-
-.points {
-  font-weight: 700;
-}
-
-.rating-table {
-  border-collapse: collapse;
-  margin-block: var(--space-2);
-}
-
-.rating-table th,
-.rating-table td {
-  padding: var(--space-1) var(--space-2);
+  z-index: 30;
+  inset-block-start: 100%;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  min-inline-size: 12rem;
+  padding: var(--space-2) 0;
+  background: var(--color-card);
   border: 1px solid var(--color-line);
+  border-radius: var(--round);
+  box-shadow: var(--shadow-menu);
+}
+
+.drop-menu.end {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  translate: none;
+}
+
+.drop-menu > a,
+.drop-menu > form > button.as-link {
+  display: block;
+  inline-size: 100%;
+  padding: 0.25rem 1.5rem;
+  color: var(--color-text);
+  text-align: start;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: var(--text-button);
+  cursor: pointer;
+}
+
+.drop-menu > a:hover,
+.drop-menu > form > button.as-link:hover {
+  background: var(--color-page);
+  text-decoration: none;
+}
+
+.drop-menu hr {
+  margin: var(--space-2) 0;
+  border: 0;
+  border-block-start: 1px solid var(--color-line);
+}
+
+.drop-menu .search {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  min-inline-size: 16rem;
+}
+
+.acting select {
+  border: 0;
+  background: transparent;
+  color: var(--color-heading);
+  font-family: var(--font-body);
+  font-size: var(--text-button);
+  padding: 14px var(--space-2);
+}
+
+/* Phones: the icons sit closer together. */
+@media (max-width: 1199px) {
+  :root {
+    --nav-gap: 28px;
+  }
+}
+
+@media (max-width: 767px) {
+  :root {
+    --nav-gap: 12px;
+    --card-pad: 16px 14px;
+    --text-title: 1.75rem;
+    --text-section: 1.6rem;
+  }
+
+  main {
+    margin-block-start: var(--space-3);
+    border-radius: 0;
+  }
+
+  footer {
+    border-radius: 0;
+  }
+}
+
+/* Cards: the old site's white blocks with a soft shadow. */
+.card {
+  margin-block-end: var(--space-4);
+  padding: var(--card-pad);
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  border-radius: var(--round-card);
+  box-shadow: var(--shadow-card);
+}
+
+.card.slim {
+  padding: var(--space-2) var(--space-3);
+}
+
+main.bare {
+  margin-block-start: var(--space-5);
+}
+
+.center {
   text-align: center;
 }
 
-/* A tag shown as #tag. */
-a.tag {
-  text-decoration: none;
+.center-row {
+  justify-content: center;
 }
 
-a.tag:hover {
-  text-decoration: underline;
+.big-notice {
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  text-align: center;
 }
 
-/* Fold-open boxes: sections, See more, Reply and Edit. */
-details > summary {
-  cursor: pointer;
-  user-select: text;
-}
-
-details.fold {
-  margin-block: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-line);
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-card-line);
   border-radius: var(--round);
-  background: var(--color-page);
 }
 
-details.fold > summary h2 {
-  display: inline;
-  margin: 0;
-}
-
-details.more > summary,
-.entry-actions summary,
-.track summary,
-.version-tools summary,
-.token-add summary {
-  color: var(--color-accent);
-}
-
-details.more {
-  display: inline;
-}
-
-/* Sections and comments: old-site list style on a bordered row. */
-.entries,
-.replies {
-  list-style: none;
-  padding-inline-start: 0;
-}
-
-.replies {
-  padding-inline-start: var(--space-4);
-  border-inline-start: 2px solid var(--color-line);
-}
-
-.entry {
-  padding-block: var(--space-3);
-  border-block-end: 1px dashed #dddddd;
-}
-
-.entry-head {
-  font-weight: 600;
-}
-
-.entry-text {
-  margin-block: var(--space-2);
-  white-space: pre-wrap;
-}
-
-.entry-foot {
+/* The first card on a post: Back on the left; problems, Edit and Layers on the right. */
+.toolbar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.toolbar-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
 }
 
-.edited {
-  font-style: italic;
-}
-
-.entry-actions details[open] {
-  flex-basis: 100%;
-}
-
-/* Post body box with the token bar on top. */
-.post-box {
-  padding: 0;
-  overflow: hidden;
-}
-
-.token-bar {
-  padding: var(--space-2) var(--space-3);
-  border-block-end: 1px solid var(--color-line);
-  background: var(--color-accent-soft);
-}
-
-.post-body {
-  padding: var(--space-3);
-}
-
-.token-count,
-.token-chip {
+.toolbar .button {
+  padding: 0.25rem 0.5rem;
   font-size: var(--text-small);
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-heading);
+  cursor: pointer;
+}
+
+.icon-button:hover {
   color: var(--color-accent);
 }
 
-.token-list {
-  list-style: none;
-  padding-inline-start: 0;
-  font-size: var(--text-small);
+.button.disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
-.token-chip {
-  padding-inline: var(--space-1);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--round);
+.button-outline {
+  background: transparent;
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
-a.token-chip {
+.button-outline:hover {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.button-border {
+  inline-size: 100%;
+  background: var(--color-card);
+  border-color: var(--color-line);
+  color: var(--color-text);
+}
+
+/* The second card: points, the post type, the title. */
+.rating-title {
   display: inline-block;
-  margin-block: var(--space-1);
+  font-family: var(--font-heading);
+  font-size: 1.25rem;
+  color: var(--color-heading);
+  margin-block-end: var(--space-2);
+}
+
+a.rating-title:hover {
+  color: var(--color-heading);
   text-decoration: none;
 }
 
-/* The N / ? / D buttons above the post text. */
-.token-buttons {
+.post-kind {
+  margin-inline-start: var(--space-5);
+}
+
+.post-title {
+  margin: var(--space-2);
+}
+
+.group-label {
+  margin-inline: var(--space-2);
+}
+
+/* The bordered box around a post's words, with the N, ? and D buttons on top. */
+.post-box {
+  margin-block: var(--space-3);
+  border: 1px solid var(--color-line);
+}
+
+.post-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
-  margin-block: var(--space-2);
+  padding: 0.75rem;
+  border-block-end: 2px solid var(--color-line);
 }
 
-.token-buttons .button {
-  min-width: 7rem;
+.letter-button {
+  display: inline-flex;
+  padding: 0.25rem;
+  border-radius: 0.2rem;
+  background: var(--color-page);
+  color: var(--color-heading);
 }
 
-.token-debate .token-chip,
-a.token-debate {
-  border-color: var(--color-danger);
-  color: var(--color-danger);
+.letter-button:hover {
+  background: var(--color-line);
+  text-decoration: none;
+}
+
+.letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 1.6rem;
+  block-size: 1.6rem;
+  border: 2px solid var(--color-heading);
+  border-radius: 50%;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.post-body {
+  padding: 0.75rem;
+  font-weight: 700;
+}
+
+.post-body p:last-child {
+  margin-block-end: 0;
+}
+
+.token-list {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-inline-start: var(--space-3);
+}
+
+.token-chip {
+  font-size: var(--text-small);
+  font-weight: 400;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-accent);
+  border-radius: 1rem;
+}
+
+.token-mark .token-chip {
+  margin-inline-start: var(--space-1);
+  font-size: 0.7rem;
+  vertical-align: 0.1em;
 }
 
 .token-mark {
   background: var(--color-mark);
-  color: var(--color-text);
-  text-decoration: none;
-  border-block-end: 2px solid var(--color-accent);
+  color: inherit;
+}
+
+.token-debate {
+  border-color: var(--color-danger);
 }
 
 blockquote {
@@ -593,21 +706,452 @@ blockquote {
   color: var(--color-muted);
 }
 
-/* Debate columns side by side on wide screens. */
 .debate {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-3);
 }
 
-/* The chain map. */
-.map {
+.notice.translated {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 400;
+  border-inline-start: 4px solid var(--color-info);
+}
+
+.translate-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.translate-row select {
+  min-inline-size: 160px;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-line);
+  border-radius: 0.2rem;
+  background: var(--color-card);
   font-size: var(--text-small);
-  padding: var(--space-2) var(--space-3);
+}
+
+/* Tags on the left, the Revert to Previous Editions drop-down on the right. */
+.tags-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-block: var(--space-5) var(--space-4);
+}
+
+.editions {
+  inline-size: 40%;
+  min-inline-size: 16rem;
+}
+
+.editions > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.editions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.edition-list {
+  inline-size: 100%;
+  max-block-size: 400px;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2);
+}
+
+.edition-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.edition-name {
+  flex: 1;
+  font-size: var(--text-small);
+}
+
+.edition-buttons {
+  display: flex;
+  gap: 10px;
+}
+
+.edition-buttons form {
+  display: inline;
+}
+
+/* Report post, Share and Track Post, under a line. */
+.post-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--color-card-line);
+}
+
+.post-actions form {
+  display: inline;
+}
+
+.count-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: var(--space-4);
+}
+
+.tick {
+  padding: 0.375rem 0.6rem;
+}
+
+.tick-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 13px;
+  block-size: 13px;
+  border: 1px solid var(--color-muted);
+  border-radius: 2px;
+  background: var(--color-card);
+  font-size: 10px;
+}
+
+.tick-box.ticked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+/* Pop-up boxes that open when a link goes to them. */
+.modal {
+  display: none;
+}
+
+.modal:target {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 1.75rem var(--space-2);
+  overflow: auto;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--color-overlay);
+}
+
+.modal-dialog {
+  position: relative;
+  inline-size: 100%;
+  max-inline-size: 500px;
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 0.3rem;
+  box-shadow: var(--shadow-menu);
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.modal-header h5 {
+  margin: 0;
+}
+
+.modal-close {
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--color-heading);
+  opacity: 0.5;
+}
+
+.modal-close:hover {
+  opacity: 0.75;
+  text-decoration: none;
+  color: var(--color-heading);
+}
+
+.modal-body {
+  padding: var(--space-3);
+}
+
+.modal-body .check {
+  margin-block: var(--space-3);
+}
+
+.rating-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--space-4) var(--space-2);
+  text-align: center;
+}
+
+.as-link {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.as-link:hover {
+  text-decoration: underline;
+}
+
+.as-link.mine {
+  color: var(--color-heading);
+  text-decoration: underline;
+}
+
+/* The fold-open sections: big bold headings with a caret, as on the old site. */
+details.section {
+  margin-block-end: var(--space-4);
+}
+
+details.section > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.75rem 1.25rem;
+}
+
+details.section > summary::-webkit-details-marker {
+  display: none;
+}
+
+.section-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: var(--text-section);
+  color: var(--color-heading);
+}
+
+.caret-open,
+details[open] > summary .caret-closed {
+  display: none;
+}
+
+details[open] > summary .caret-open {
+  display: inline;
+}
+
+.section-body {
+  padding: 1.25rem;
+  border-block-start: 1px solid var(--color-line);
+}
+
+.add-form {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-block-end: var(--space-2);
+}
+
+.add-form .field {
+  flex: 1;
+  margin: 0;
+}
+
+.media-box {
+  padding: var(--space-4) var(--space-3) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-block-start: 1px dashed var(--color-dash);
+}
+
+.media-heading {
+  margin-block-end: 0;
+  font-size: 1.25rem;
+}
+
+.media-heading a {
+  color: var(--color-heading);
+}
+
+.as-group {
+  font-size: var(--text-small);
+}
+
+.entry-text {
+  margin-block: var(--space-2);
+  white-space: pre-wrap;
+}
+
+.media-detail {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-2);
+}
+
+.media-detail .edited {
+  font-style: italic;
+  color: var(--color-muted);
+}
+
+.entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.entry-actions form {
+  display: inline;
+}
+
+.entry-actions .as-link,
+details.inline > summary {
+  font-weight: 400;
+  color: var(--color-accent);
+  cursor: pointer;
+  list-style: none;
+}
+
+details.inline > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.inline[open] {
+  flex-basis: 100%;
+}
+
+details.inline > summary.icon-button {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--color-muted);
+  border-radius: var(--round);
+  color: var(--color-muted);
+}
+
+.chosen-flag {
+  color: var(--color-accent);
+}
+
+.replies {
+  margin-block-start: var(--space-3);
+  padding-inline-start: var(--space-4);
+}
+
+.load-more {
+  display: block;
+  padding: var(--space-3);
+  text-align: center;
+  font-size: 1rem;
+}
+
+details.more {
+  display: inline;
+}
+
+details.more > summary {
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* Resources: the tags line with Edit at the end; the edit box opens below. */
+.resource-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.edit-resources {
+  margin-inline-start: auto;
+}
+
+.resources-edit {
+  display: none;
+  padding: var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
-  background: var(--color-page);
-  max-height: 16rem;
+}
+
+.resources-edit:target {
+  display: block;
+}
+
+/* Pictures: a row of up to four, or a strip to slide through when there are more. */
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.pictures img {
+  inline-size: 100%;
+  block-size: var(--picture-height);
+  object-fit: cover;
+}
+
+.pictures-slide {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+
+.pictures-slide > .picture {
+  flex: 0 0 calc(25% - var(--space-3));
+  scroll-snap-align: start;
+}
+
+.lightbox {
+  display: none;
+}
+
+.lightbox:target {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-overlay);
+  cursor: zoom-out;
+}
+
+.lightbox:target img {
+  inline-size: min(95vw, 64rem);
+  block-size: auto;
+  max-block-size: 90vh;
+  object-fit: contain;
+}
+
+.picture-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The chain map in its small card at the top of a post. */
+.map {
+  font-size: var(--text-small);
+  max-block-size: 12rem;
   overflow: auto;
 }
 
@@ -621,13 +1165,7 @@ blockquote {
   padding-inline-start: 0;
 }
 
-.layer-picker .field,
-.translate .field {
-  flex-direction: row;
-  align-items: center;
-  margin-block: var(--space-2);
-}
-
+/* Tick boxes with words beside them, and the box of private and curated choices. */
 .check {
   display: flex;
   align-items: center;
@@ -636,136 +1174,30 @@ blockquote {
 }
 
 .check input {
-  inline-size: 1.3rem;
-  block-size: 1.3rem;
+  inline-size: 1rem;
+  block-size: 1rem;
 }
 
 fieldset.choices {
+  margin-block: var(--space-3);
+  padding: var(--space-3);
   border: 1px solid var(--color-line);
   border-radius: var(--round);
-  margin-block: var(--space-3);
 }
 
-/* Pictures: up to four in a row, then a slide strip. */
-.pictures {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-2);
-  margin-block: var(--space-3);
-}
-
-.pictures img {
-  inline-size: 100%;
-  block-size: var(--picture-height);
-  object-fit: cover;
-  border-radius: var(--round);
-  border: 1px solid var(--color-line);
-}
-
-.pictures-slide > .picture {
-  flex: 0 0 23%;
-}
-
-.pictures-slide {
-  display: flex;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-}
-
-.pictures-slide > .picture {
-  scroll-snap-align: start;
-}
-
-.lightbox {
-  display: none;
-}
-
-.lightbox:target {
-  display: flex;
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-overlay);
-  cursor: zoom-out;
-}
-
-.lightbox:target img {
-  inline-size: min(95vw, 64rem);
-  block-size: auto;
-  max-inline-size: 95vw;
-  max-block-size: 90vh;
-  object-fit: contain;
-}
-
-.picture-edit {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.notice.translated {
-  margin: var(--space-2) var(--space-3);
-}
-
-.group-label {
-  font-weight: 600;
-}
-
-.button.disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.actions {
-  margin-block: var(--space-3);
-}
-
-/* No inline admin switches: they moved to /admin (NP40). */
-.admin-switches {
-  display: none;
-}
-
-.admin-switches-link {
-  display: block;
-  margin-block: var(--space-3);
-}
-
-/* Phones: one column, wrapping bar, cards flush. */
-@media (max-width: 640px) {
-  header {
-    flex-direction: column;
-    align-items: stretch;
+/* Phones: one card column, pictures two across, sections smaller, debate stacked. */
+@media (max-width: 767px) {
+  main.bare {
+    margin-block-start: var(--space-3);
   }
 
-  .bar {
-    gap: var(--space-2) var(--space-3);
-    justify-content: flex-start;
+  .card {
+    border-radius: 0;
+    margin-block-end: var(--space-3);
   }
 
-  .bar .search {
-    flex-basis: 100%;
-    order: 1;
-  }
-
-  .bar .search input {
-    width: 100%;
-  }
-
-  main {
-    padding: var(--space-3) var(--space-2);
-  }
-
-  h1 {
-    font-size: var(--text-large);
-  }
-
-  .panel,
-  .post-box,
-  .post-list li {
-    padding: var(--space-2);
+  .post-kind {
+    margin-inline-start: var(--space-3);
   }
 
   .pictures {
@@ -776,21 +1208,59 @@ fieldset.choices {
     flex: 0 0 80%;
   }
 
+  .editions {
+    inline-size: 100%;
+  }
+
+  .add-form {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
   .debate {
     grid-template-columns: 1fr;
   }
 
-  details.rating {
-    overflow-x: auto;
+  .count-button {
+    margin-inline-end: var(--space-2);
   }
+}
 
-  .replies {
-    padding-inline-start: var(--space-2);
-  }
+/* The N, ? and D buttons above the text box while editing, and the token icons in a post. */
+.editor-tools {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--color-line);
+  border-block-end: 0;
+  border-radius: var(--round) var(--round) 0 0;
+  background: var(--color-page);
+}
 
-  .translate .field,
-  .layer-picker .field {
-    flex-direction: column;
-    align-items: stretch;
-  }
+.editor-tools + .field {
+  margin-block-start: 0;
+}
+
+.editor-tools .letter-button {
+  border: 1px solid var(--color-line);
+  cursor: pointer;
+}
+
+.token-icon {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline: 2px;
+  color: var(--color-heading);
+}
+
+.token-icon .letter {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  font-size: 0.8rem;
+}
+
+.token-icon:hover {
+  color: var(--color-accent);
+  text-decoration: none;
 }

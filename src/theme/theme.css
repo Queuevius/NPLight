@@ -1,67 +1,94 @@
 /* The one theme file. Change a setting here to change every page (rule 18).
-   Two rules only: light settings, then dark settings with the same names. */
+   Two rules only: light settings, then dark settings with the same names.
+   The light settings copy needpedia.org: a soft grey page, white cards, Bootstrap blue. */
 
 :root {
   /* Page and text colors for the light mode. */
-  --color-page: #ffffff;
-  --color-text: #1f2937;
-  --color-muted: #5b6470;
-  --color-line: #d7dde5;
-  --color-accent: #2563eb;
+  --color-page: #f6f6f7;
+  --color-card: #ffffff;
+  --color-card-line: #e6ecf5;
+  --color-text: #333333;
+  --color-heading: #000000;
+  --color-muted: #6c757d;
+  --color-line: #dee2e6;
+  --color-dash: #dddddd;
+  --color-accent: #007bff;
   --color-accent-text: #ffffff;
-  --color-accent-hover: #1d4ed8;
-  --color-accent-soft: #eaf3ff;
-  --color-danger: #b91c1c;
-  --color-danger-soft: #fee2e2;
-  --color-focus: #1d4ed8;
+  --color-accent-hover: #0069d9;
+  --color-accent-soft: #e7f1ff;
+  --color-danger: #dc3545;
+  --color-danger-soft: #f8d7da;
+  --color-success: #28a745;
+  --color-purple: #800080;
+  --color-info-soft: #e8f4f8;
+  --color-info: #17a2b8;
+  --color-warning-soft: #fff3cd;
+  --color-warning-text: #856404;
+  --color-focus: #80bdff;
+  --color-mark: #fff3b0;
+  --color-overlay: rgba(0, 0, 0, 0.5);
+  --shadow-card: 0 1rem 3rem rgba(0, 0, 0, 0.175);
+  --shadow-menu: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
 
   /* Text sizes, fonts and line spacing. */
-  --font-body: "Space Grotesk", system-ui, sans-serif;
-  --font-label: "JetBrains Mono", ui-monospace, monospace;
-  --line-height: 1.6;
-  --text-base: 1.125rem;
-  --text-small: 1rem;
-  --text-large: 1.375rem;
-  --text-title: 2.25rem;
-  --label-space: 0.12em;
+  --font-body: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-heading: "Poppins", Arial, sans-serif;
+  --font-label: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --line-height: 1.5;
+  --text-base: 14px;
+  --text-small: 0.875rem;
+  --text-button: 1rem;
+  --text-large: 1.25rem;
+  --text-title: 2.5rem;
+  --text-section: 2.5rem;
+  --label-space: normal;
 
-  /* Button shape and size. */
-  --button-height: 3rem;
-  --button-pad: 1.25rem;
-  --round: 0.5rem;
-  --cut: 0.75rem;
+  /* Button shape and size, as Bootstrap 4. */
+  --button-height: 2.375rem;
+  --button-pad: 0.75rem;
+  --round: 0.25rem;
+  --round-card: 5px;
+  --cut: 0;
 
   /* Space steps between things. */
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 1rem;
   --space-4: 1.5rem;
-  --space-5: 2.5rem;
+  --space-5: 3rem;
+  --card-pad: 24px 23px 23px;
 
-  /* How wide a page may grow. */
-  --width-page: 48rem;
+  /* How wide a page may grow, and the gap between top bar icons. */
+  --width-page: 1140px;
+  --nav-gap: 55px;
+  --icon-nav: 24px;
   --ring-size: 18rem;
   --scan-start: -100vh;
   --scan-travel: 100vh;
 
-  /* Pictures on a post, and the dark cover behind one made big. */
+  /* Pictures on a post. */
   --picture-height: 11rem;
-  --color-overlay: rgba(15, 23, 42, 0.88);
-  --color-mark: #fef3c7;
 }
 
 :root[data-mode="dark"] {
   /* Dark mode: the same names with dark values. */
   --color-page: #0f172a;
+  --color-card: #172033;
+  --color-card-line: #23324a;
   --color-text: #e5e7eb;
+  --color-heading: #ffffff;
   --color-muted: #94a3b8;
   --color-line: #23324a;
+  --color-dash: #334155;
   --color-accent: #60a5fa;
   --color-accent-text: #0f172a;
   --color-accent-hover: #bfdbfe;
   --color-accent-soft: #1b3475;
   --color-danger: #fca5a5;
   --color-danger-soft: #7f1d1d;
+  --color-info-soft: #12324a;
+  --color-warning-soft: #4a3b10;
+  --color-warning-text: #fde68a;
   --color-focus: #bfdbfe;
   --color-mark: #4a3b10;
 }

@@ -14,6 +14,8 @@ import {
   Field,
   FileField,
   Hidden,
+  Icon,
+  Letter,
   LinkButton,
   Select,
   TextArea,
@@ -27,7 +29,7 @@ import {
   versionsOf,
 } from "../versions/offers.tsx";
 import {
-  RatingHeading,
+  RatingModal,
   ReportShare,
   averagesOf,
   myItemFlags,
@@ -37,18 +39,17 @@ import {
   summaryOf,
 } from "../reactions/offers.tsx";
 import { TrackButton, trackChoices } from "../notifications/offers.tsx";
-import { groupNames, groupsOf } from "../groups/offers.tsx";
+import { actingGroup, groupNames, groupsOf } from "../groups/offers.tsx";
 import {
   KINDS,
-  PostAs,
   SectionPanel,
+  SectionTitle,
   Thread,
   blockedAt,
   sectionsOf,
-  speakingFor,
   type Entry,
 } from "../sections/offers.tsx";
-import { TOKEN_NAMES, TokenBar, tokensOf, type Token } from "../tokens/offers.tsx";
+import { TOKEN_KINDS, TOKEN_NAMES, newToken, tokensOf, type Token } from "../tokens/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -241,6 +242,29 @@ export async function openPost(
   return post;
 }
 
+// Posts for the Admin Area, newest first, whose titles hold the words (all when empty).
+export async function postsForAdmin(db: Database, words: string): Promise<Post[]> {
+  const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.sql<Row[]>`
+    select * from posts_posts where deleted_at is null and title ilike ${like}
+    order by updated_at desc limit 200
+  `;
+  return rows.map(fromRow);
+}
+
+// Sets a post's admin switches: turned off, editing off, adding layers off.
+export async function setSwitches(
+  db: Database,
+  id: string,
+  to: { off: boolean; editing: boolean; layers: boolean },
+): Promise<void> {
+  await db.sql`
+    update posts_posts
+    set switched_off = ${to.off}, editing_off = ${to.editing}, layers_off = ${to.layers}
+    where id = ${id}
+  `;
+}
+
 // The newest posts first, leaving out layers. A type narrows the list.
 async function newestPosts(db: Database, v: Viewer, type = "", limit = 100): Promise<Post[]> {
   const rows =
@@ -424,11 +448,17 @@ function kindLabel(post: Post): string {
   return TYPE_NAMES[post.type] + (post.private ? " (private)" : "");
 }
 
-// Turns text into pieces: #tags become links, and words a token is about get marked.
+// Where a token sits in a post's text: [[token:]] then its ID. Pressing N, ? or D while editing
+// first puts [[note]], [[question]] or [[debate]] at the cursor; saving turns those into tokens.
+const TOKEN_SPOT = /\[\[token:([0-9a-z]{26})\]\]/g;
+const NEW_TOKEN = /\[\[(note|question|debate)\]\]/g;
+
+const LETTERS: Record<string, string> = { note: "N", question: "?", debate: "D" };
+
+// Turns text into pieces: #tags become links, and token spots become the token's icon.
 function Tagged(props: { text: string; tokens?: Token[] | undefined }) {
   const out: unknown[] = [];
-  const marks = (props.tokens ?? []).filter((t) => t.quote !== "" && props.text.includes(t.quote));
-  let rest = props.text;
+  const byId = new Map((props.tokens ?? []).map((t) => [t.id, t]));
   const plain = (s: string) => {
     let last = 0;
     for (const m of s.matchAll(TAG)) {
@@ -444,26 +474,27 @@ function Tagged(props: { text: string; tokens?: Token[] | undefined }) {
     }
     out.push(s.slice(last));
   };
-  for (;;) {
-    let first: { at: number; token: Token } | null = null;
-    for (const t of marks) {
-      const at = rest.indexOf(t.quote);
-      if (at >= 0 && (first === null || at < first.at)) first = { at, token: t };
+  let last = 0;
+  for (const m of props.text.matchAll(TOKEN_SPOT)) {
+    const at = m.index ?? 0;
+    plain(props.text.slice(last, at));
+    const t = byId.get(m[1] ?? "");
+    if (t !== undefined) {
+      out.push(
+        <a class="token-icon" href={`/tokens/${t.id}`} title={`${TOKEN_NAMES[t.kind]} Token`}>
+          <Letter letter={LETTERS[t.kind] ?? "N"} />
+        </a>,
+      );
     }
-    if (first === null) break;
-    plain(rest.slice(0, first.at));
-    const t = first.token;
-    out.push(
-      <a class={`token-mark token-${t.kind}`} href={`/tokens/${t.id}`} title={TOKEN_NAMES[t.kind]}>
-        {t.quote}
-        <span class="token-chip">{TOKEN_NAMES[t.kind]}</span>
-      </a>,
-    );
-    rest = rest.slice(first.at + t.quote.length);
-    marks.splice(marks.indexOf(t), 1);
+    last = at + m[0].length;
   }
-  plain(rest);
+  plain(props.text.slice(last));
   return <>{out}</>;
+}
+
+// The text with token spots taken out, for places that show plain words.
+export function withoutTokens(text: string): string {
+  return text.replace(TOKEN_SPOT, "").replace(NEW_TOKEN, "");
 }
 
 function Paragraphs(props: { body: string; tokens?: Token[] | undefined }) {
@@ -625,24 +656,53 @@ function ChainMap(props: { view: MapView; here: string }) {
   );
 }
 
-// The drop-down that moves between the main post and its layers.
-function LayerPicker(props: {
-  mainId: string;
-  current: string;
+// Old-site titles: each word starts with a capital letter.
+function titleize(text: string): string {
+  return text.replace(
+    /(^|\s)(\p{Ll})/gu,
+    (_m, space: string, letter: string) => space + letter.toUpperCase(),
+  );
+}
+
+// The Layers drop-down, as on the old site: the main post, then each layer to open or start.
+function LayerMenu(props: {
+  main: Post;
+  onLayer: boolean;
+  layers: { id: string; layer_kind: string }[];
   groups: { id: string; name: string }[];
-  off: boolean;
 }) {
-  const choices = [
-    { value: "main", label: "Main post" },
-    ...LAYER_KINDS.map((k) => ({ value: k as string, label: `${LAYER_NAMES[k] ?? k} layer` })),
-    ...props.groups.map((g) => ({ value: `group-${g.id}`, label: `${g.name} (group layer)` })),
-  ];
+  if (props.main.layersOff) {
+    return (
+      <span class="button button-plain small disabled" title="Adding Layers disabled by Admins">
+        Layers
+      </span>
+    );
+  }
+  const has = new Set(props.layers.map((l) => l.layer_kind));
+  const link = (kind: string) => `/posts/${props.main.id}/layer?kind=${kind}`;
   return (
-    <form class="row layer-picker" method="get" action={`/posts/${props.mainId}/layer`}>
-      <Select label="Layers" name="kind" choices={choices} value={props.current} />
-      <Button label="Go" kind="plain" />
-      {props.off ? <span class="meta">Adding layers turned off by admins</span> : null}
-    </form>
+    <details class="drop">
+      <summary class="button button-plain small">
+        Layers <span class="caret">&#9660;</span>
+      </summary>
+      <div class="drop-menu end">
+        {props.onLayer ? (
+          <a class={`kind-${props.main.type}`} href={`/posts/${props.main.id}`}>
+            Default Layer
+          </a>
+        ) : null}
+        {LAYER_KINDS.map((k) => (
+          <a href={link(k)}>
+            {LAYER_NAMES[k]} layer{has.has(k) ? "" : " (add)"}
+          </a>
+        ))}
+        {props.groups.map((g) => (
+          <a href={link(`group-${g.id}`)}>
+            {g.name} layer{has.has(`group-${g.id}`) ? "" : " (add)"}
+          </a>
+        ))}
+      </div>
+    </details>
   );
 }
 
@@ -651,6 +711,25 @@ const NEW_CHOICES = [
   { value: "quick", label: "Quick share: a post on its own" },
 ];
 const LAYER_CHOICES = LAYER_KINDS.map((k) => ({ value: k, label: LAYER_NAMES[k] ?? k }));
+
+// The N, ? and D buttons above the text while editing, as on the old site's editor: each puts
+// a token at the cursor. Saving makes the token and opens its page to write it.
+function TokenTools() {
+  return (
+    <div class="editor-tools">
+      {TOKEN_KINDS.map((k) => (
+        <button
+          type="button"
+          class="letter-button"
+          title={`${TOKEN_NAMES[k]} Token`}
+          onclick={`var t=this.form.elements.body;t.setRangeText(' [[${k}]] ',t.selectionStart,t.selectionEnd,'end');t.focus();`}
+        >
+          <Letter letter={LETTERS[k] ?? "N"} />
+        </button>
+      ))}
+    </div>
+  );
+}
 
 type FormValues = {
   title: string;
@@ -706,7 +785,8 @@ function PostForm(props: {
           />
         ) : null}
         <Field label="Title" name="title" value={v.title} />
-        <TextArea label="Post" name="body" value={v.body} />
+        {isNew ? null : <TokenTools />}
+        <TextArea label="Post" name="body" value={v.body} big />
         {type === "layer" ? null : (
           <FileField
             label={`Pictures (JPEG or PNG, up to ${MAX_PICTURES}, 5 MB each)`}
@@ -731,9 +811,6 @@ function PostForm(props: {
               value={v.editNames ?? ""}
             />
           </fieldset>
-        ) : null}
-        {isNew && props.me !== undefined ? (
-          <PostAs groups={props.myGroups ?? []} me={props.me} />
         ) : null}
         <Button label="Save" />
       </form>
@@ -816,13 +893,6 @@ function Pictures(props: { pictures: { id: string }[] }) {
           </>
         ))}
       </div>
-      {many ? (
-        <p class="meta">
-          Slide sideways to see all {props.pictures.length} pictures. Press one to make it big.
-        </p>
-      ) : (
-        <p class="meta">Press a picture to make it big.</p>
-      )}
     </>
   );
 }
@@ -869,18 +939,21 @@ async function savedLanguages(db: Database, postId: string): Promise<Set<string>
 
 // The Translate page to... picker. Languages with a saved translation load at once, free.
 function TranslatePicker(props: { postId: string; saved: Set<string>; current: string }) {
-  const choices = [
-    { value: "", label: "Translate page to..." },
-    ...Object.entries(LANGUAGES).map(([code, name]) => ({
-      value: code,
-      label: props.saved.has(code) ? `${name} (saved)` : name,
-    })),
-  ];
   return (
-    <form class="row translate" method="post" action={`/posts/${props.postId}/translate`}>
-      <Select label="Translate" name="lang" choices={choices} value={props.current} />
-      <Button label="Translate" kind="plain" />
-      <span class="meta">(saved) = a translation is saved and loads instantly.</span>
+    <form class="translate-row" method="post" action={`/posts/${props.postId}/translate`}>
+      <select name="lang" aria-label="Translate page to">
+        <option value="" disabled selected={props.current === ""}>
+          Translate page to...
+        </option>
+        {Object.entries(LANGUAGES).map(([code, name]) => (
+          <option value={code} selected={code === props.current}>
+            {props.saved.has(code) ? `${name} (saved)` : name}
+          </option>
+        ))}
+      </select>
+      <button class="button button-outline small" type="submit">
+        <Icon name="language" /> Translate
+      </button>
     </form>
   );
 }
@@ -1183,7 +1256,7 @@ export const room: Room = {
       const id = newId();
       const ref = makeRef(kit.home, id);
       const parentId = needs === null ? null : (parent?.id ?? null);
-      const groupId = await speakingFor(kit.db, actor.personId, text(form, "as"));
+      const groupId = await actingGroup(kit.db, actor.personId);
       await kit.db.sql`
         insert into posts_posts
           (id, home, owner_id, post_type, parent_id, layer_kind, title, body, group_id)
@@ -1218,92 +1291,54 @@ export const room: Room = {
       if (main === null) return c.notFound();
       const people = await peopleOf(kit.db, main.id);
       if (!(await canSee(kit.db, actor, post.id))) {
-        const seers = await nameList([main.ownerId, ...people.see, ...people.edit]);
-        const asked =
-          actor.personId === null
-            ? false
-            : (
-                await kit.db.sql`
-                  select 1 from posts_access_asks
-                  where post_id = ${main.id} and person_id = ${actor.personId}
-                `
-              ).length > 0;
+        const ids = [...new Set([main.ownerId, ...people.see, ...people.edit])];
+        const seers = await namesFor(kit.db, ids);
         const refused = (
-          <article>
-            <p class="notice warning">
+          <div class="card center">
+            <p class="notice warning big-notice">
               Sorry but this post is private, would you like to request access?
             </p>
-            <p>People who can see it: {seers}</p>
-            {actor.personId === null ? (
-              <p>
-                <a href="/accounts/sign-in">Sign in</a> to ask for access.
-              </p>
-            ) : asked ? (
-              <p class="meta">You asked to see this post. The owner will get a notice.</p>
-            ) : (
-              <form method="post" action={`/posts/${main.id}/ask-access`}>
-                <Button label="Request access" />
-              </form>
-            )}
-          </article>
+            <div class="row center-row">
+              {ids.map((id) => (
+                <a class="person-chip" href={`/posts/by/${seers.get(id) ?? ""}`}>
+                  <Icon name="user" /> {seers.get(id) ?? "someone"}
+                </a>
+              ))}
+            </div>
+          </div>
         );
-        return screen(c, kit, "Private post", refused);
+        return screen(c, kit, "Private post", refused, { bare: true });
       }
-      const canSwitchOff = allowed(actor, "posts.switch-off");
-      const canLock = allowed(actor, "posts.lock");
       if (post.switchedOff || main.switchedOff) {
         const off = (
-          <article>
-            <h1>{main.title}</h1>
-            <p class="notice warning">
+          <div class="card center">
+            <p class="notice warning big-notice">
               This Page has been disabled by Admin, No activity is allowed
             </p>
-            {canSwitchOff ? (
-              <form method="post" action={`/posts/${post.id}/switch`}>
-                <Hidden name="what" value="off" />
-                <Hidden name="to" value="no" />
-                <Button label="Turn this page back on" />
-              </form>
-            ) : null}
-          </article>
+          </div>
         );
-        return screen(c, kit, main.title, off);
+        return screen(c, kit, main.title, off, { bare: true });
       }
       const myGroups = actor.personId === null ? [] : await groupsOf(kit.db, actor.personId);
       const groupKind = isLayer && (post.layerKind ?? "").startsWith("group-");
       const inGroup = myGroups.some((g) => `group-${g.id}` === post.layerKind);
       const canEdit = editRight(actor, main, people.edit) && (!groupKind || inGroup);
-      const canDelete = allowed(actor, "posts.delete-own", { ownerId: post.ownerId, members: [] });
       const canWrite = allowed(actor, "posts.create");
       const signedIn = actor.personId !== null;
       const trail = await trailOf(kit.db, main);
       const map = await mapAround(kit.db, v, main, trail);
-      const childType: PostType | null = isLayer
-        ? null
-        : post.type === "subject"
-          ? "problem"
-          : post.type === "problem"
-            ? "idea"
-            : null;
-      let children = childType === null ? [] : await childrenOf(kit.db, v, post.id, childType);
-      const scores = await averagesOf(
-        kit.db,
-        children.map((p) => p.id),
-      );
-      if (childType === "idea") {
-        children = [...children].sort(
-          (a, b) => (scores.get(b.id) ?? -1) - (scores.get(a.id) ?? -1),
-        );
-      }
       const pages = Math.max(1, Math.min(100, Number(c.req.query("comments") ?? "1") || 1));
       const comments = await commentsOf(kit.db, post.id, pages * COMMENT_PAGE);
       const sections = await sectionsOf(kit.db, post.id);
       const allEntries = [...comments.entries, ...[...sections.values()].flat()];
       const versions = await versionsOf(kit.db, post.id);
       const tokens = await tokensOf(kit.db, post.id);
+      const layers = await kit.db.sql<{ id: string; layer_kind: string }[]>`
+        select id, layer_kind from posts_posts
+        where parent_id = ${main.id} and post_type = 'layer' and deleted_at is null
+      `;
       const names = await namesFor(kit.db, [
         post.ownerId,
-        ...children.map((p) => p.ownerId),
         ...allEntries.map((x) => x.personId),
         ...versions.map((x) => x.byId),
         ...people.edit,
@@ -1314,7 +1349,6 @@ export const room: Room = {
         ...allEntries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
       ];
       const gNames = await groupNames(kit.db, groupIds);
-      const author = names.get(post.ownerId) ?? "someone";
       const summary = await summaryOf(kit.db, post.id, actor.personId);
       const counts = await scoreCounts(kit.db, post.id);
       const shares = await sharesOf(kit.db, post.id, actor.personId);
@@ -1325,7 +1359,6 @@ export const room: Room = {
       const tags = await tagsOf(kit.db, post.id);
       const resources = await resourceTagsOf(kit.db, post.id);
       const pictures = await picturesOf(kit.db, post.id);
-      const childName = childType === null ? "" : TYPE_NAMES[childType];
       const blocked = c.req.query("blocked");
       const note = c.req.query("note");
       // A translation shown in place of the words, for this visit only.
@@ -1333,349 +1366,329 @@ export const room: Room = {
       const tr = lang in LANGUAGES ? await translationOf(kit.db, post.id, lang) : null;
       const shownTr = tr !== null && (tr.saved || tr.askedBy === actor.personId) ? tr : null;
       const saved = await savedLanguages(kit.db, post.id);
-      const accessAsks =
-        main.private && actor.personId === main.ownerId
-          ? await kit.db.sql<{ person_id: string }[]>`
-              select person_id from posts_access_asks where post_id = ${main.id} order by at
-            `
-          : [];
-      const askNames = await namesFor(
-        kit.db,
-        accessAsks.map((a) => a.person_id),
-      );
       const me = actor.personId;
-      const threadBase = {
-        names,
-        groupNames: gNames,
-        me,
-        myGroups,
-        canWrite,
-      };
+      const threadBase = { names, groupNames: gNames, me, canWrite };
       const backHref =
-        post.type === "idea" || post.type === "problem"
-          ? `/posts/${post.parentId ?? ""}`
-          : isLayer
-            ? `/posts/${main.id}`
-            : `/posts?type=${post.type}`;
+        post.type === "idea"
+          ? `/posts/${post.parentId ?? ""}/ideas`
+          : post.type === "problem"
+            ? `/posts/${post.parentId ?? ""}/problems`
+            : isLayer
+              ? `/posts/${main.id}`
+              : `/posts?type=${post.type}`;
+      const shownTitle = shownTr === null ? post.title : shownTr.title;
+      const shownBody = shownTr === null ? post.body : shownTr.body;
       const body = (
-        <article>
+        <>
           {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
           {note === undefined ? null : <p class="notice">{note}</p>}
-          {map === null ? null : <ChainMap view={map} here={main.id} />}
-          <div class="row top-tools">
-            <a class="button button-main" href={backHref}>
-              Back
-            </a>
-            {post.type === "subject" ? (
-              <a class="button button-plain" href="#problems">
-                Problems ({children.length})
-              </a>
-            ) : null}
-            {canEdit ? (
-              <LinkButton href={`/posts/${post.id}/edit`} label="Edit" kind="plain" />
-            ) : main.editingOff ? (
-              <span class="button button-plain disabled" title="Editing disabled by Admins">
-                Edit (turned off by admins)
-              </span>
-            ) : null}
-            <LinkButton href={`/versions/of/${post.id}`} label="History" kind="plain" />
-          </div>
-          <LayerPicker
-            mainId={main.id}
-            current={isLayer ? (post.layerKind ?? "main") : "main"}
-            groups={myGroups}
-            off={main.layersOff}
-          />
-          {isLayer ? (
-            <p class="notice">
-              {kindLabel(post)} of <a href={`/posts/${main.id}`}>{main.title}</a>. It has everything
-              the main post has, kept separate for this group of people.
-            </p>
-          ) : null}
-          <RatingHeading
-            postId={post.id}
-            summary={summary}
-            counts={counts.counts}
-            total={counts.total}
-            signedIn={signedIn}
-          />
-          <p class="kind">
-            {main.private ? "Private " : ""}
-            {kindLabel(post)} Post
-          </p>
-          <h1>{shownTr === null ? post.title : shownTr.title}</h1>
-          <div class="meta">
-            Written by <a href={`/posts/by/${author}`}>{author}</a>. Changed {when(post.updatedAt)}.
-          </div>
-          {post.groupId === null || !gNames.has(post.groupId) ? null : (
-            <p class="group-label">
-              Posted as a group: <a href={`/groups/${post.groupId}`}>{gNames.get(post.groupId)}</a>
-            </p>
+          {map === null || main.type === "subject" ? null : (
+            <div class="card slim">
+              <ChainMap view={map} here={main.id} />
+            </div>
           )}
-          <Pictures pictures={pictures} />
-          <div class="post-box" id="tokens">
-            <TokenBar postId={post.id} tokens={tokens} canWrite={canWrite} />
-            {shownTr === null ? null : (
-              <div class="notice translated">
-                <strong>Page temporarily edited for you.</strong> Translated to{" "}
-                {LANGUAGES[shownTr.lang]}. The original content is unchanged.
-                {shownTr.madeAt < post.updatedAt ? (
-                  <span> The post was changed after this translation was made.</span>
-                ) : null}
-                <div class="row">
-                  <a class="button button-plain" href={`/posts/${post.id}`}>
-                    Restore original
+          <div class="card">
+            <div class="toolbar">
+              <a class="button button-main small" href={backHref}>
+                Back
+              </a>
+              <div class="toolbar-end">
+                {post.type === "subject" || post.type === "problem" ? (
+                  <a
+                    class="icon-button"
+                    href={`/posts/${post.id}/${post.type === "subject" ? "problems" : "ideas"}`}
+                    title={post.type === "subject" ? "Problems" : "Ideas"}
+                  >
+                    <Icon
+                      name="lightbulb"
+                      label={post.type === "subject" ? "Problems" : "Ideas"}
+                      size="big"
+                    />
                   </a>
-                  {!shownTr.saved && shownTr.askedBy === me ? (
-                    <form
-                      method="post"
-                      action={`/posts/${post.id}/translation/${shownTr.lang}/save`}
-                    >
-                      <Button label="Confirm and Save" />
-                    </form>
-                  ) : null}
-                  {signedIn ? (
-                    <form method="post" action={`/posts/${post.id}/translate`}>
-                      <Hidden name="lang" value={shownTr.lang} />
-                      <Hidden name="again" value="yes" />
-                      <Button label="Retranslate" kind="plain" />
-                    </form>
-                  ) : null}
-                </div>
+                ) : null}
+                {!signedIn ? null : main.editingOff ? (
+                  <span
+                    class="button button-main small disabled"
+                    title="Editing disabled by Admins"
+                  >
+                    Edit
+                  </span>
+                ) : canEdit ? (
+                  <a class="button button-main small" href={`/posts/${post.id}/edit`}>
+                    Edit
+                  </a>
+                ) : null}
+                <LayerMenu main={main} onLayer={isLayer} layers={layers} groups={myGroups} />
               </div>
-            )}
-            {lang !== "" && shownTr === null ? (
-              <p class="notice">
-                {c.req.query("noai") === "yes"
-                  ? "Translation is not switched on for this copy of Needpedia yet."
-                  : `There is no saved ${LANGUAGES[lang] ?? ""} translation yet.`}
-              </p>
-            ) : null}
-            <div class="post-body">
-              {(shownTr === null ? post.body : shownTr.body) === "" ? (
-                <p>No details provided</p>
-              ) : (
-                <Body body={shownTr === null ? post.body : shownTr.body} tokens={tokens} />
-              )}
             </div>
           </div>
-          <TranslatePicker postId={post.id} saved={saved} current={lang} />
-          {main.curated ? (
-            <p>
-              <strong>Authors and Editors:</strong>{" "}
-              {[main.ownerId, ...people.edit.filter((id) => id !== main.ownerId)]
-                .map((id) => names.get(id) ?? "someone")
-                .join(", ")}
-            </p>
-          ) : null}
-          <p>
-            <strong>Tags: </strong>
-            {tags.map((t, i) => (
-              <>
-                {i === 0 ? "" : ", "}
-                <a class="tag" href={`/posts?tag=${encodeURIComponent(t)}`}>
-                  #{t}
-                </a>
-              </>
-            ))}
-          </p>
-          {signedIn ? (
-            <PreviousEditions
-              versions={versions}
-              names={names}
-              flagged={flagged}
-              asked={asked}
-              back={`/posts/${post.id}`}
-            />
-          ) : null}
-          {accessAsks.length === 0 ? null : (
-            <section class="panel">
-              <h2>People asking to see this post</h2>
-              {accessAsks.map((a) => (
-                <form class="row" method="post" action={`/posts/${main.id}/let-in`}>
-                  <Hidden name="person" value={a.person_id} />
-                  <span>{askNames.get(a.person_id) ?? "someone"}</span>
-                  <Button label="Let them see it" kind="plain" />
-                </form>
-              ))}
-            </section>
-          )}
-          <div class="row actions">
-            <ReportShare postId={post.id} summary={summary} shares={shares} signedIn={signedIn} />
+          <div class="card">
             {signedIn ? (
-              <>
-                <strong>Track Post:</strong>
-                <TrackButton
-                  postId={post.id}
-                  choices={choices}
-                  withRelated={post.type !== "idea"}
-                />
-              </>
-            ) : null}
-            {canDelete ? (
-              <form method="post" action={`/posts/${post.id}/delete`}>
-                <Button label="Delete" kind="danger" />
-              </form>
-            ) : null}
-          </div>
-          {canLock || canSwitchOff ? (
-            <p class="meta admin-switches-link">
-              <a class="button button-plain" href={`/admin/post/${main.id}`}>
-                Admin controls for this post
+              <a class="rating-title" href="#rate">
+                <Icon name="sort" /> {counts.total} Points -{" "}
+                {summary.average === null ? "0" : summary.average.toFixed(1)} Point Average
               </a>
-            </p>
-          ) : null}
-          {childType === null ? null : (
-            <section class="panel" id="problems">
-              <h2>{childName}s</h2>
-              <PostList posts={children} names={names} scores={scores} />
-              {canWrite ? (
-                <LinkButton
-                  href={`/posts/new?type=${childType}&parent=${post.id}`}
-                  label={childType === "idea" ? "Create Idea Post" : "Create Problem Post"}
+            ) : (
+              <span class="rating-title">
+                <Icon name="sort" /> {counts.total} Points -{" "}
+                {summary.average === null ? "0" : summary.average.toFixed(1)} Point Average
+              </span>
+            )}
+            <h5 class="post-kind">
+              {isLayer ? `${kindLabel(post)} of ${main.title}` : `${TYPE_NAMES[post.type]} Post`}
+            </h5>
+            <h1 class={`post-title kind-${main.type}`}>
+              {main.private ? (
+                <span title="Private Post">
+                  <Icon name="lock" label="Private Post" />{" "}
+                </span>
+              ) : null}
+              {titleize(shownTitle)}
+            </h1>
+            {post.groupId === null || !gNames.has(post.groupId) ? null : (
+              <p class="group-label">
+                Posted by the group{" "}
+                <a href={`/groups/${post.groupId}`}>{gNames.get(post.groupId)}</a>
+              </p>
+            )}
+            <Pictures pictures={pictures} />
+            <div class="post-box">
+              <div class="post-box-head">
+                {TOKEN_KINDS.map((k) => (
+                  <span class="letter-button" title={`${TOKEN_NAMES[k]} Token`}>
+                    <Letter letter={LETTERS[k] ?? "N"} />
+                  </span>
+                ))}
+              </div>
+              <div class="post-body">
+                {shownTr === null ? null : (
+                  <div class="notice translated">
+                    <span>
+                      <strong>Page temporarily edited for you.</strong> Translated to{" "}
+                      {LANGUAGES[shownTr.lang]}. The original content is unchanged.
+                      {shownTr.madeAt < post.updatedAt
+                        ? " The post was changed after this translation was made."
+                        : ""}
+                    </span>
+                    <span class="row">
+                      {!shownTr.saved && shownTr.askedBy === me ? (
+                        <form
+                          method="post"
+                          action={`/posts/${post.id}/translation/${shownTr.lang}/save`}
+                        >
+                          <Button label="Confirm & Save" />
+                        </form>
+                      ) : null}
+                      {signedIn ? (
+                        <form method="post" action={`/posts/${post.id}/translate`}>
+                          <Hidden name="lang" value={shownTr.lang} />
+                          <Hidden name="again" value="yes" />
+                          <Button label="Retranslate" kind="plain" />
+                        </form>
+                      ) : null}
+                      <a class="button button-danger" href={`/posts/${post.id}`}>
+                        Restore original
+                      </a>
+                    </span>
+                  </div>
+                )}
+                {lang !== "" && shownTr === null ? (
+                  <p class="notice">
+                    {c.req.query("noai") === "yes"
+                      ? "Translation is not switched on for this copy of Needpedia yet."
+                      : `There is no saved ${LANGUAGES[lang] ?? ""} translation yet.`}
+                  </p>
+                ) : null}
+                {shownBody === "" ? (
+                  <p>No details provided</p>
+                ) : (
+                  <Body body={shownBody} tokens={tokens} />
+                )}
+              </div>
+            </div>
+            <TranslatePicker postId={post.id} saved={saved} current={lang} />
+            {main.curated ? (
+              <p>
+                <strong>Authors and Editors:</strong>{" "}
+                {[main.ownerId, ...people.edit.filter((id) => id !== main.ownerId)]
+                  .map((id) => names.get(id) ?? "someone")
+                  .join(", ")}
+              </p>
+            ) : null}
+            <div class="tags-row">
+              <strong>
+                Tags:{" "}
+                {tags.map((t, i) => (
+                  <>
+                    {i === 0 ? "" : ", "}
+                    <a href={`/posts?tag=${encodeURIComponent(t)}`}>#{t}</a>
+                  </>
+                ))}
+              </strong>
+              {signedIn ? (
+                <PreviousEditions
+                  versions={versions}
+                  names={names}
+                  flagged={flagged}
+                  asked={asked}
+                  back={`/posts/${post.id}`}
                 />
               ) : null}
-            </section>
-          )}
-          {post.type === "idea" ? (
+            </div>
+            <div class="post-actions">
+              <ReportShare postId={post.id} summary={summary} shares={shares} signedIn={signedIn} />
+              {signedIn ? (
+                <>
+                  <strong>Track Post:</strong>
+                  <TrackButton
+                    postId={post.id}
+                    choices={choices}
+                    withRelated={post.type !== "idea"}
+                  />
+                </>
+              ) : null}
+            </div>
             <SectionPanel
               {...threadBase}
               postId={post.id}
               kind="objective"
               entries={sections.get("objective") ?? []}
             />
-          ) : null}
-          <details class="fold" id="resources" open={resources.length > 0}>
-            <summary>
-              <h2>Resources:</h2>
-            </summary>
-            <p>
-              Resource Tags:{" "}
-              {resources.map((t, i) => (
-                <>
-                  {i === 0 ? "" : ", "}
-                  <a class="tag" href={`/posts?resource=${encodeURIComponent(t)}`}>
-                    #{t}
-                  </a>
-                </>
-              ))}
-            </p>
-            {canWrite ? (
-              <details>
-                <summary>Edit</summary>
-                <form method="post" action={`/posts/${post.id}/resources`}>
-                  <Field
-                    label="Edit Resource Tags (separated by commas)"
-                    name="resources"
-                    value={resources.join(", ")}
-                  />
-                  <Button label="Update" />
-                </form>
-              </details>
-            ) : null}
-          </details>
-          {post.type === "idea"
-            ? KINDS.filter((k) => k !== "objective").map((k) => (
-                <SectionPanel
+            <details class="section" id="resources" open={resources.length > 0}>
+              <summary>
+                <SectionTitle title="Resources:" />
+              </summary>
+              <div class="section-body">
+                <h5 class="resource-line">
+                  <span>
+                    Resource Tags:{" "}
+                    {resources.map((t, i) => (
+                      <>
+                        {i === 0 ? "" : ", "}
+                        <a href={`/posts?resource=${encodeURIComponent(t)}`}>#{t}</a>
+                      </>
+                    ))}
+                  </span>
+                  {canWrite ? (
+                    <a class="button button-main edit-resources" href="#resources-edit">
+                      Edit
+                    </a>
+                  ) : null}
+                </h5>
+                {canWrite ? (
+                  <form
+                    class="resources-edit"
+                    id="resources-edit"
+                    method="post"
+                    action={`/posts/${post.id}/resources`}
+                  >
+                    <p class="center">Edit Resource Tags (separated by commas)</p>
+                    <Field
+                      label="Resource Tags (separated by commas)"
+                      name="resources"
+                      value={resources.join(", ")}
+                      quiet
+                    />
+                    <div class="row">
+                      <Button label="Update" />
+                      <a href="#resources">Cancel</a>
+                    </div>
+                  </form>
+                ) : null}
+              </div>
+            </details>
+            {KINDS.filter((k) => k !== "objective").map((k) => (
+              <SectionPanel
+                {...threadBase}
+                postId={post.id}
+                kind={k}
+                entries={sections.get(k) ?? []}
+              />
+            ))}
+            <details class="section" id="comments" open={comments.total > 0}>
+              <summary>
+                <SectionTitle title="Comments:" />
+              </summary>
+              <div class="section-body">
+                <Thread
                   {...threadBase}
-                  postId={post.id}
-                  kind={k}
-                  entries={sections.get(k) ?? []}
+                  entries={comments.entries}
+                  placeholder="Add Comment"
+                  flagged={flagged}
+                  urls={{
+                    add: `/posts/${post.id}/comment`,
+                    edit: (id) => `/posts/${post.id}/comment/${id}/edit`,
+                    remove: (id) => `/posts/${post.id}/comment/${id}/delete`,
+                    flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
+                  }}
                 />
-              ))
-            : null}
-          <details class="fold" id="comments" open={comments.total > 0}>
-            <summary>
-              <h2>Comments: ({comments.total})</h2>
-            </summary>
-            <Thread
-              {...threadBase}
-              entries={comments.entries}
-              placeholder="Add a comment"
-              flagged={flagged}
-              urls={{
-                add: `/posts/${post.id}/comment`,
-                edit: (id) => `/posts/${post.id}/comment/${id}/edit`,
-                remove: (id) => `/posts/${post.id}/comment/${id}/delete`,
-                flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
-              }}
+                {comments.total > pages * COMMENT_PAGE ? (
+                  <a class="load-more" href={`/posts/${post.id}?comments=${pages + 1}#comments`}>
+                    Load more
+                  </a>
+                ) : null}
+              </div>
+            </details>
+          </div>
+          {signedIn ? (
+            <RatingModal
+              postId={post.id}
+              title={post.title}
+              summary={summary}
+              counts={counts.counts}
             />
-            {comments.total > pages * COMMENT_PAGE ? (
-              <p>
-                <a
-                  class="button button-plain"
-                  href={`/posts/${post.id}?comments=${pages + 1}#comments`}
-                >
-                  Load more
-                </a>
-              </p>
-            ) : null}
-          </details>
-        </article>
+          ) : null}
+        </>
       );
-      return screen(c, kit, post.title, body);
+      return screen(c, kit, post.title, body, { bare: true });
     });
 
-    router.post("/:id/ask-access", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      const post = await postById(kit.db, c.req.param("id"));
-      if (post === null) return c.notFound();
-      if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
-      const added = await kit.db.sql`
-        insert into posts_access_asks (post_id, person_id) values (${post.id}, ${actor.personId})
-        on conflict do nothing returning post_id
-      `;
-      if (added.length > 0) {
-        await kit.events.emit("posts.access-asked", by(actor), makeRef(post.home, post.id), {
-          title: post.title,
-        });
-      }
-      return c.redirect(`/posts/${post.id}`, 303);
-    });
-
-    router.post("/:id/let-in", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      const post = await postById(kit.db, c.req.param("id"));
-      if (post === null) return c.notFound();
-      if (!allowed(actor, "posts.choose-people", { ownerId: post.ownerId, members: [] }))
-        return c.redirect(`/posts/${post.id}`, 303);
-      const form = await c.req.parseBody();
-      const person = text(form, "person");
-      if (isId(person)) {
-        await kit.db.sql`
-          insert into posts_people (post_id, person_id, role) values (${post.id}, ${person}, 'see')
-          on conflict do nothing
-        `;
-        await kit.db.sql`
-          delete from posts_access_asks where post_id = ${post.id} and person_id = ${person}
-        `;
-      }
-      return c.redirect(`/posts/${post.id}`, 303);
-    });
-
-    router.post("/:id/switch", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      const post = await postById(kit.db, c.req.param("id"));
-      if (post === null) return c.notFound();
-      const form = await c.req.parseBody();
-      const what = text(form, "what");
-      const to = text(form, "to") === "yes";
-      if (what === "off" && allowed(actor, "posts.switch-off")) {
-        await kit.db.sql`update posts_posts set switched_off = ${to} where id = ${post.id}`;
-      } else if (what === "editing" && allowed(actor, "posts.lock")) {
-        await kit.db.sql`update posts_posts set editing_off = ${to} where id = ${post.id}`;
-      } else if (what === "layers" && allowed(actor, "posts.lock")) {
-        await kit.db.sql`update posts_posts set layers_off = ${to} where id = ${post.id}`;
-      } else {
-        return c.redirect(`/posts/${post.id}`, 303);
-      }
-      await kit.events.emit("posts.switched", by(actor), makeRef(post.home, post.id), {
-        title: post.title,
-        what,
-        to,
+    // The list of problems under a subject, or of ideas under a problem, as on the old site.
+    const childPage = (type: "problem" | "idea") =>
+      router.get(`/:id/${type}s`, async (c) => {
+        const actor = await actorOf(kit.db, c);
+        const parent = await openPost(kit.db, actor, c.req.param("id"), false);
+        const needs = type === "problem" ? "subject" : "problem";
+        if (parent === null || parent.type !== needs) return c.notFound();
+        let children = await childrenOf(kit.db, viewerOf(actor), parent.id, type);
+        const scores = await averagesOf(
+          kit.db,
+          children.map((p) => p.id),
+        );
+        children = [...children].sort(
+          (a, b) => (scores.get(b.id) ?? -1) - (scores.get(a.id) ?? -1),
+        );
+        const names = await namesFor(
+          kit.db,
+          children.map((p) => p.ownerId),
+        );
+        const canWrite = allowed(actor, "posts.create") && !parent.switchedOff;
+        const title = type === "problem" ? "Problems" : "Ideas";
+        const body = (
+          <div class="card">
+            <h1 class="center">
+              <b>{title}</b>
+            </h1>
+            <p class="center meta">
+              Under <a href={`/posts/${parent.id}`}>{parent.title}</a>
+            </p>
+            <div class="toolbar">
+              <a class="button button-main" href={`/posts/${parent.id}`}>
+                Back
+              </a>
+              {canWrite ? (
+                <a class="button button-main" href={`/posts/new?type=${type}&parent=${parent.id}`}>
+                  {type === "problem" ? "Create Problem Post" : "Create Idea Post"}
+                </a>
+              ) : null}
+            </div>
+            <PostList posts={children} names={names} scores={scores} />
+          </div>
+        );
+        return screen(c, kit, title, body, { bare: true });
       });
-      return c.redirect(`/posts/${post.id}`, 303);
-    });
+    childPage("problem");
+    childPage("idea");
 
     router.post("/:id/resources", async (c) => {
       const actor = await actorOf(kit.db, c);
@@ -1902,8 +1915,21 @@ export const room: Room = {
           checked.problem === "" ? undefined : checked.problem,
           checked.blocked,
         );
-      if (checked.title !== e.post.title || checked.body !== e.post.body)
-        await change(actor, e.post, checked.title, checked.body, "posts.edited");
+      // New token spots become tokens; the first one opens next so its words can be written.
+      const made: string[] = [];
+      let newBody = "";
+      let last = 0;
+      for (const m of checked.body.matchAll(NEW_TOKEN)) {
+        const at = m.index ?? 0;
+        const kind = (m[1] ?? "note") as (typeof TOKEN_KINDS)[number];
+        const id = await newToken(kit.db, e.post.id, actor.personId, kind);
+        made.push(id);
+        newBody += checked.body.slice(last, at) + `[[token:${id}]]`;
+        last = at + m[0].length;
+      }
+      newBody += checked.body.slice(last);
+      if (checked.title !== e.post.title || newBody !== e.post.body)
+        await change(actor, e.post, checked.title, newBody, "posts.edited");
       let unknown: string[] = [];
       if (e.post.type === "subject" && e.owner) unknown = await keepPeople(e.post, form);
       const pictureProblem = e.post.type === "layer" ? null : await keepPictures(e.post.id, form);
@@ -1912,6 +1938,7 @@ export const room: Room = {
         ...(pictureProblem === null ? [] : [pictureProblem]),
       ];
       const note = notes.length === 0 ? "" : `?note=${encodeURIComponent(notes.join(" "))}`;
+      if (made[0] !== undefined) return c.redirect(`/tokens/${made[0]}`, 303);
       return c.redirect(`/posts/${e.post.id}${note}`, 303);
     });
 
@@ -1961,7 +1988,7 @@ export const room: Room = {
         `;
         parentId = found[0]?.id ?? null;
       }
-      const groupId = await speakingFor(kit.db, actor.personId, text(form, "as"));
+      const groupId = await actingGroup(kit.db, actor.personId);
       await kit.db.sql`
         insert into posts_comments (id, post_id, person_id, body, parent_id, group_id)
         values (${newId()}, ${post.id}, ${actor.personId}, ${checked.text}, ${parentId}, ${groupId})

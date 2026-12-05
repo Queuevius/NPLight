@@ -1,7 +1,9 @@
 // What the theme area offers other code (rule 9): a page frame and small building blocks.
 // Every look comes from the theme file; these parts only name classes (rule 18).
 import type { Child } from "hono/jsx";
+import { ICONS } from "./icons.ts";
 
+// Languages written right to left.
 const RTL_LANGS = new Set(["ar", "fa", "he", "ur", "ps", "sd", "ug", "yi", "ckb", "dv"]);
 
 export function dirFor(lang: string): "ltr" | "rtl" {
@@ -9,18 +11,22 @@ export function dirFor(lang: string): "ltr" | "rtl" {
   return RTL_LANGS.has(base) ? "rtl" : "ltr";
 }
 
+// A view is a moving layer a user can pick on top of the light look.
 export type View = { key: string; label: string; moving: boolean; light: boolean };
 
+// The views people can pick. Plain is the light look with nothing moving.
 export const VIEWS: View[] = [
   { key: "plain", label: "Plain", moving: false, light: true },
   { key: "readouts", label: "Screen readouts", moving: true, light: false },
 ];
 
+// Names come from settings and links, so never trust them.
 export function viewFor(name: string | undefined): string {
   if (name !== undefined && VIEWS.some((v) => v.key === name)) return name;
   return "plain";
 }
 
+// A whole page, without the doctype: the caller adds that.
 export function Page(props: {
   title: string;
   lang: string;
@@ -29,69 +35,56 @@ export function Page(props: {
   view?: string;
   fonts?: "site" | "device";
   nav?: Child;
+  bare?: boolean;
   children?: Child;
 }) {
   const mode = props.mode === "dark" ? "dark" : "light";
   const view = viewFor(props.view);
   return (
-    <html lang={props.lang} dir={dirFor(props.lang)} data-mode={mode}>
+    <html lang={props.lang} dir={dirFor(props.lang)} data-mode={mode} data-view={view}>
       <head>
-        <meta charset="UTF-8" />
+        <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{props.title} - Needpedia</title>
+        <link rel="stylesheet" href="/theme/theme.css" />
         {props.fonts === "device" ? null : <link rel="stylesheet" href="/theme/fonts.css" />}
-        <link rel="stylesheet" href="/theme/oldsite.css" />
-        <link rel="stylesheet" href="/theme/chrome.css" />
-        {props.look === "rich" ? (
-          <link rel="stylesheet" href="/theme/look-rich.css" />
-        ) : (
-          <link rel="stylesheet" href="/theme/look-light.css" />
-        )}
-        {view === "plain" ? null : <link rel="stylesheet" href="/theme/view-readouts.css" />}
+        <link rel="stylesheet" href="/theme/look-light.css" />
+        {props.look === "rich" ? <link rel="stylesheet" href="/theme/look-rich.css" /> : null}
+        {view === "plain" ? null : <link rel="stylesheet" href={`/theme/view-${view}.css`} />}
       </head>
-      <body data-mode={mode}>
-        <nav class="navbar navbar-custom sticky-top" id="navbar-container">
+      <body>
+        <header>
           {props.nav ?? (
-            <ul class="list-inline mx-auto justify-content-center">
-              <li>
-                <a href="/">
-                  <span>
-                    <i class="fa fa-home" aria-hidden="true"></i>
-                  </span>
-                </a>
-              </li>
-            </ul>
+            <a class="brand" href="/">
+              Needpedia
+            </a>
           )}
-        </nav>
-        <main class="content-wrapper">{props.children}</main>
-        <footer class="footer text-dark navbar-custom">
-          <div class="container">
-            <span>© {new Date().getFullYear()} Needpedia</span>
-            <ul class="list-inline mb-0 float-right">
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/contact_us">Contact Us</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/faq">FAQs</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/about_us">About Us</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/terms">Terms of Service</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/privacy">Privacy</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" href="https://needpedia.org/careers">Careers</a></li>
-              <li class="list-inline-item mr-3"><a class="text-dark" target="_blank" rel="noopener" href="https://needpedia.org/apipie">API Docs</a></li>
-            </ul>
-          </div>
+        </header>
+        <main class={props.bare === true ? "bare" : undefined}>{props.children}</main>
+        <footer>
+          <span>&copy; {new Date().getFullYear()} Needpedia</span>
         </footer>
       </body>
     </html>
   );
 }
 
-export function Button(props: { label: string; kind?: "main" | "plain" | "danger"; name?: string; value?: string }) {
+// A submit button that carries one of the theme's button looks.
+export function Button(props: {
+  label: string;
+  kind?: "main" | "plain" | "danger";
+  name?: string;
+  value?: string;
+}) {
   const kind = props.kind ?? "main";
   return (
-    <button class={`button button-${kind}`} type="submit" name={props.name} value={props.value}>
+    <button type="submit" class={`button button-${kind}`} name={props.name} value={props.value}>
       {props.label}
     </button>
   );
 }
 
+// A link that looks like a button. Only a site path or a web address is allowed.
 export function LinkButton(props: { href: string; label: string; kind?: "main" | "plain" }) {
   const isPath = props.href.startsWith("/") && !props.href.startsWith("//");
   const web = "http";
@@ -105,30 +98,65 @@ export function LinkButton(props: { href: string; label: string; kind?: "main" |
   );
 }
 
-export function Field(props: { label: string; name: string; type?: "text" | "email" | "password"; value?: string }) {
+// A label and a box. The box name is lowercase letters, digits, dash or underscore.
+// A quiet field shows its label only to screen readers, with the label as a grey hint inside.
+export function Field(props: {
+  label: string;
+  name: string;
+  type?: "text" | "email" | "password";
+  value?: string;
+  quiet?: boolean;
+}) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   const type = props.type ?? "text";
   return (
-    <div class="field">
+    <div class={props.quiet === true ? "field quiet" : "field"}>
       <label for={id}>{props.label}</label>
-      <input id={id} name={props.name} type={type} value={props.value ?? ""} />
+      <input
+        id={id}
+        name={props.name}
+        type={type}
+        value={props.value}
+        placeholder={props.quiet === true ? props.label : undefined}
+      />
     </div>
   );
 }
 
-export function TextArea(props: { label: string; name: string; value?: string }) {
+// A label and a large box for long text, such as the body of a post.
+export function TextArea(props: {
+  label: string;
+  name: string;
+  value?: string;
+  quiet?: boolean;
+  big?: boolean;
+  id?: string;
+}) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
-  const id = "field-" + props.name;
+  const id = props.id ?? "field-" + props.name;
+  const cls = ["field", props.quiet === true ? "quiet" : "", props.big === true ? "big" : ""];
   return (
-    <div class="field">
+    <div class={cls.join(" ").trim()}>
       <label for={id}>{props.label}</label>
-      <textarea id={id} name={props.name}>{props.value ?? ""}</textarea>
+      <textarea
+        id={id}
+        name={props.name}
+        placeholder={props.quiet === true ? props.label : undefined}
+      >
+        {props.value ?? ""}
+      </textarea>
     </div>
   );
 }
 
-export function Select(props: { label: string; name: string; choices: { value: string; label: string }[]; value?: string }) {
+// A label and a drop-down list. Each choice is a value and the words shown for it.
+export function Select(props: {
+  label: string;
+  name: string;
+  choices: { value: string; label: string }[];
+  value?: string;
+}) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
@@ -136,32 +164,37 @@ export function Select(props: { label: string; name: string; choices: { value: s
       <label for={id}>{props.label}</label>
       <select id={id} name={props.name}>
         {props.choices.map((c) => (
-          <option value={c.value} selected={c.value === (props.value ?? "")}>{c.label}</option>
+          <option value={c.value} selected={c.value === props.value}>
+            {c.label}
+          </option>
         ))}
       </select>
     </div>
   );
 }
 
+// A value a form sends back without showing it, such as which post a reply belongs to.
 export function Hidden(props: { name: string; value: string }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   return <input type="hidden" name={props.name} value={props.value} />;
 }
 
+// A tick box with its label beside it. Sends "yes" when ticked.
 export function Check(props: { label: string; name: string; checked?: boolean | undefined }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
-    <label class="check" for={id}>
-      <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked === true} />
-      {props.label}
-    </label>
+    <div class="check">
+      <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked} />
+      <label for={id}>{props.label}</label>
+    </div>
   );
 }
 
+// The box shown when words were refused because of a blocked word, as on the old site.
 export function BlockedWord(props: { word: string; feedback: string }) {
   return (
-    <div class="notice warning">
+    <div class="notice warning" role="alert">
       <h2>Warning!</h2>
       <p>
         We apologize for the inconvenience but in order to keep Needpedia a productive and enjoyable
@@ -170,22 +203,71 @@ export function BlockedWord(props: { word: string; feedback: string }) {
         feedback here below, or in the part of Needpedia's wiki section devoted to discussing the
         site itself.
       </p>
+      <p>*What does our program want you to edit?</p>
       <p>
-        *What does our program want you to edit? <br />
-        &quot;{props.word}&quot;
+        "<strong>{props.word}</strong>"
       </p>
-      <LinkButton href={props.feedback} label="Provide Feedback" kind="plain" />
+      <p>
+        <a class="button button-main" href={props.feedback}>
+          Provide Feedback
+        </a>
+      </p>
     </div>
   );
 }
 
+// A box for choosing picture files from the computer or phone.
 export function FileField(props: { label: string; name: string; accept: string; many?: boolean }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   return (
     <div class="field">
       <label for={id}>{props.label}</label>
-      <input id={id} type="file" name={props.name} accept={props.accept} multiple={props.many === true} />
+      <input id={id} name={props.name} type="file" accept={props.accept} multiple={props.many} />
+    </div>
+  );
+}
+
+// An icon from the set needpedia.org uses, drawn in the color of the text around it.
+export function Icon(props: { name: string; label?: string; size?: "small" | "big" }) {
+  const icon = ICONS[props.name];
+  if (icon === undefined) return null;
+  const size = props.size === undefined ? "" : ` icon-${props.size}`;
+  return (
+    <svg
+      class={`icon${size}`}
+      viewBox={icon.box}
+      role={props.label === undefined ? "presentation" : "img"}
+      aria-label={props.label}
+      aria-hidden={props.label === undefined ? "true" : undefined}
+    >
+      {props.label === undefined ? null : <title>{props.label}</title>}
+      <path d={icon.d.join(" ")} fill="currentColor" />
+    </svg>
+  );
+}
+
+// A round letter badge, as on the old site's Note (N), Question (?) and Debate (D) buttons.
+export function Letter(props: { letter: string }) {
+  return <span class="letter">{props.letter}</span>;
+}
+
+// A pop-up box, as the old site's: it opens when a link goes to #ID, and closes with the x or
+// by pressing outside it. No scripts needed.
+export function Modal(props: { id: string; title: string; children?: Child }) {
+  if (!/^[a-z0-9-]+$/.test(props.id)) throw new Error(`Bad box name: ${props.id}`);
+  return (
+    <div class="modal" id={props.id} role="dialog" aria-label={props.title}>
+      <a class="modal-backdrop" href="#close" aria-label="Close" tabindex={-1}></a>
+      <div class="modal-dialog">
+        <div class="modal-header">
+          <h5>{props.title}</h5>
+          <a class="modal-close" href="#close" aria-label="Close">
+            &times;
+          </a>
+        </div>
+        <div class="modal-body">{props.children}</div>
+      </div>
     </div>
   );
 }

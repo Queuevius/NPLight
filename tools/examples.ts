@@ -117,10 +117,69 @@ function png(r: number, g: number, b: number): Uint8Array {
 }
 
 // Second batch (NP39): the Subject page features. Runs once: skipped when "dana" exists.
+// Third batch (NP39 part 2): tokens placed while editing, and speaking as a group from the top
+// bar, for copies that already had the second batch. Runs once: skipped when "gus" exists.
+async function editModeExamples(): Promise<void> {
+  const gus = await person("gus");
+  if (gus === null) {
+    console.log("Edit-mode token examples are already in place.");
+    return;
+  }
+  const hana = await person("hana");
+  if (hana === null) throw new Error("Could not make the third example people");
+  let body =
+    "Example Subject for tokens. Press Edit, then N, ? or D above the text box to drop a token " +
+    "where the cursor is. Saving opens the token's page to write it. #PDX";
+  const to = await send(gus, "/posts/new", {
+    type: "subject",
+    title: "Bike lanes on every street",
+    body,
+  });
+  const id = to.split("/").pop()?.split("?")[0] ?? "";
+  const place = async (kind: string, after: string, words: string) => {
+    body = body.replace(after, `${after} [[${kind}]]`);
+    const at = await send(gus, `/posts/${id}/edit`, { title: "Bike lanes on every street", body });
+    const token = at.split("/").pop() ?? "";
+    body = body.replace(`[[${kind}]]`, `[[token:${token}]]`);
+    await send(gus, `/tokens/${token}/write`, { body: words });
+    return token;
+  };
+  await place(
+    "note",
+    "Example Subject for tokens.",
+    "Example Note: Portland has 400 miles of bikeways.",
+  );
+  const q = await place(
+    "question",
+    "where the cursor is.",
+    "Example Question: which street first?",
+  );
+  await send(hana, `/tokens/${q}/reply`, { side: "answer", body: "Division Street." });
+  const d = await place(
+    "debate",
+    "to write it.",
+    "Example Debate: protected lanes or painted lanes?",
+  );
+  await send(hana, `/tokens/${d}/reply`, { side: "for", body: "Protected lanes keep kids safe." });
+  const groupTo = await send(gus, "/groups/new", {
+    name: "Bike Crew",
+    about: "An example open group, used to show speaking as a group from the top bar.",
+    join: "open",
+  });
+  const group = groupTo.split("/").pop() ?? "";
+  await send(gus, "/groups/act-as", { group });
+  await send(gus, `/posts/${id}/comment`, {
+    body: "Example comment written as the Bike Crew group.",
+  });
+  await send(gus, "/groups/act-as", { group: "" });
+  console.log("Edit-mode token examples are in place.");
+}
+
 async function subjectExamples(): Promise<void> {
   const dana = await person("dana");
   if (dana === null) {
     console.log("Subject page examples are already in place.");
+    await editModeExamples();
     return;
   }
   const eli = await person("eli");
@@ -183,10 +242,12 @@ async function subjectExamples(): Promise<void> {
   await send(dana, `/sections/${rivers}/objective/add`, {
     body: "Example objective: cut river trash in half by 2030.",
   });
+  // eli speaks as the River Keepers group (picked in the top bar), then as himself again.
+  await send(eli, "/groups/act-as", { group });
   await send(eli, `/sections/${rivers}/objective/add`, {
     body: "Example objective: a cleanup every month.",
-    as: group,
   });
+  await send(eli, "/groups/act-as", { group: "" });
   await send(eli, `/sections/${rivers}/interest/add`, {
     body: "I kayak on the Willamette every week and want to help.",
   });
@@ -202,10 +263,9 @@ async function subjectExamples(): Promise<void> {
     const who = [dana, eli, fern][i % 3] ?? dana;
     await send(who, `/posts/${rivers}/comment`, { body: `Example comment number ${i}.` });
   }
-  await send(eli, `/posts/${rivers}/comment`, {
-    body: "Example comment written as a group.",
-    as: group,
-  });
+  await send(eli, "/groups/act-as", { group });
+  await send(eli, `/posts/${rivers}/comment`, { body: "Example comment written as a group." });
+  await send(eli, "/groups/act-as", { group: "" });
 
   // Ratings, Lol, share, and tracking choices.
   await send(eli, `/reactions/${rivers}/rate`, { score: "5" });
@@ -214,19 +274,29 @@ async function subjectExamples(): Promise<void> {
   await send(eli, `/reactions/${rivers}/share`, {});
   await send(fern, `/notifications/track/${rivers}`, { edits: "yes" });
 
-  // Tokens: a note on some words, a question with answers, a debate with arguments.
-  const noteTo = await send(dana, `/tokens/on/${rivers}`, {
-    kind: "note",
-    quote: "Storm drains carry street runoff",
-    body: "Example Note: Portland has over 50,000 storm drains.",
-  });
-  void noteTo;
-  const questionTo = await send(eli, `/tokens/on/${rivers}`, {
-    kind: "question",
-    quote: "",
-    body: "Example Question: who cleans the storm drains now?",
-  });
-  const question = questionTo.split("/").pop() ?? "";
+  // Tokens, placed as on the old site: while editing, N, ? or D drops a token at the cursor;
+  // saving opens the token's page, where its writer fills in the words.
+  let body = longBody;
+  const placeToken = async (p: Person, kind: string, after: string, words: string) => {
+    body = body.replace(after, `${after} [[${kind}]]`);
+    const to = await send(p, `/posts/${rivers}/edit`, { title: "Clean rivers in Portland", body });
+    const id = to.split("/").pop() ?? "";
+    body = body.replace(`[[${kind}]]`, `[[token:${id}]]`);
+    await send(p, `/tokens/${id}/write`, { body: words });
+    return id;
+  };
+  await placeToken(
+    dana,
+    "note",
+    "carry street runoff",
+    "Example Note: Portland has over 50,000 storm drains.",
+  );
+  const question = await placeToken(
+    eli,
+    "question",
+    "straight into the river.",
+    "Example Question: who cleans the storm drains now?",
+  );
   await send(fern, `/tokens/${question}/reply`, {
     side: "answer",
     body: "The city's environmental services bureau.",
@@ -235,12 +305,12 @@ async function subjectExamples(): Promise<void> {
     side: "answer",
     body: "Neighbors can adopt a drain too.",
   });
-  const debateTo = await send(fern, `/tokens/on/${rivers}`, {
-    kind: "debate",
-    quote: "Tokens are pinned",
-    body: "Example Debate: should the city fine businesses for runoff?",
-  });
-  const debate = debateTo.split("/").pop() ?? "";
+  const debate = await placeToken(
+    fern,
+    "debate",
+    "Tokens are pinned",
+    "Example Debate: should the city fine businesses for runoff?",
+  );
   await send(dana, `/tokens/${debate}/reply`, { side: "for", body: "Fines pay for cleanup." });
   await send(eli, `/tokens/${debate}/reply`, { side: "against", body: "Help them fix it first." });
   await send(fern, `/tokens/${debate}/reply`, {
@@ -248,10 +318,10 @@ async function subjectExamples(): Promise<void> {
     body: "Start with the biggest sources.",
   });
 
-  // An edit, then a flag and a delete request on the first version.
+  // One more edit, so there are several old versions to look at.
   await send(eli, `/posts/${rivers}/edit`, {
     title: "Clean rivers in Portland",
-    body: longBody + " (Edited by eli.)",
+    body: body + " (Edited by eli.)",
   });
 
   // eli edits one of his comments; fern replies to one of dana's and flags the oldest version.
@@ -285,10 +355,10 @@ async function subjectExamples(): Promise<void> {
     private: "yes",
     see: "eli",
   });
-  const secret = secretTo.split("/").pop() ?? "";
-  await send(fern, `/posts/${secret}/ask-access`, {});
+  void secretTo;
 
   // A curated subject only dana and eli may edit, posted as a group, with three pictures.
+  await send(dana, "/groups/act-as", { group });
   await sendFiles(
     dana,
     "/posts/new",
@@ -298,15 +368,15 @@ async function subjectExamples(): Promise<void> {
       body: "Example curated Subject, posted as the River Keepers group. Only dana and eli can edit it.",
       curated: "yes",
       editors: "eli",
-      as: group,
     },
     pics(3),
   );
+  await send(dana, "/groups/act-as", { group: "" });
   await post(
     dana,
     "subject",
-    "Try the admin switches here",
-    "Example Subject for admins: turn editing off, adding layers off, or the whole page off, then back on.",
+    "Admin Area example",
+    "Example Subject for admins. In the Admin Area, open Posts, pick this one, and tick Disabled, Editing disabled or Layering disabled.",
   );
   console.log("Subject page examples are in place.");
 }

@@ -53,6 +53,17 @@ export async function groupNames(db: Database, ids: string[]): Promise<Map<strin
   return out;
 }
 
+// The group this person is speaking for, or null for themselves. Only counts while they are
+// still a member.
+export async function actingGroup(db: Database, personId: string): Promise<string | null> {
+  const rows = await db.sql<{ group_id: string }[]>`
+    select a.group_id from groups_acting a
+    join groups_members m on m.group_id = a.group_id and m.person_id = a.person_id
+    where a.person_id = ${personId} and m.status = 'member'
+  `;
+  return rows[0]?.group_id ?? null;
+}
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
@@ -148,6 +159,29 @@ export const room: Room = {
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("groups.created", by, null, { groupId: id, name: n.text });
       return c.redirect(`/groups/${id}`, 303);
+    });
+
+    // Picks who this person speaks for: themselves, or one of their groups.
+    router.post("/act-as", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const groupId = text(form, "group");
+      const back = text(form, "back");
+      const mine = await groupsOf(kit.db, actor.personId);
+      await kit.db.sql`delete from groups_acting where person_id = ${actor.personId}`;
+      if (
+        mine.some((g) => g.id === groupId) &&
+        allowed(actor, "groups.act-as", {
+          ownerId: actor.personId,
+          members: [],
+        })
+      ) {
+        await kit.db.sql`
+          insert into groups_acting (person_id, group_id) values (${actor.personId}, ${groupId})
+        `;
+      }
+      return c.redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/posts", 303);
     });
 
     router.get("/:id", async (c) => {

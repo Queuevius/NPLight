@@ -4,9 +4,9 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Hidden, TextArea } from "../../theme/offers.tsx";
+import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { openPost } from "../posts/offers.tsx";
+import { openPost, withoutTokens } from "../posts/offers.tsx";
 
 export type Version = {
   id: string;
@@ -92,55 +92,9 @@ export async function myDeleteAsks(db: Database, postId: string, personId: strin
   return new Set(rows.map((r) => r.version_id));
 }
 
-// The buttons for one old version: look at it, bring it back, flag it, ask to delete it.
-function VersionTools(props: {
-  v: Version;
-  current: boolean;
-  flagged: boolean;
-  asked: boolean;
-  back: string;
-}) {
-  const v = props.v;
-  return (
-    <div class="row version-tools">
-      <a class="button button-plain" href={`/versions/${v.id}`}>
-        Preview
-      </a>
-      {props.current ? (
-        <span class="meta">Current version</span>
-      ) : (
-        <form method="post" action={`/posts/${v.postId}/restore/${v.id}`}>
-          <Button label="Restore" kind="plain" />
-        </form>
-      )}
-      {props.flagged ? (
-        <span class="meta">You flagged this version</span>
-      ) : (
-        <details>
-          <summary>Flag</summary>
-          <form method="post" action={`/reactions/${v.postId}/item/version/${v.id}`}>
-            <Hidden name="back" value={props.back} />
-            <TextArea label="Report this version: what is wrong?" name="reason" />
-            <Button label="Send to admins" kind="danger" />
-          </form>
-        </details>
-      )}
-      {props.asked ? (
-        <span class="meta">You asked to delete this</span>
-      ) : (
-        <details>
-          <summary>Ask to delete</summary>
-          <form method="post" action={`/versions/${v.id}/ask-delete`}>
-            <TextArea label="Delete request: why should it go?" name="reason" />
-            <Button label="Submit Request" kind="danger" />
-          </form>
-        </details>
-      )}
-    </div>
-  );
-}
-
-// The "Revert to Previous Editions" fold on a post: every version with its date and writer.
+// The "Revert to Previous Editions" drop-down on a post, as on the old site: each version
+// with its date and writer, and buttons to preview it, bring it back, flag it, or ask the
+// admins to delete it. The pop-up boxes sit outside the drop-down so they can open.
 export function PreviousEditions(props: {
   versions: Version[];
   names: Map<string, string>;
@@ -150,26 +104,88 @@ export function PreviousEditions(props: {
 }) {
   if (props.versions.length === 0) return null;
   return (
-    <details class="fold editions">
-      <summary>Revert to Previous Editions</summary>
-      <ul class="post-list">
-        {props.versions.map((v, i) => (
-          <li>
-            <div class="meta">
-              {v.at.toISOString().slice(0, 10)} &amp; {props.names.get(v.byId) ?? "someone"}
-              {v.restoredFrom === null ? "" : " (restored an older version)"}
-            </div>
-            <VersionTools
-              v={v}
-              current={i === 0}
-              flagged={props.flagged.has(v.id)}
-              asked={props.asked.has(v.id)}
-              back={props.back}
-            />
-          </li>
-        ))}
-      </ul>
-    </details>
+    <>
+      <details class="drop editions">
+        <summary class="button button-border">
+          Revert to Previous Editions <span class="caret">&#9660;</span>
+        </summary>
+        <ul class="drop-menu edition-list">
+          {props.versions.map((v, i) => (
+            <li>
+              <span class="edition-name">
+                {v.at.toISOString().slice(0, 10)} &amp; {props.names.get(v.byId) ?? "someone"}
+              </span>
+              <span class="edition-buttons">
+                <a class="button button-plain" href={`#preview-${v.id}`} title="Preview">
+                  <Icon name="eye" label="Preview" />
+                </a>
+                {i === 0 ? (
+                  <span class="button button-plain disabled" title="Current version">
+                    <Icon name="history" label="Current version" />
+                  </span>
+                ) : (
+                  <form
+                    method="post"
+                    action={`/posts/${v.postId}/restore/${v.id}`}
+                    onsubmit="return confirm('Are you sure you want to restore this version?')"
+                  >
+                    <button class="button button-plain" type="submit" title="restore post version">
+                      <Icon name="history" label="restore post version" />
+                    </button>
+                  </form>
+                )}
+                {props.flagged.has(v.id) ? (
+                  <span class="button button-main" title="You flagged this version">
+                    <Icon name="flag" label="Flagged" />
+                  </span>
+                ) : (
+                  <a class="button button-plain" href={`#flag-${v.id}`} title="Report this version">
+                    <Icon name="flag-checkered" label="Report this version" />
+                  </a>
+                )}
+                {props.asked.has(v.id) ? (
+                  <span class="button button-plain disabled" title="Delete request sent">
+                    <Icon name="trash" label="Delete request sent" />
+                  </span>
+                ) : (
+                  <a class="button button-plain" href={`#delete-${v.id}`} title="Delete Request">
+                    <Icon name="trash" label="Delete Request" />
+                  </a>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      {props.versions.map((v) => (
+        <>
+          <Modal id={`preview-${v.id}`} title="Preview">
+            {v.restoredFrom === null ? null : (
+              <h5 class="restored">restored by {props.names.get(v.byId) ?? "someone"}</h5>
+            )}
+            <h5>{v.title}</h5>
+            {withoutTokens(v.body)
+              .split(/\n\s*\n/)
+              .map((part) => (
+                <p>{part}</p>
+              ))}
+          </Modal>
+          <Modal id={`flag-${v.id}`} title="Report this version">
+            <form method="post" action={`/reactions/${v.postId}/item/version/${v.id}`}>
+              <Hidden name="back" value={props.back} />
+              <TextArea label="Reason" name="reason" quiet id={`flag-reason-${v.id}`} />
+              <Button label="Create" />
+            </form>
+          </Modal>
+          <Modal id={`delete-${v.id}`} title="Delete Request">
+            <form method="post" action={`/versions/${v.id}/ask-delete`}>
+              <TextArea label="Reason" name="reason" quiet id={`delete-reason-${v.id}`} />
+              <Button label="Submit Request" />
+            </form>
+          </Modal>
+        </>
+      ))}
+    </>
   );
 }
 

@@ -6,7 +6,7 @@ import type { Database } from "../../core/db/offers.ts";
 import type { HubEvent } from "../../core/events/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Check, Hidden } from "../../theme/offers.tsx";
+import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 
 // True when this person tracks this post.
@@ -73,12 +73,12 @@ function ChoiceBoxes(props: { choices: TrackChoices; withRelated: boolean }) {
           checked={props.choices.related}
         />
       ) : null}
-      <p class="meta">You always hear about new comments, problems, ideas and answers.</p>
     </>
   );
 }
 
-// Track Post: opening it shows what to be told about. Tracking people can change or stop.
+// Track Post, as on the old site: a tick box. Ticking it opens Notification Events to pick
+// what to hear about; unticking it stops tracking.
 export function TrackButton(props: {
   postId: string;
   choices: TrackChoices | null;
@@ -86,34 +86,33 @@ export function TrackButton(props: {
 }) {
   const action = `/notifications/track/${props.postId}`;
   const withRelated = props.withRelated ?? true;
-  if (props.choices === null) {
+  if (props.choices !== null) {
     return (
-      <details class="track">
-        <summary>Track Post</summary>
+      <form method="post" action={action}>
+        <Hidden name="stop" value="yes" />
+        <button class="button button-plain tick" type="submit" title="Stop tracking this post">
+          <span class="tick-box ticked">
+            <Icon name="check" label="Tracking" />
+          </span>
+        </button>
+      </form>
+    );
+  }
+  return (
+    <>
+      <a class="button button-plain tick" href="#track-post" title="Track this post">
+        <span class="tick-box"></span>
+      </a>
+      <Modal id="track-post" title="Notification Events">
         <form method="post" action={action}>
-          <h3>Notification Events</h3>
           <ChoiceBoxes
-            choices={{ edits: true, layers: true, related: true }}
+            choices={{ edits: false, layers: false, related: false }}
             withRelated={withRelated}
           />
           <Button label="Submit" />
         </form>
-      </details>
-    );
-  }
-  return (
-    <details class="track">
-      <summary>Tracking (change)</summary>
-      <form method="post" action={action}>
-        <h3>Notification Events</h3>
-        <ChoiceBoxes choices={props.choices} withRelated={withRelated} />
-        <Button label="Save choices" />
-      </form>
-      <form method="post" action={action}>
-        <Hidden name="stop" value="yes" />
-        <Button label="Stop tracking" kind="danger" />
-      </form>
-    </details>
+      </Modal>
+    </>
   );
 }
 

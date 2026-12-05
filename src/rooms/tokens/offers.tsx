@@ -3,9 +3,9 @@
 // people vote each one up or down, once.
 import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { isId, makeRef, newId } from "../../core/ids/offers.ts";
+import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { BlockedWord, Button, Field, Hidden, Select, TextArea } from "../../theme/offers.tsx";
+import { BlockedWord, Button, Hidden, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
@@ -70,46 +70,6 @@ async function tokenById(db: Database, id: string): Promise<Token | null> {
   return row === undefined ? null : fromRow(row);
 }
 
-const KIND_CHOICES = TOKEN_KINDS.map((k) => ({ value: k, label: TOKEN_NAMES[k] }));
-
-// The Note, Question and Debate bar above a post's text, with the tokens already on it.
-export function TokenBar(props: { postId: string; tokens: Token[]; canWrite: boolean }) {
-  return (
-    <div class="token-bar">
-      <div class="row">
-        {TOKEN_KINDS.map((k) => {
-          const n = props.tokens.filter((t) => t.kind === k).length;
-          return (
-            <span class={`token-count token-${k}`}>
-              {TOKEN_NAMES[k]}s: {n}
-            </span>
-          );
-        })}
-      </div>
-      {props.tokens.length === 0 ? null : (
-        <ul class="token-list">
-          {props.tokens.map((t) => (
-            <li>
-              <a class={`token-chip token-${t.kind}`} href={`/tokens/${t.id}`}>
-                {TOKEN_NAMES[t.kind]}
-              </a>{" "}
-              {t.quote === "" ? "" : `"${t.quote}": `}
-              {t.body.length > 120 ? `${t.body.slice(0, 120)}...` : t.body}
-            </li>
-          ))}
-        </ul>
-      )}
-      {props.canWrite ? (
-        <div class="row token-buttons">
-          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=note`}>N</a>
-          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=question`}>?</a>
-          <a class="button button-plain" href={`/tokens/on/${props.postId}?kind=debate`}>D</a>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 type Reply = {
   id: string;
   personId: string;
@@ -157,44 +117,34 @@ const SIDES: { side: string; title: string; add: string }[] = [
 export const room: Room = {
   key: "tokens",
   mount(router, kit) {
-    router.post("/on/:postId", async (c) => {
+    // Writes or changes the words of a token, by the person who placed it.
+    router.post("/:id/write", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const post = await openPost(kit.db, actor, c.req.param("postId"), true);
-      if (post === null) return c.notFound();
-      if (actor.personId === null || !allowed(actor, "tokens.write"))
-        return c.redirect("/accounts/sign-in", 303);
+      const token = await tokenById(kit.db, c.req.param("id"));
+      if (token === null) return c.notFound();
+      if (!allowed(actor, "tokens.edit-own", { ownerId: token.personId, members: [] }))
+        return c.redirect(`/tokens/${token.id}`, 303);
+      if ((await openPost(kit.db, actor, token.postId, true)) === null) return c.notFound();
       const form = await c.req.parseBody();
-      const kind = typeof form["kind"] === "string" ? form["kind"] : "";
-      if (!(TOKEN_KINDS as readonly string[]).includes(kind))
-        return c.redirect(`/posts/${post.id}`, 303);
-      const body = await kit.doorIn.takeIn(
+      const checked = await kit.doorIn.takeIn(
         typeof form["body"] === "string" ? form["body"] : "",
         "site",
       );
-      const rawQuote = typeof form["quote"] === "string" ? form["quote"].trim() : "";
-      const quote =
-        rawQuote === ""
-          ? { ok: true as const, text: "" }
-          : await kit.doorIn.takeIn(rawQuote, "site");
-      if (!body.ok || !quote.ok) {
-        const word =
-          !body.ok && body.why === "banned-word" ? body.word : !quote.ok ? quote.word : undefined;
-        if (word !== undefined)
-          return c.redirect(`/posts/${post.id}?blocked=${encodeURIComponent(word)}#tokens`, 303);
-        return c.redirect(`/posts/${post.id}#tokens`, 303);
+      if (!checked.ok) {
+        const to =
+          checked.why === "banned-word"
+            ? `/tokens/${token.id}?blocked=${encodeURIComponent(checked.word ?? "")}`
+            : `/tokens/${token.id}`;
+        return c.redirect(to, 303);
       }
-      const id = newId();
-      await kit.db.sql`
-        insert into tokens_tokens (id, post_id, person_id, kind, quote, body)
-        values (${id}, ${post.id}, ${actor.personId}, ${kind}, ${quote.text.slice(0, 300)}, ${body.text})
-      `;
+      await kit.db.sql`update tokens_tokens set body = ${checked.text} where id = ${token.id}`;
       await kit.events.emit(
         "tokens.added",
         { personId: actor.personId, throughAssistant: false },
-        makeRef(post.home, post.id),
-        { title: post.title, link: `/tokens/${id}` },
+        null,
+        { tokenId: token.id, postId: token.postId },
       );
-      return c.redirect(`/tokens/${id}`, 303);
+      return c.redirect(`/tokens/${token.id}`, 303);
     });
 
     router.get("/:id", async (c) => {
@@ -251,19 +201,34 @@ export const room: Room = {
           </form>
         ) : null;
       const body = (
-        <article>
-          <p>
-            <a class="button button-main" href={`/posts/${post.id}`}>
+        <article class="card">
+          <div class="toolbar">
+            <a class="button button-main small" href={`/posts/${post.id}`}>
               Back
             </a>
-          </p>
-          <h1>{TOKEN_NAMES[token.kind]}</h1>
+          </div>
+          <h1 class="center">
+            <b>{TOKEN_NAMES[token.kind]}</b>
+          </h1>
           <p class="meta">
             On <a href={`/posts/${post.id}`}>{post.title}</a>, by {names.get(token.personId)}
           </p>
           {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
-          {token.quote === "" ? null : <blockquote>{token.quote}</blockquote>}
-          <p>{token.body}</p>
+          {token.body === "" && actor.personId !== token.personId ? (
+            <p class="notice warning">This token has no words yet.</p>
+          ) : null}
+          {actor.personId === token.personId ? (
+            <form method="post" action={`/tokens/${token.id}/write`}>
+              <TextArea
+                label={`Your ${TOKEN_NAMES[token.kind].toLowerCase()}`}
+                name="body"
+                value={token.body}
+              />
+              <Button label={token.body === "" ? "Create" : "Update"} />
+            </form>
+          ) : (
+            <div class="card-inner">{token.body}</div>
+          )}
           {token.kind === "question" ? (
             <section class="panel">
               <h2>Answers</h2>
@@ -296,36 +261,7 @@ export const room: Room = {
           ) : null}
         </article>
       );
-      return screen(c, kit, TOKEN_NAMES[token.kind], body);
-    });
-
-    router.get("/on/:postId", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      const postId = c.req.param("postId");
-      const post = await openPost(kit.db, actor, postId, true);
-      if (post === null) return c.notFound();
-      if (actor.personId === null || !allowed(actor, "tokens.write"))
-        return c.redirect("/accounts/sign-in", 303);
-      const kind = c.req.query("kind") ?? "";
-      const value = (TOKEN_KINDS as readonly string[]).includes(kind) ? (kind as TokenKind) : "note";
-      const body = (
-        <article>
-          <p>
-            <a class="button button-plain" href={`/posts/${postId}`}>Back</a>
-          </p>
-          <h1>Add a {TOKEN_NAMES[value]}</h1>
-          <form method="post" action={`/tokens/on/${postId}`}>
-            <Select label="Kind" name="kind" choices={KIND_CHOICES} value={value} />
-            <Field
-              label="Words from the post it is about (copy them in, or leave empty)"
-              name="quote"
-            />
-            <TextArea label="Your note, question or debate topic" name="body" />
-            <Button label="Add token" />
-          </form>
-        </article>
-      );
-      return screen(c, kit, `Add ${TOKEN_NAMES[value]}`, body);
+      return screen(c, kit, TOKEN_NAMES[token.kind], body, { bare: true });
     });
 
     router.post("/:id/reply", async (c) => {
@@ -399,3 +335,19 @@ export const room: Room = {
     });
   },
 };
+
+// Places a new, empty token on a post and gives back its ID. Used when someone presses
+// N, ? or D while editing a post; they write its words on the token's own page next.
+export async function newToken(
+  db: Database,
+  postId: string,
+  personId: string,
+  kind: TokenKind,
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into tokens_tokens (id, post_id, person_id, kind, body)
+    values (${id}, ${postId}, ${personId}, ${kind}, '')
+  `;
+  return id;
+}
