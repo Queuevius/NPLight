@@ -26,6 +26,10 @@ export function viewFor(name: string | undefined): string {
   return "plain";
 }
 
+// Changes every time the copy starts, and goes on the end of look and script addresses, so a
+// browser or Cloudflare holding an old file fetches the new one after every update.
+export const STAMP = Date.now().toString(36);
+
 // A whole page, without the doctype: the caller adds that.
 export function Page(props: {
   title: string;
@@ -46,11 +50,17 @@ export function Page(props: {
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{props.title} - Needpedia</title>
-        <link rel="stylesheet" href="/theme/theme.css" />
-        {props.fonts === "device" ? null : <link rel="stylesheet" href="/theme/fonts.css" />}
-        <link rel="stylesheet" href="/theme/look-light.css" />
-        {props.look === "rich" ? <link rel="stylesheet" href="/theme/look-rich.css" /> : null}
-        {view === "plain" ? null : <link rel="stylesheet" href={`/theme/view-${view}.css`} />}
+        <link rel="stylesheet" href={`/theme/theme.css?v=${STAMP}`} />
+        {props.fonts === "device" ? null : (
+          <link rel="stylesheet" href={`/theme/fonts.css?v=${STAMP}`} />
+        )}
+        <link rel="stylesheet" href={`/theme/look-light.css?v=${STAMP}`} />
+        {props.look === "rich" ? (
+          <link rel="stylesheet" href={`/theme/look-rich.css?v=${STAMP}`} />
+        ) : null}
+        {view === "plain" ? null : (
+          <link rel="stylesheet" href={`/theme/view-${view}.css?v=${STAMP}`} />
+        )}
       </head>
       <body>
         <header>

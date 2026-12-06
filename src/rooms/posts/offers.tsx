@@ -17,6 +17,7 @@ import {
   Letter,
   LinkButton,
   NoPicture,
+  STAMP,
 } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
 import {
@@ -1045,7 +1046,7 @@ function PostForm(props: {
           ) : null}
         </div>
       </form>
-      <script src="/browser/editor.js" defer></script>
+      <script src={`/browser/editor.js?v=${STAMP}`} defer></script>
     </div>
   );
 }
