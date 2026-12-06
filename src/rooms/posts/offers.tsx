@@ -275,6 +275,17 @@ export async function postsForAdmin(db: Database, words: string): Promise<Post[]
   return rows.map(fromRow);
 }
 
+// The posts made for a group that this person may see, oldest first, as the old group page's
+// Posts list shows them.
+export async function postsOfGroup(db: Database, actor: Actor, groupId: string): Promise<Post[]> {
+  const rows = await db.sql<Row[]>`
+    select p.* from posts_posts p
+    where p.group_id = ${groupId} and p.deleted_at is null and ${seeable(db, viewerOf(actor))}
+    order by p.created_at, p.id limit 1000
+  `;
+  return rows.map(fromRow);
+}
+
 // Sets a post's admin switches: turned off, editing off, adding layers off.
 export async function setSwitches(
   db: Database,

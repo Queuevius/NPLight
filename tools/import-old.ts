@@ -150,6 +150,64 @@ for (const r of await rows(
 )) {
   rich.set(`${str(r["record_type"])}:${num(r["record_id"])}`, str(r["body"]));
 }
+
+// The group page: each group's Content, which group a layer sits under, join requests,
+// invitations, and the lines behind each group's bell.
+for (const g of await rows("groups", () => old`select id, group_id from groups`)) {
+  if (!groupIds.has(num(g["id"]))) continue;
+  const about = htmlToText(rich.get(`Group:${num(g["id"])}`) ?? "", new Set());
+  await sql`
+    update groups_groups set about = ${about}, parent_id = ${groupOf(g["group_id"])}
+    where id = ${idFor("group", num(g["id"]))}`;
+}
+for (const r of await rows(
+  "requests",
+  () => old`select user_id, group_id, status from requests order by id`,
+)) {
+  const pid = who(r["user_id"]);
+  if (pid === null || !groupIds.has(num(r["group_id"]))) continue;
+  const gid = idFor("group", num(r["group_id"]));
+  const status =
+    num(r["status"]) === 0 ? "requested" : num(r["status"]) === 2 ? "rejected" : "left";
+  await sql`
+    insert into groups_members (group_id, person_id, status) values (${gid}, ${pid}, ${status})
+    on conflict (group_id, person_id) do update set status = excluded.status
+    where groups_members.status <> 'member'`;
+}
+for (const v of await rows(
+  "invitations",
+  () => old`select user_id, group_id, status, created_at from invitations order by id`,
+)) {
+  const pid = who(v["user_id"]);
+  if (pid === null || !groupIds.has(num(v["group_id"]))) continue;
+  const status = ["pending", "accepted", "rejected"][num(v["status"])] ?? "pending";
+  await sql`
+    insert into groups_invites (group_id, person_id, status, at)
+    values (${idFor("group", num(v["group_id"]))}, ${pid}, ${status}, ${v["created_at"] as Date})
+    on conflict (group_id, person_id) do update set status = excluded.status, at = excluded.at`;
+  add("group invitations");
+}
+const NOTICE_KINDS: Record<string, string> = {
+  group_request: "asked",
+  join_group: "joined",
+  leave_group: "left",
+};
+for (const n of await rows(
+  "notifications",
+  () => old`select id, actor_id, notifiable_id, action, created_at from notifications
+    where notifiable_type = 'Group' and action in ('group_request', 'join_group', 'leave_group')`,
+)) {
+  const pid = who(n["actor_id"]);
+  const kind = NOTICE_KINDS[str(n["action"])];
+  if (pid === null || kind === undefined || !groupIds.has(num(n["notifiable_id"]))) continue;
+  await sql`
+    insert into groups_notices (id, group_id, person_id, kind, at)
+    values (${idFor("group-notice", num(n["id"]))}, ${idFor("group", num(n["notifiable_id"]))}, ${pid},
+      ${kind}, ${n["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("group notices");
+}
+
 const tokenRows = await rows("post_tokens", () => old`select * from post_tokens order by id`);
 const tokenIds = new Set(tokenRows.map((t) => num(t["id"])));
 

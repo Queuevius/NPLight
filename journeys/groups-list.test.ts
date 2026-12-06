@@ -71,7 +71,7 @@ test("the Group List works like the old site's", async () => {
     assert.ok(list.includes("Add New Group") && list.includes("My Groups"), "top buttons");
     assert.ok(list.includes("Bea (as individual)"), "Select Group picker");
     const back = await send(base, bea, `${groupAt}/join`, { back: "/groups" });
-    assert.equal(back, "/groups");
+    assert.equal(back, "/groups?note=Request%20has%20been%20sent%20successfully.");
     list = await open(base, bea, "/groups");
     assert.ok(list.includes("Request pending"), "pending request");
     // The admin's own group is under My Groups, where they can log in as the group.

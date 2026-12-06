@@ -190,6 +190,16 @@ export const room: Room = {
       "bartering.gig-awarded",
       gigNotice((who) => `You were awarded time credit by ${who}`),
     );
+    // Groups: asked to join, joined, left, invited, answered. The groups room writes the words.
+    kit.events.on("groups.notice", async (event) => {
+      const { to, says, link } = event.data;
+      if (typeof to !== "string" || typeof says !== "string" || typeof link !== "string") return;
+      if (to === event.actor.personId) return;
+      await kit.db.sql`
+        insert into notifications_items (id, person_id, text, link)
+        values (${newId()}, ${to}, ${says}, ${link})
+      `;
+    });
     kit.events.on("posts.created", async (event) => {
       const postId = event.ref?.id;
       const personId = event.actor.personId;

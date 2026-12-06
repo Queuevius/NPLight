@@ -1,26 +1,112 @@
 // Room 8: Groups. Group accounts with a name, a description, an owner and members.
 // A group is open (anyone joins at once) or by request (the owner says yes or no).
-import type { Room } from "../../core/room-kit/offers.ts";
+import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Field, Select, TextArea } from "../../theme/offers.tsx";
-import { nameOf, screen } from "../accounts/offers.tsx";
+import { Button, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
+import { nameOf, peopleMatching, screen } from "../accounts/offers.tsx";
+import { postsOfGroup } from "../posts/offers.tsx";
+import { topicsSection } from "../topics/offers.tsx";
+import { tasksSection } from "../task-cards/offers.tsx";
 
-type Group = { id: string; name: string; about: string; ownerId: string; joinMode: string };
+type Group = {
+  id: string;
+  name: string;
+  about: string;
+  ownerId: string;
+  joinMode: string;
+  parentId: string | null;
+  logo: string | null;
+};
 type Member = { personId: string; status: string };
 
 async function groupById(db: Database, id: string): Promise<Group | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<
-    { id: string; name: string; about: string; owner_id: string; join_mode: string }[]
+    {
+      id: string;
+      name: string;
+      about: string;
+      owner_id: string;
+      join_mode: string;
+      parent_id: string | null;
+      logo_key: string | null;
+    }[]
   >`
-    select id, name, about, owner_id, join_mode from groups_groups where id = ${id}
+    select id, name, about, owner_id, join_mode, parent_id, logo_key from groups_groups where id = ${id}
   `;
   const r = rows[0];
   return r === undefined
     ? null
-    : { id: r.id, name: r.name, about: r.about, ownerId: r.owner_id, joinMode: r.join_mode };
+    : {
+        id: r.id,
+        name: r.name,
+        about: r.about,
+        ownerId: r.owner_id,
+        joinMode: r.join_mode,
+        parentId: r.parent_id,
+        logo: r.logo_key === null ? null : r.id,
+      };
+}
+
+// The layers of a group, in the order they were made.
+async function layersOf(db: Database, groupId: string): Promise<{ id: string; name: string }[]> {
+  return db.sql<{ id: string; name: string }[]>`
+    select id, name from groups_groups where parent_id = ${groupId} order by created_at, id
+  `;
+}
+
+// Each invited person and how they answered: pending, accepted or rejected.
+async function invitesOf(db: Database, groupId: string): Promise<Map<string, string>> {
+  const rows = await db.sql<{ person_id: string; status: string }[]>`
+    select person_id, status from groups_invites where group_id = ${groupId}
+  `;
+  return new Map(rows.map((r) => [r.person_id, r.status]));
+}
+
+// Keeps a line for the group's bell page.
+async function addNotice(db: Database, groupId: string, personId: string, kind: string) {
+  await db.sql`
+    insert into groups_notices (id, group_id, person_id, kind) values (${newId()}, ${groupId}, ${personId}, ${kind})
+  `;
+}
+
+// Leaves a notice for one person; the notifications room writes it down.
+async function tell(kit: Kit, from: string, to: string, says: string, link: string) {
+  const by = { personId: from, throughAssistant: false };
+  await kit.events.emit("groups.notice", by, null, { to, says, link });
+}
+
+// A time the way the old site wrote it under notices: 5 Dec 2026 22:53 PM.
+function oldTime(at: Date): string {
+  const months = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  const h = at.getUTCHours();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = `${at.getUTCDate()} ${months[at.getUTCMonth()] ?? ""} ${at.getUTCFullYear()}`;
+  return `${day} ${two(h)}:${two(at.getUTCMinutes())} ${h < 12 ? "AM" : "PM"}`;
+}
+
+function Note(props: { note: string | undefined }) {
+  if (props.note === undefined || props.note === "") return null;
+  return (
+    <p class="notice" role="alert">
+      {props.note.slice(0, 300)}
+    </p>
+  );
 }
 
 async function membersOf(db: Database, groupId: string): Promise<Member[]> {
@@ -150,6 +236,7 @@ export const room: Room = {
       );
       const body = (
         <div class="center">
+          <Note note={c.req.query("note")} />
           <div class="list-head">
             <h1>Group List</h1>
             <div>
@@ -323,121 +410,534 @@ export const room: Room = {
       return c.redirect(back.startsWith("/") && !back.startsWith("//") ? back : "/posts", 303);
     });
 
+    // One group's page, as the old site's groups/show: a row of buttons, the group's card,
+    // then Topics and Tasks. The owner's lists open in pop-ups.
     router.get("/:id", async (c) => {
       const group = await groupById(kit.db, c.req.param("id"));
       if (group === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
       const members = await membersOf(kit.db, group.id);
-      const me = members.find((m) => m.personId === actor.personId);
-      const isOwner = actor.personId === group.ownerId;
-      const names = new Map<string, string>();
-      for (const m of members) names.set(m.personId, (await nameOf(kit.db, m.personId)) ?? "?");
+      const mine = members.find((m) => m.personId === me);
+      const isOwner = me !== null && me === group.ownerId;
+      const isMember = mine?.status === "member";
+      const isLayer = group.parentId !== null;
       const joined = members.filter((m) => m.status === "member");
       const asking = members.filter((m) => m.status === "requested");
+      const invite = me === null ? undefined : (await invitesOf(kit.db, group.id)).get(me);
+      const names = new Map<string, string>();
+      const nameFor = async (id: string) => {
+        if (!names.has(id)) names.set(id, (await nameOf(kit.db, id)) ?? "?");
+        return names.get(id) ?? "?";
+      };
+      for (const m of members) await nameFor(m.personId);
+      const ownerName = await nameFor(group.ownerId);
+      const posts = await postsOfGroup(kit.db, actor, group.id);
+      for (const p of posts) await nameFor(p.ownerId);
+      const noticeCount = await kit.db.sql<{ n: number }[]>`
+        select count(*)::int as n from groups_notices where group_id = ${group.id}
+      `;
+      const hasNotices = (noticeCount[0]?.n ?? 0) > 0;
+      const top = group.parentId === null ? group : await groupById(kit.db, group.parentId);
+      const layers = top === null ? [] : await layersOf(kit.db, top.id);
       const base = `/groups/${group.id}`;
-      let action = null;
-      if (actor.personId === null) {
-        action = <p>Sign in to join.</p>;
-      } else if (me?.status === "member" && !isOwner) {
-        action = (
-          <form method="post" action={`${base}/leave`}>
-            <Button label="Leave the group" kind="plain" />
-          </form>
-        );
-      } else if (me?.status === "requested") {
-        action = <p>You asked to join. The owner will answer.</p>;
-      } else if (me === undefined) {
-        action = (
-          <form method="post" action={`${base}/join`}>
-            <Button label={group.joinMode === "open" ? "Join" : "Ask to join"} />
-          </form>
+      // People the owner can invite: everyone not in the group and not already invited.
+      let invitable: { personId: string; name: string }[] = [];
+      const words = (c.req.query("q") ?? "").trim();
+      if (isOwner && !isLayer) {
+        const invited = await invitesOf(kit.db, group.id);
+        invitable = (await peopleMatching(kit.db, words)).filter(
+          (p) =>
+            p.personId !== me &&
+            !joined.some((m) => m.personId === p.personId) &&
+            invited.get(p.personId) !== "pending",
         );
       }
-      const body = (
-        <>
-          <p class="kind">Group</p>
-          <h1>{group.name}</h1>
-          {group.about.split(/\n\s*\n/).map((part) => (
-            <p>{part}</p>
-          ))}
-          {action}
-          <section class="panel">
-            <h2>Members ({joined.length})</h2>
-            <ul>
-              {joined.map((m) => (
-                <li>
-                  <a href={`/posts/by/${names.get(m.personId) ?? ""}`}>{names.get(m.personId)}</a>
-                  {m.personId === group.ownerId ? " (owner)" : ""}
-                </li>
-              ))}
-            </ul>
-          </section>
-          {isOwner && asking.length > 0 ? (
-            <section class="panel">
-              <h2>Asking to join</h2>
-              {asking.map((m) => (
-                <div class="row">
-                  <span>{names.get(m.personId)}</span>
-                  <form method="post" action={`${base}/answer/${m.personId}/yes`}>
-                    <Button label="Let in" />
-                  </form>
-                  <form method="post" action={`${base}/answer/${m.personId}/no`}>
-                    <Button label="Say no" kind="plain" />
-                  </form>
-                </div>
-              ))}
-            </section>
-          ) : null}
-        </>
+      const canAsk =
+        me !== null &&
+        !isOwner &&
+        mine === undefined &&
+        !isLayer &&
+        invite === undefined &&
+        allowed(actor, "groups.ask-to-join");
+      const personLink = (id: string) => (
+        <a href={`/posts/by/${encodeURIComponent(names.get(id) ?? "")}`}>{names.get(id)}</a>
       );
-      return screen(c, kit, group.name, body);
+      const body = (
+        <div class="group-page">
+          <Note note={c.req.query("note")} />
+          <div class="group-top small-buttons">
+            {isLayer ? (
+              <a class="button button-main" href={`/groups/${group.parentId ?? ""}`}>
+                Back
+              </a>
+            ) : (
+              <a class="button button-white" href="/groups">
+                Back to Groups
+              </a>
+            )}
+            {!isLayer && isOwner && asking.length > 0 ? (
+              <a class="button button-main" href="#request">
+                Request List
+              </a>
+            ) : null}
+            {!isLayer && isOwner ? (
+              <a class="button button-main" href="#invite">
+                Invite Users
+              </a>
+            ) : null}
+            {!isLayer && isOwner && joined.length > 0 ? (
+              <a class="button button-main" href="#members">
+                Members
+              </a>
+            ) : null}
+            {canAsk ? (
+              <form class="inline" method="post" action={`${base}/join`}>
+                <button class="button button-main" type="submit">
+                  {group.joinMode === "open" ? "Join" : "Request to Join"}
+                </button>
+              </form>
+            ) : null}
+            {isMember && !isOwner ? (
+              <form
+                class="inline"
+                method="post"
+                action={`${base}/leave`}
+                onsubmit="return confirm('Once left, groups cannot be rejoined without insider permission')"
+              >
+                <button class="button button-red" type="submit">
+                  Leave Group
+                </button>
+              </form>
+            ) : null}
+            {invite === "pending" && !isMember ? (
+              <form class="inline" method="post" action={`${base}/accept-invite`}>
+                <button class="button button-green" type="submit">
+                  Join Group
+                </button>
+              </form>
+            ) : null}
+            {posts.length > 0 ? (
+              <a class="button button-main" href="#posts">
+                Posts list
+              </a>
+            ) : null}
+            {isMember && hasNotices ? (
+              <a class="group-bell" href={`${base}/notifications`} aria-label="Group notifications">
+                <Icon name="bell" size="big" />
+              </a>
+            ) : null}
+            {isOwner ? (
+              <a class="button button-main" href={`${base}/edit`}>
+                Edit
+              </a>
+            ) : null}
+            <details class="drop">
+              <summary class="button button-grey">
+                Layers <span class="caret">&#9660;</span>
+              </summary>
+              <div class="drop-menu">
+                {isLayer && top !== null ? <a href={`/groups/${top.id}`}>Default Layer</a> : null}
+                <a href={`/groups/new?layer_of=${top?.id ?? group.id}`}>Add Layer</a>
+                {layers.map((l) => (
+                  <a href={`/groups/${l.id}`}>{l.name}</a>
+                ))}
+              </div>
+            </details>
+          </div>
+          <h1 class="center">{isLayer ? "Layer" : "Show group"}</h1>
+          <div class="group-card-row">
+            {isLayer && isOwner ? (
+              <a class="button button-main group-edit-layer" href={`${base}/edit`}>
+                Edit Layer
+              </a>
+            ) : null}
+            <div class="card group-card">
+              {group.logo === null ? null : (
+                <img class="group-logo" src={`/groups/${group.id}/logo`} alt="" />
+              )}
+              <dl class="group-facts">
+                <dt>Name:</dt>
+                <dd>{group.name}</dd>
+                <dt>Group admin:</dt>
+                <dd>{ownerName}</dd>
+                <dt>Content</dt>
+                <dd>{group.about}</dd>
+              </dl>
+            </div>
+          </div>
+          {await topicsSection(c, kit, actor, group)}
+          {await tasksSection(c, kit, actor, group)}
+          {isOwner && !isLayer ? (
+            <Modal id="invite" title="Invite people">
+              <form class="search" method="get" action={`${base}#invite`}>
+                <input
+                  type="search"
+                  name="q"
+                  value={words}
+                  placeholder="Search for users..."
+                  aria-label="Search for users"
+                />
+              </form>
+              <ul class="people-list">
+                {invitable.map((p) => (
+                  <li>
+                    <span class="person-dot">
+                      <Icon name="user" />
+                    </span>
+                    <div>
+                      <h5>{p.name}</h5>
+                      <form method="post" action={`${base}/invite/${p.personId}`}>
+                        <button class="pill pill-info" type="submit">
+                          Invite
+                        </button>
+                      </form>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Modal>
+          ) : null}
+          {isOwner && asking.length > 0 ? (
+            <Modal id="request" title="Requests List">
+              <h3 class="center">Requests List</h3>
+              <ul class="people-list">
+                {asking.map((m) => (
+                  <li>
+                    <span class="person-dot">
+                      <Icon name="user" />
+                    </span>
+                    <div>
+                      <h5>{personLink(m.personId)}</h5>
+                      <form
+                        class="inline"
+                        method="post"
+                        action={`${base}/answer/${m.personId}/yes`}
+                      >
+                        <button class="pill pill-info" type="submit" title="Accept Request">
+                          <Icon name="check" label="Accept Request" />
+                        </button>
+                      </form>
+                      <form
+                        class="inline"
+                        method="post"
+                        action={`${base}/answer/${m.personId}/no`}
+                        onsubmit="return confirm('Are you sure?')"
+                      >
+                        <button class="pill pill-danger" type="submit" title="Reject Request">
+                          <Icon name="trash" label="Reject Request" />
+                        </button>
+                      </form>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Modal>
+          ) : null}
+          {isOwner && joined.length > 0 ? (
+            <Modal id="members" title="Members List">
+              <ul class="people-list">
+                {joined.map((m) => (
+                  <li>
+                    <span class="person-dot">
+                      <Icon name="user" />
+                    </span>
+                    <h5>{personLink(m.personId)}</h5>
+                  </li>
+                ))}
+              </ul>
+            </Modal>
+          ) : null}
+          {posts.length > 0 ? (
+            <Modal id="posts" title="Group list">
+              <table class="old-table">
+                <thead>
+                  <tr>
+                    <th>Title</th>
+                    <th>Post type</th>
+                    <th>Created at</th>
+                    <th>User</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {posts.map((p) => (
+                    <tr>
+                      <td>
+                        <a href={`/posts/${p.number}`}>{p.title}</a>
+                      </td>
+                      <td>{p.type === "quick" ? "quick_share" : p.type}</td>
+                      <td>{p.createdAt.toISOString().slice(0, 10)}</td>
+                      <td>{personLink(p.ownerId)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Modal>
+          ) : null}
+        </div>
+      );
+      return screen(c, kit, group.name, body, { bare: true });
     });
 
+    // The group's logo picture.
+    router.get("/:id/logo", async (c) => {
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const rows = await kit.db.sql<{ logo_key: string | null }[]>`
+        select logo_key from groups_groups where id = ${id}
+      `;
+      const key = rows[0]?.logo_key;
+      if (key === undefined || key === null) return c.notFound();
+      const file = await kit.files.get(key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
+    });
+
+    // Asks to join (or joins an open group). Someone turned down, or who left, cannot ask
+    // again: only an invitation brings them back.
     router.post("/:id/join", async (c) => {
       const group = await groupById(kit.db, c.req.param("id"));
       if (group === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (actor.personId === null || !allowed(actor, "groups.ask-to-join"))
+      const me = actor.personId;
+      if (me === null || !allowed(actor, "groups.ask-to-join"))
         return c.redirect("/accounts/sign-in", 303);
+      const back = await backTo(c, `/groups/${group.id}`);
+      if (group.parentId !== null || me === group.ownerId) return c.redirect(back, 303);
       const status = group.joinMode === "open" ? "member" : "requested";
-      await kit.db.sql`
+      const made = await kit.db.sql`
         insert into groups_members (group_id, person_id, status)
-        values (${group.id}, ${actor.personId}, ${status}) on conflict do nothing
+        values (${group.id}, ${me}, ${status}) on conflict do nothing returning person_id
       `;
-      return c.redirect(await backTo(c, `/groups/${group.id}`), 303);
+      if (made.length > 0) {
+        await addNotice(kit.db, group.id, me, status === "member" ? "joined" : "asked");
+        const who = (await nameOf(kit.db, me)) ?? "Someone";
+        const says =
+          status === "member"
+            ? `${who} joined ${group.name}`
+            : `${who} requested to join ${group.name} group`;
+        await tell(kit, me, group.ownerId, says, `/groups/${group.id}`);
+      }
+      const note =
+        made.length === 0 || status === "member" ? "" : "Request has been sent successfully.";
+      const sep = back.includes("?") ? "&" : "?";
+      return c.redirect(note === "" ? back : `${back}${sep}note=${encodeURIComponent(note)}`, 303);
     });
 
     router.post("/:id/leave", async (c) => {
       const group = await groupById(kit.db, c.req.param("id"));
       if (group === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (actor.personId === null || actor.personId === group.ownerId)
-        return c.redirect(`/groups/${group.id}`, 303);
-      await kit.db.sql`
-        delete from groups_members where group_id = ${group.id} and person_id = ${actor.personId}
+      const me = actor.personId;
+      const back = await backTo(c, `/groups/${group.id}`);
+      if (me === null || me === group.ownerId) return c.redirect(back, 303);
+      const gone = await kit.db.sql`
+        update groups_members set status = 'left'
+        where group_id = ${group.id} and person_id = ${me} and status = 'member'
+        returning person_id
       `;
-      return c.redirect(await backTo(c, `/groups/${group.id}`), 303);
+      if (gone.length === 0)
+        return c.redirect(
+          `${back}${back.includes("?") ? "&" : "?"}note=${encodeURIComponent("You are not a member of this group.")}`,
+          303,
+        );
+      await kit.db
+        .sql`delete from groups_acting where person_id = ${me} and group_id = ${group.id}`;
+      await addNotice(kit.db, group.id, me, "left");
+      const who = (await nameOf(kit.db, me)) ?? "Someone";
+      await tell(
+        kit,
+        me,
+        group.ownerId,
+        `${who} left the ${group.name} group`,
+        `/groups/${group.id}`,
+      );
+      return c.redirect(
+        `${back}${back.includes("?") ? "&" : "?"}note=${encodeURIComponent("You have left the group.")}`,
+        303,
+      );
     });
 
+    // The owner says yes or no to someone who asked to join.
     router.post("/:id/answer/:personId/:yes", async (c) => {
       const group = await groupById(kit.db, c.req.param("id"));
       if (group === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
       const holder = { ownerId: group.ownerId, members: [] };
-      if (!allowed(actor, "groups.manage", holder)) return c.redirect(`/groups/${group.id}`, 303);
+      if (!allowed(actor, "groups.manage", holder) || actor.personId === null)
+        return c.redirect(`/groups/${group.id}`, 303);
       const personId = c.req.param("personId");
-      if (c.req.param("yes") === "yes") {
-        await kit.db.sql`
-          update groups_members set status = 'member'
-          where group_id = ${group.id} and person_id = ${personId} and status = 'requested'
-        `;
-      } else {
-        await kit.db.sql`
-          delete from groups_members
-          where group_id = ${group.id} and person_id = ${personId} and status = 'requested'
-        `;
+      const yes = c.req.param("yes") === "yes";
+      const changed = await kit.db.sql`
+        update groups_members set status = ${yes ? "member" : "rejected"}
+        where group_id = ${group.id} and person_id = ${personId} and status = 'requested'
+        returning person_id
+      `;
+      if (changed.length === 0)
+        return c.redirect(
+          `/groups/${group.id}?note=${encodeURIComponent("Request not found.")}`,
+          303,
+        );
+      const who = (await nameOf(kit.db, actor.personId)) ?? "Someone";
+      const says = yes
+        ? `${who} accepted your request to join ${group.name} group`
+        : `Your request to join ${group.name} group has been rejected.`;
+      await tell(kit, actor.personId, personId, says, `/groups/${group.id}`);
+      const note = yes ? "Request accepted." : "Request rejected.";
+      return c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
+    });
+
+    // The owner invites someone from the Invite Users pop-up.
+    router.post("/:id/invite/:personId", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      const holder = { ownerId: group.ownerId, members: [] };
+      if (!allowed(actor, "groups.manage", holder) || actor.personId === null)
+        return c.redirect(`/groups/${group.id}`, 303);
+      const personId = c.req.param("personId");
+      const name = isId(personId) ? await nameOf(kit.db, personId) : null;
+      const say = (note: string) =>
+        c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
+      if (name === null) return say("Group or user not found.");
+      const members = await membersOf(kit.db, group.id);
+      if (members.some((m) => m.personId === personId && m.status === "member"))
+        return say("User is already a member of this group.");
+      if ((await invitesOf(kit.db, group.id)).get(personId) === "pending")
+        return say("User is already invited to this group.");
+      await kit.db.sql`
+        delete from groups_invites where group_id = ${group.id} and person_id = ${personId}
+      `;
+      await kit.db.sql`
+        insert into groups_invites (group_id, person_id, status) values (${group.id}, ${personId}, 'pending')
+      `;
+      const who = (await nameOf(kit.db, actor.personId)) ?? "Someone";
+      const says = `${who} has invited you to join ${group.name} group`;
+      await tell(kit, actor.personId, personId, says, `/groups/${group.id}`);
+      return say(`Invitation sent to ${name}.`);
+    });
+
+    // Join Group: the invited person says yes.
+    router.post("/:id/accept-invite", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "groups.answer-invite", { ownerId: me, members: [] }))
+        return c.redirect(`/groups/${group.id}`, 303);
+      const used = await kit.db.sql`
+        update groups_invites set status = 'accepted'
+        where group_id = ${group.id} and person_id = ${me} and status = 'pending' returning person_id
+      `;
+      if (used.length === 0)
+        return c.redirect(
+          `/groups/${group.id}?note=${encodeURIComponent("Invitation not found.")}`,
+          303,
+        );
+      await kit.db.sql`
+        delete from groups_members where group_id = ${group.id} and person_id = ${me}
+      `;
+      await kit.db.sql`
+        insert into groups_members (group_id, person_id, status) values (${group.id}, ${me}, 'member')
+      `;
+      await addNotice(kit.db, group.id, me, "joined");
+      const who = (await nameOf(kit.db, me)) ?? "Someone";
+      await tell(kit, me, group.ownerId, `${who} joined ${group.name}`, `/groups/${group.id}`);
+      const note = "You have joined the group as a member.";
+      return c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
+    });
+
+    // The invited person says no.
+    router.post("/:id/reject-invite", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const used = await kit.db.sql`
+        update groups_invites set status = 'rejected'
+        where group_id = ${group.id} and person_id = ${me} and status = 'pending' returning person_id
+      `;
+      if (used.length === 0)
+        return c.redirect(
+          `/groups/${group.id}?note=${encodeURIComponent("Invitation not found.")}`,
+          303,
+        );
+      const says = `Invitation to join the group ${group.name} has been rejected.`;
+      await tell(kit, me, group.ownerId, says, `/groups/${group.id}`);
+      return c.redirect(
+        `/groups/${group.id}?note=${encodeURIComponent("Rejected invitation.")}`,
+        303,
+      );
+    });
+
+    // Group Notifications, behind the bell: who asked to join, joined or left. Members only.
+    router.get("/:id/notifications", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      const members = await membersOf(kit.db, group.id);
+      const memberIds = members.filter((m) => m.status === "member").map((m) => m.personId);
+      const holder = { ownerId: group.ownerId, members: memberIds };
+      if (
+        actor.personId === null ||
+        !memberIds.includes(actor.personId) ||
+        !allowed(actor, "groups.read-notices", holder)
+      ) {
+        const note = "You are not authorized to view this page.";
+        return c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
       }
-      return c.redirect(`/groups/${group.id}`, 303);
+      const rows = await kit.db.sql<{ person_id: string; kind: string; at: Date }[]>`
+        select person_id, kind, at from groups_notices where group_id = ${group.id}
+        order by at desc limit 500
+      `;
+      const items = [];
+      for (const r of rows) {
+        const name = (await nameOf(kit.db, r.person_id)) ?? "Someone";
+        const who =
+          r.person_id === actor.personId ? (
+            "You"
+          ) : (
+            <a href={`/posts/by/${encodeURIComponent(name)}`}>{name}</a>
+          );
+        const g = <a href={`/groups/${group.id}`}>{group.name}</a>;
+        const line =
+          r.kind === "asked" ? (
+            <>
+              {who} requested to join {g} group
+            </>
+          ) : r.kind === "joined" ? (
+            <>
+              {who} joined {g}
+            </>
+          ) : (
+            <>
+              {who} left the {g} group
+            </>
+          );
+        items.push(
+          <div class="card notice-card">
+            <h5>{line}</h5>
+            <em class="meta">{oldTime(r.at)}</em>
+          </div>,
+        );
+      }
+      const body = (
+        <div class="group-notices">
+          <a class="button button-grey" href={`/groups/${group.id}`}>
+            back to group
+          </a>
+          <h1 class="center">
+            <b>Group Notifications</b>
+          </h1>
+          {items}
+        </div>
+      );
+      return screen(c, kit, "Group Notifications", body, { bare: true });
     });
   },
 };
