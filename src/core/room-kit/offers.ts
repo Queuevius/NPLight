@@ -10,6 +10,7 @@ import type { DoorIn } from "../door-in/offers.ts";
 import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
 import type { AiService, FileStore } from "../adapters/offers.ts";
+import type { Fediverse } from "../federation/offers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
 // those pieces' offers files instead.
@@ -24,6 +25,8 @@ export type Kit = {
   // Where pictures are kept, and the AI service (null when this copy has none).
   files: FileStore;
   ai: AiService | null;
+  // Following people on other servers (Mastodon and other Needpedia copies).
+  fediverse: Fediverse;
 };
 
 export type Room = { key: string; mount(router: Hono, kit: Kit): void };

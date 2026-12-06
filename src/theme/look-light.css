@@ -2461,3 +2461,115 @@ form.inline {
   display: block;
   width: 100%;
 }
+
+/* The old site's Follow from another site page: a half-width card with a white heading strip
+   above a line, a small grey hint under the box, and the people followed in a bordered list
+   with a round Active (green) or Pending (yellow) label. */
+.follow-page {
+  max-width: 50%;
+  margin-inline: auto;
+  margin-block-start: var(--space-4);
+}
+
+@media (max-width: 767px) {
+  .follow-page {
+    max-width: 100%;
+  }
+}
+
+.card.split {
+  padding: 0;
+  border-radius: 0.5rem;
+  box-shadow: 0 0.5rem 1rem rgb(0 0 0 / 15%);
+}
+
+.split-head {
+  padding: 0.75rem 1.25rem;
+  background: var(--color-card);
+  border-block-end: 1px solid var(--color-line);
+  border-start-start-radius: 0.5rem;
+  border-start-end-radius: 0.5rem;
+}
+
+.split-head h2,
+.split-head h3 {
+  margin: 0;
+  color: var(--color-muted);
+  font-weight: 500;
+}
+
+.split-head h2 {
+  font-size: 1.5rem;
+}
+
+.split-head h3 {
+  font-size: 1.25rem;
+}
+
+.split-body {
+  padding: 1.25rem;
+}
+
+.split-body .field input {
+  width: 100%;
+}
+
+.split-body .field small {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.follow-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.follow-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.75rem 1.25rem;
+  border: 1px solid rgb(0 0 0 / 12.5%);
+  overflow-wrap: anywhere;
+}
+
+.follow-list li + li {
+  border-block-start-width: 0;
+}
+
+.follow-list li:first-child {
+  border-start-start-radius: var(--round);
+  border-start-end-radius: var(--round);
+}
+
+.follow-list li:last-child {
+  border-end-start-radius: var(--round);
+  border-end-end-radius: var(--round);
+}
+
+.pill {
+  padding: 0.25em 0.6em;
+  border-radius: 10rem;
+  font-size: 75%;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pill-active {
+  background: var(--color-success);
+  color: var(--color-accent-text);
+}
+
+.pill-pending {
+  background: #ffc107;
+  color: var(--color-tool-text);
+}
+
+.split-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
+}

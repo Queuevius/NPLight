@@ -1478,8 +1478,11 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
   };
   const back = `${here.pathname}${here.search}`;
   const newType = (TYPES as readonly string[]).includes(postType) ? postType : "subject";
+  // A message from the page that sent the person here, as the old site's notices.
+  const note = c.req.query("note");
   const body = (
     <div class="search-page">
+      {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
       <h1 class="center">
         <b>Search</b>
       </h1>

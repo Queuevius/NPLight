@@ -58,7 +58,11 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     const person = await personNamed(db, name);
     return person === null ? null : { name: person.name, displayName: person.name };
   };
-  const fediverse = createFediverse(db, { origin: settings.publicUrl, findPerson });
+  const fediverse = createFediverse(db, {
+    origin: settings.publicUrl,
+    findPerson,
+    allowPrivateAddress: settings.testRig,
+  });
   app.use("*", fediverse.middleware);
   app.get("/", (c) => c.redirect("/posts"));
   app.get("/health", async (c) => {
@@ -148,6 +152,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     adminRecord,
     files: filesFor(settings.filesDir),
     ai: aiFor(settings.aiKey, settings.testRig),
+    fediverse,
   };
   mountRooms(app, rooms, kit, knownRooms());
   return app;

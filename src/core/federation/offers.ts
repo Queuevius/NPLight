@@ -4,10 +4,11 @@
 // Built on @fedify/fedify. Keys live in core_federation_keys and never leave; the library's
 // own cache lives in core_federation_kv. Anything this piece doesn't answer goes on unchanged.
 import { createFederation, exportJwk, generateCryptoKeyPair, importJwk } from "@fedify/fedify";
-import { Person as Actor } from "@fedify/fedify/vocab";
+import { Accept, Follow, isActor, Person as Actor } from "@fedify/fedify/vocab";
 import { PostgresKvStore } from "@fedify/postgres";
 import type { MiddlewareHandler } from "hono";
 import type { Database } from "../db/offers.ts";
+import { newId } from "../ids/offers.ts";
 import { SHEET_PATH, SHEET_VERSION, sheet } from "./sheet.ts";
 
 export {
@@ -32,10 +33,19 @@ export type FediverseOptions = {
   findPerson: FindPerson;
   allowPrivateAddress?: boolean;
 };
+// One person someone here follows on another server, newest first.
+export type Followed = { actorUrl: string; status: "accepted" | "pending" };
+// What asking to follow came to: the address asked for, or what went wrong, in the old
+// site's words.
+export type FollowResult = { ok: true; account: string } | { ok: false; problem: string };
 export type Fediverse = {
   middleware: MiddlewareHandler;
   actorUrl(name: string): string;
   handle(name: string): string;
+  // Sends a follow request from the person named NAME to ACCOUNT (user@domain).
+  follow(name: string, account: string): Promise<FollowResult>;
+  // The ten newest people NAME follows on other servers.
+  following(name: string): Promise<Followed[]>;
 };
 
 type KeyRow = {
@@ -111,8 +121,37 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       if ((await known(identifier)) === null) return [];
       return keyPairs(identifier);
     });
-  // The inbox exists so other servers accept these accounts; what it does comes in W0-07b.
-  federation.setInboxListeners("/users/{identifier}/inbox", "/inbox");
+  // The inbox. A follow from another server is said yes to at once and remembered, as the old
+  // site did; a yes to one of our follow requests turns it from pending to active.
+  federation
+    .setInboxListeners("/users/{identifier}/inbox", "/inbox")
+    .on(Follow, async (ctx, follow) => {
+      if (follow.id === null || follow.objectId === null) return;
+      const target = ctx.parseUri(follow.objectId);
+      if (target?.type !== "actor") return;
+      const name = target.identifier;
+      if ((await known(name)) === null) return;
+      const follower = await follow.getActor(ctx);
+      if (!isActor(follower) || follower.id === null || follower.inboxId === null) return;
+      await db.sql`
+        insert into core_federation_followers (name, actor_url, inbox)
+        values (${name}, ${follower.id.href}, ${follower.inboxId.href})
+        on conflict (name, actor_url) do update set inbox = excluded.inbox`;
+      const accept = new Accept({
+        id: new URL(`${ctx.getActorUri(name).href}#accepts/${newId()}`),
+        actor: ctx.getActorUri(name),
+        object: follow,
+      });
+      await ctx.sendActivity({ identifier: name }, follower, accept, { immediate: true });
+    })
+    .on(Accept, async (_ctx, accept) => {
+      const followId = accept.objectId?.href;
+      const by = accept.actorId?.href;
+      if (followId === undefined || by === undefined) return;
+      await db.sql`
+        update core_federation_follows set status = 'accepted'
+        where follow_id = ${followId} and actor_url = ${by}`;
+    });
   federation.setNodeInfoDispatcher("/nodeinfo/2.1", () => ({
     software: { name: SOFTWARE, version: SOFTWARE_VERSION },
     protocols: ["activitypub"],
@@ -141,8 +180,114 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     return;
   };
 
+  // Finds the address of a person's account page from their user@domain address. A test
+  // copy runs on this computer without the secure kind of address, so it asks plainly.
+  const actorOf = async (user: string, domain: string): Promise<string | null> => {
+    const ctx = federation.createContext(new URL(origin), undefined);
+    const resource = `acct:${user}@${domain}`;
+    let links: { rel: string; type?: string; href?: string }[] = [];
+    if (options.allowPrivateAddress === true && /^localhost:\d+$/.test(domain)) {
+      const plain = "http" + "://" + domain;
+      const q = encodeURIComponent(resource);
+      const res = await fetch(`${plain}/.well-known/webfinger?resource=${q}`);
+      if (!res.ok) throw new Error(String(res.status));
+      links = ((await res.json()) as { links?: typeof links }).links ?? [];
+    } else {
+      const found = await ctx.lookupWebFinger(resource);
+      if (found === null) throw new Error("404");
+      links = (found.links ?? []).map((l) => ({
+        rel: l.rel,
+        ...(l.type === undefined ? {} : { type: l.type }),
+        ...(l.href === undefined ? {} : { href: l.href }),
+      }));
+    }
+    const activity = "application/activity+json";
+    const pick =
+      links.find((l) => l.rel === "self" && l.type === activity) ??
+      links.find((l) => l.rel.endsWith("/rel/profile-page") && l.type === activity) ??
+      links.find((l) => l.rel === "self");
+    return pick?.href ?? null;
+  };
+
+  const follow = async (name: string, asked: string): Promise<FollowResult> => {
+    const account = asked.trim().replace(/^@/, "");
+    const at = account.indexOf("@");
+    if (at < 0) {
+      const problem = "Please enter a valid Fediverse account in the format username@domain.com";
+      return { ok: false, problem };
+    }
+    const user = account.slice(0, at);
+    const domain = account.slice(at + 1);
+    const who = `@${user}@${domain}`;
+    let href: string | null;
+    try {
+      href = await actorOf(user, domain);
+    } catch (e) {
+      const said = String(e instanceof Error ? e.message : e);
+      if (said.includes("404") || said.toLowerCase().includes("not found")) {
+        const problem = `User ${who} was not found on the Fediverse. Please check the username and domain and try again.`;
+        return { ok: false, problem };
+      }
+      const problem = `Unable to find ${who} on the Fediverse. Please verify the account exists.`;
+      return { ok: false, problem };
+    }
+    const nowhere = {
+      ok: false as const,
+      problem: `Could not find ActivityPub endpoint for ${account}`,
+    };
+    if (href === null) return nowhere;
+    const ctx = federation.createContext(new URL(origin), undefined);
+    const me = ctx.getActorUri(name);
+    let target;
+    try {
+      target = await ctx.lookupObject(href);
+    } catch {
+      target = null;
+    }
+    if (!isActor(target) || target.id === null || target.inboxId === null) return nowhere;
+    const actorUrl = target.id.href;
+    const followId = `${me.href}/follows/${newId()}`;
+    // Saved first: the other server may say yes before the request has finished sending.
+    const before = await db.sql<{ follow_id: string; status: string }[]>`
+      select follow_id, status from core_federation_follows
+      where name = ${name} and actor_url = ${actorUrl}`;
+    await db.sql`
+      insert into core_federation_follows (follow_id, name, actor_url)
+      values (${followId}, ${name}, ${actorUrl})
+      on conflict (name, actor_url) do update
+        set follow_id = excluded.follow_id, status = 'pending', made_at = now()`;
+    try {
+      const activity = new Follow({ id: new URL(followId), actor: me, object: target.id });
+      await ctx.sendActivity({ identifier: name }, target, activity, { immediate: true });
+    } catch (e) {
+      const old = before[0];
+      if (old === undefined) {
+        await db.sql`delete from core_federation_follows where follow_id = ${followId}`;
+      } else {
+        await db.sql`
+          update core_federation_follows set follow_id = ${old.follow_id}, status = ${old.status}
+          where follow_id = ${followId}`;
+      }
+      const said = e instanceof Error ? e.message : String(e);
+      return { ok: false, problem: `Failed to send follow request: ${said}` };
+    }
+    return { ok: true, account: `${user}@${domain}` };
+  };
+
+  const following = async (name: string): Promise<Followed[]> => {
+    const rows = await db.sql<{ actor_url: string; status: string }[]>`
+      select actor_url, status from core_federation_follows
+      where name = ${name} order by made_at desc limit 10`;
+    return rows.map((r) => ({
+      actorUrl: r.actor_url,
+      status: r.status === "accepted" ? "accepted" : "pending",
+    }));
+  };
+
   return {
     middleware,
+    follow,
+    following,
     actorUrl: (name) => `${origin}/users/${name}`,
     handle: (name) => `@${name}@${host}`,
   };
