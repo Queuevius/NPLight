@@ -77,7 +77,7 @@ test("the new and edit post form works like the old site's", async () => {
       "Make this subject curated?",
       "Create Post",
       "Cancel",
-      'src="/browser/editor.js"',
+      'src="/browser/editor.js?v=',
     ])
       assert.ok(page.includes(want), `new form shows ${want}`);
     const js = await fetch(`${base}/browser/editor.js`);

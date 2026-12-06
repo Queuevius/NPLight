@@ -2060,20 +2060,21 @@ export const room: Room = {
               : `/posts?type=${post.type}`;
       const shownTitle = shownTr === null ? post.title : shownTr.title;
       const shownBody = shownTr === null ? post.body : shownTr.body;
-      // Problem pages use the old site's older post page, not the Subject one (its show view).
-      if (post.type === "problem") {
+      // Problem and Layer pages use the old site's older post page, not the Subject one (its show
+      // view). A layer shows its main post's title on top, then "Layer" and its own title.
+      if (post.type === "problem" || isLayer) {
         const subject = trail.find((p) => p.type === "subject") ?? null;
         const older = (
           <>
             {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
             {note === undefined ? null : <p class="notice">{note}</p>}
-            <h1 class="older-title kind-problem">
+            <h1 class={`older-title kind-${main.type}`}>
               {main.private ? (
                 <span title="Private Post">
                   <Icon name="lock" label="Private Post" />{" "}
                 </span>
               ) : null}
-              {shownTitle}
+              {isLayer ? main.title : shownTitle}
             </h1>
             {signedIn ? (
               <a class="older-points" href="#rate">
@@ -2085,13 +2086,28 @@ export const room: Room = {
             <div class="card">
               <div class="toolbar">
                 <a class="button button-main small" href={backHref}>
-                  back
+                  {isLayer ? "Back" : "back"}
                 </a>
                 <div class="toolbar-end">
-                  <a class="older-ideas" href={`/posts/${post.id}/ideas`} title="Ideas">
-                    <Icon name="idea-old" label="Ideas" />
-                  </a>
-                  {!signedIn ? null : main.editingOff ? (
+                  {isLayer ? null : (
+                    <a class="older-ideas" href={`/posts/${post.id}/ideas`} title="Ideas">
+                      <Icon name="idea-old" label="Ideas" />
+                    </a>
+                  )}
+                  {!signedIn ? null : isLayer ? (
+                    post.editingOff ? (
+                      <span
+                        class="button button-main small disabled"
+                        title="Editing disabled by Admins"
+                      >
+                        Edit
+                      </span>
+                    ) : post.ownerId === actor.personId ? (
+                      <a class="button button-main small" href={`/posts/${main.id}/edit`}>
+                        Edit
+                      </a>
+                    ) : null
+                  ) : main.editingOff ? (
                     <span
                       class="button button-main small disabled"
                       title="Editing disabled by Admins"
@@ -2103,24 +2119,36 @@ export const room: Room = {
                       Edit
                     </a>
                   ) : null}
-                  <LayerMenu main={main} onLayer={false} layers={layers} />
+                  <LayerMenu main={main} onLayer={isLayer} layers={layers} />
                 </div>
               </div>
             </div>
+            {isLayer ? (
+              <h1 class="older-layer-head">Layer</h1>
+            ) : (
+              <div class="card">
+                {subject === null ? null : (
+                  <>
+                    <a href={`/posts/${subject.id}`} title={subject.title}>
+                      {cut(subject.title, 30)}
+                    </a>{" "}
+                    &gt;{" "}
+                  </>
+                )}
+                <a href={`/posts/${post.id}`} title={post.title}>
+                  {cut(post.title, 30)}
+                </a>
+              </div>
+            )}
             <div class="card">
-              {subject === null ? null : (
-                <>
-                  <a href={`/posts/${subject.id}`} title={subject.title}>
-                    {cut(subject.title, 30)}
-                  </a>{" "}
-                  &gt;{" "}
-                </>
-              )}
-              <a href={`/posts/${post.id}`} title={post.title}>
-                {cut(post.title, 30)}
-              </a>
-            </div>
-            <div class="card">
+              {isLayer ? (
+                <div class="older-layer-title">
+                  <h1>{shownTitle}</h1>
+                  <a class="button button-main" href={`/posts/${post.id}/edit`}>
+                    Edit Layer
+                  </a>
+                </div>
+              ) : null}
               <div class="older-body">
                 <TranslatedNotice
                   postId={post.id}

@@ -1301,6 +1301,20 @@ a.older-points:hover {
   margin-block-end: var(--space-5);
 }
 
+/* A layer page: "Layer" in the middle, then the layer's own title with Edit Layer at the end. */
+.older-layer-head {
+  text-align: center;
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.older-layer-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
 .older-pictures {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));

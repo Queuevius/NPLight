@@ -80,6 +80,18 @@ test("the Layers menu works like the old site's", async () => {
       onLayer.includes(`<a href="/posts/${layer}">What renters say</a>`),
       "menu on the layer",
     );
+    // The layer page itself, as on the old site: the main post's title on top, Back to the main
+    // post, Edit opening the main post, then "Layer", the layer's title and Edit Layer.
+    assert.ok(onLayer.includes("Clean rivers in Portland</h1>"), "main title on top");
+    assert.ok(onLayer.includes(`href="/posts/${subject}">Back</a>`), "Back to the main post");
+    assert.ok(
+      onLayer.includes(`href="/posts/${subject}/edit">Edit</a>`),
+      "Edit opens the main post",
+    );
+    assert.ok(onLayer.includes(">Layer</h1>"), "Layer heading");
+    assert.ok(onLayer.includes("<h1>What renters say</h1>"), "layer title");
+    assert.ok(onLayer.includes(`href="/posts/${layer}/edit">Edit Layer</a>`), "Edit Layer");
+    assert.ok(!onLayer.includes('title="Ideas"'), "no Ideas icon on a layer");
   } finally {
     await rig.stop();
   }
