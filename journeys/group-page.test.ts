@@ -83,9 +83,18 @@ test("one group's page works like the old site's", async () => {
     assert.ok(page.includes('href="#request"') && page.includes('id="request"'), "Request List");
     assert.ok(page.includes('href="#invite"') && page.includes("Invite Users"), "Invite Users");
     assert.ok(page.includes(">Edit</a>"), "owner edits");
+    assert.ok(page.includes("See all members (1)"), "Request List links to members");
     const bid = /answer\/([0-9a-z]{26})\/yes/.exec(page)?.[1] ?? "";
-    to = await send(base, ada, `${groupAt}/answer/${bid}/yes`, {});
-    assert.equal(noteOf(to), "Request accepted.");
+    // The owner says yes right inside the notice, as on the old site, and the buttons go.
+    page = await open(base, ada, "/notifications");
+    assert.ok(
+      page.includes("Accept Request") && page.includes('href="/posts/by/bea">View profile'),
+      "buttons",
+    );
+    to = await send(base, ada, `${groupAt}/answer/${bid}/yes`, { back: "/notifications" });
+    assert.equal(to, "/notifications?note=Request%20accepted.");
+    page = await open(base, ada, "/notifications");
+    assert.ok(!page.includes("Accept Request"), "answered notices lose their buttons");
     page = await open(base, bea, "/notifications");
     assert.ok(page.includes("ada accepted your request to join River crew group"), "bea told");
     page = await open(base, ada, groupAt);
@@ -103,10 +112,16 @@ test("one group's page works like the old site's", async () => {
     assert.equal(noteOf(to), "User is already invited to this group.");
     page = await open(base, cy, "/notifications");
     assert.ok(page.includes("ada has invited you to join River crew group"), "cy told");
+    assert.ok(
+      page.includes("Accept Invitation") && page.includes("Reject Invitation"),
+      "invite buttons",
+    );
     page = await open(base, cy, groupAt);
     assert.ok(page.includes("Join Group") && !page.includes("Request to Join"), "Join Group");
-    to = await send(base, cy, `${groupAt}/accept-invite`, {});
+    to = await send(base, cy, `${groupAt}/accept-invite`, { back: "/notifications" });
     assert.equal(noteOf(to), "You have joined the group as a member.");
+    page = await open(base, cy, "/notifications");
+    assert.ok(!page.includes("Accept Invitation"), "invitation answered");
     // A member sees Leave Group and the bell; leaving cannot be undone by asking again.
     page = await open(base, bea, groupAt);
     assert.ok(page.includes("Leave Group"), "leave button");

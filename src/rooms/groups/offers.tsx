@@ -73,10 +73,40 @@ async function addNotice(db: Database, groupId: string, personId: string, kind: 
 }
 
 // Leaves a notice for one person; the notifications room writes it down.
-async function tell(kit: Kit, from: string, to: string, says: string, link: string) {
+// Buttons can ride along (yes, no, a look at someone's page); the key lets settle() take them
+// away once the question is answered.
+type NoticeButton = {
+  label: string;
+  href?: string;
+  post?: string;
+  confirm?: string;
+  kind?: string;
+};
+async function tell(
+  kit: Kit,
+  from: string,
+  to: string,
+  says: string,
+  link: string,
+  extra: { buttons?: NoticeButton[]; key?: string } = {},
+) {
   const by = { personId: from, throughAssistant: false };
-  await kit.events.emit("groups.notice", by, null, { to, says, link });
+  await kit.events.emit("groups.notice", by, null, { to, says, link, ...extra });
 }
+
+async function settle(kit: Kit, from: string, key: string) {
+  await kit.events.emit("groups.settled", { personId: from, throughAssistant: false }, null, {
+    key,
+  });
+}
+
+// Where to go after an answer, with the old site's note.
+function noted(back: string, note: string): string {
+  return `${back}${back.includes("?") ? "&" : "?"}note=${encodeURIComponent(note)}`;
+}
+
+const askKey = (groupId: string, personId: string) => `groups:ask:${groupId}:${personId}`;
+const inviteKey = (groupId: string, personId: string) => `groups:invite:${groupId}:${personId}`;
 
 // A time the way the old site wrote it under notices: 5 Dec 2026 22:53 PM.
 function oldTime(at: Date): string {
@@ -787,6 +817,11 @@ export const room: Room = {
           {isOwner && asking.length > 0 ? (
             <Modal id="request" title="Requests List">
               <h3 class="center">Requests List</h3>
+              {joined.length > 0 ? (
+                <p class="center">
+                  <a href="#members">See all members ({joined.length})</a>
+                </p>
+              ) : null}
               <ul class="people-list">
                 {asking.map((m) => (
                   <li>
@@ -905,7 +940,29 @@ export const room: Room = {
           status === "member"
             ? `${who} joined ${group.name}`
             : `${who} requested to join ${group.name} group`;
-        await tell(kit, me, group.ownerId, says, `/groups/${group.id}`);
+        const g = `/groups/${group.id}`;
+        await tell(
+          kit,
+          me,
+          group.ownerId,
+          says,
+          g,
+          status === "member"
+            ? {}
+            : {
+                key: askKey(group.id, me),
+                buttons: [
+                  { label: "View profile", href: `/posts/by/${encodeURIComponent(who)}` },
+                  { label: "Accept Request", post: `${g}/answer/${me}/yes` },
+                  {
+                    label: "Reject Request",
+                    post: `${g}/answer/${me}/no`,
+                    confirm: "Are you sure?",
+                    kind: "danger",
+                  },
+                ],
+              },
+        );
       }
       const note =
         made.length === 0 || status === "member" ? "" : "Request has been sent successfully.";
@@ -962,18 +1019,16 @@ export const room: Room = {
         where group_id = ${group.id} and person_id = ${personId} and status = 'requested'
         returning person_id
       `;
-      if (changed.length === 0)
-        return c.redirect(
-          `/groups/${group.id}?note=${encodeURIComponent("Request not found.")}`,
-          303,
-        );
+      const back = await backTo(c, `/groups/${group.id}`);
+      await settle(kit, actor.personId, askKey(group.id, personId));
+      if (changed.length === 0) return c.redirect(noted(back, "Request not found."), 303);
       const who = (await nameOf(kit.db, actor.personId)) ?? "Someone";
       const says = yes
         ? `${who} accepted your request to join ${group.name} group`
         : `Your request to join ${group.name} group has been rejected.`;
       await tell(kit, actor.personId, personId, says, `/groups/${group.id}`);
       const note = yes ? "Request accepted." : "Request rejected.";
-      return c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
+      return c.redirect(noted(back, note), 303);
     });
 
     // The owner invites someone from the Invite Users pop-up.
@@ -1002,7 +1057,19 @@ export const room: Room = {
       `;
       const who = (await nameOf(kit.db, actor.personId)) ?? "Someone";
       const says = `${who} has invited you to join ${group.name} group`;
-      await tell(kit, actor.personId, personId, says, `/groups/${group.id}`);
+      const g = `/groups/${group.id}`;
+      await tell(kit, actor.personId, personId, says, g, {
+        key: inviteKey(group.id, personId),
+        buttons: [
+          { label: "Accept Invitation", post: `${g}/accept-invite` },
+          {
+            label: "Reject Invitation",
+            post: `${g}/reject-invite`,
+            confirm: "Are you sure?",
+            kind: "danger",
+          },
+        ],
+      });
       return say(`Invitation sent to ${name}.`);
     });
 
@@ -1019,11 +1086,9 @@ export const room: Room = {
         update groups_invites set status = 'accepted'
         where group_id = ${group.id} and person_id = ${me} and status = 'pending' returning person_id
       `;
-      if (used.length === 0)
-        return c.redirect(
-          `/groups/${group.id}?note=${encodeURIComponent("Invitation not found.")}`,
-          303,
-        );
+      const back = await backTo(c, `/groups/${group.id}`);
+      await settle(kit, me, inviteKey(group.id, me));
+      if (used.length === 0) return c.redirect(noted(back, "Invitation not found."), 303);
       await kit.db.sql`
         delete from groups_members where group_id = ${group.id} and person_id = ${me}
       `;
@@ -1033,8 +1098,7 @@ export const room: Room = {
       await addNotice(kit.db, group.id, me, "joined");
       const who = (await nameOf(kit.db, me)) ?? "Someone";
       await tell(kit, me, group.ownerId, `${who} joined ${group.name}`, `/groups/${group.id}`);
-      const note = "You have joined the group as a member.";
-      return c.redirect(`/groups/${group.id}?note=${encodeURIComponent(note)}`, 303);
+      return c.redirect(noted(back, "You have joined the group as a member."), 303);
     });
 
     // The invited person says no.
@@ -1048,17 +1112,12 @@ export const room: Room = {
         update groups_invites set status = 'rejected'
         where group_id = ${group.id} and person_id = ${me} and status = 'pending' returning person_id
       `;
-      if (used.length === 0)
-        return c.redirect(
-          `/groups/${group.id}?note=${encodeURIComponent("Invitation not found.")}`,
-          303,
-        );
+      const back = await backTo(c, `/groups/${group.id}`);
+      await settle(kit, me, inviteKey(group.id, me));
+      if (used.length === 0) return c.redirect(noted(back, "Invitation not found."), 303);
       const says = `Invitation to join the group ${group.name} has been rejected.`;
       await tell(kit, me, group.ownerId, says, `/groups/${group.id}`);
-      return c.redirect(
-        `/groups/${group.id}?note=${encodeURIComponent("Rejected invitation.")}`,
-        303,
-      );
+      return c.redirect(noted(back, "Rejected invitation."), 303);
     });
 
     // Group Notifications, behind the bell: who asked to join, joined or left. Members only.

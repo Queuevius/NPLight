@@ -3278,3 +3278,20 @@ form.inline {
   margin-block-start: var(--space-3);
   text-align: end;
 }
+
+/* Buttons inside a notice: yes, no, or a look at someone's page. */
+.notice-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+}
+
+.notice-buttons form.inline {
+  margin: 0;
+}
+
+a.pill:hover {
+  text-decoration: none;
+}

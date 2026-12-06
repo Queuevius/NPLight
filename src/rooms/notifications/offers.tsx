@@ -139,6 +139,68 @@ const NEEDS_CHOICE: Record<string, keyof TrackChoices> = {
   "sections.related-added": "related",
 };
 
+// A button inside a notice: a link to look at something, or a form that sends an answer.
+type NoticeButton = {
+  label: string;
+  href?: string;
+  post?: string;
+  confirm?: string;
+  kind?: string;
+};
+
+// Keeps only well-formed buttons whose addresses stay on this site.
+function buttonsFrom(raw: unknown): NoticeButton[] {
+  if (!Array.isArray(raw)) return [];
+  const local = (v: unknown) =>
+    typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : undefined;
+  const out: NoticeButton[] = [];
+  for (const b of raw.slice(0, 4)) {
+    if (typeof b !== "object" || b === null) continue;
+    const r = b as Record<string, unknown>;
+    if (typeof r["label"] !== "string") continue;
+    const one: NoticeButton = { label: r["label"].slice(0, 40) };
+    const href = local(r["href"]);
+    const post = local(r["post"]);
+    if (href !== undefined) one.href = href;
+    else if (post !== undefined) one.post = post;
+    else continue;
+    if (typeof r["confirm"] === "string") one.confirm = r["confirm"].replace(/'/g, "").slice(0, 80);
+    if (r["kind"] === "info" || r["kind"] === "danger") one.kind = r["kind"];
+    out.push(one);
+  }
+  return out;
+}
+
+function NoticeButtons(props: { buttons: NoticeButton[] }) {
+  if (props.buttons.length === 0) return null;
+  return (
+    <p class="notice-buttons">
+      {props.buttons.map((b) => {
+        const cls = `pill pill-${b.kind ?? "info"}`;
+        if (b.href !== undefined)
+          return (
+            <a class={cls} href={b.href}>
+              {b.label}
+            </a>
+          );
+        return (
+          <form
+            class="inline"
+            method="post"
+            action={b.post}
+            onsubmit={b.confirm === undefined ? undefined : `return confirm('${b.confirm}')`}
+          >
+            <input type="hidden" name="back" value="/notifications" />
+            <button class={cls} type="submit" title={b.label}>
+              {b.label}
+            </button>
+          </form>
+        );
+      })}
+    </p>
+  );
+}
+
 export const room: Room = {
   key: "notifications",
   mount(router, kit) {
@@ -192,13 +254,22 @@ export const room: Room = {
     );
     // Groups: asked to join, joined, left, invited, answered. The groups room writes the words.
     kit.events.on("groups.notice", async (event) => {
-      const { to, says, link } = event.data;
+      const { to, says, link, key } = event.data;
       if (typeof to !== "string" || typeof says !== "string" || typeof link !== "string") return;
       if (to === event.actor.personId) return;
+      const buttons = buttonsFrom(event.data["buttons"]);
+      const settle = typeof key === "string" ? key : null;
       await kit.db.sql`
-        insert into notifications_items (id, person_id, text, link)
-        values (${newId()}, ${to}, ${says}, ${link})
+        insert into notifications_items (id, person_id, text, link, buttons, settle_key)
+        values (${newId()}, ${to}, ${says}, ${link},
+          ${buttons.length === 0 ? null : kit.db.sql.json(buttons as never)}, ${settle})
       `;
+    });
+    // The question a notice asked was answered: its buttons go.
+    kit.events.on("groups.settled", async (event) => {
+      const key = event.data["key"];
+      if (typeof key !== "string") return;
+      await kit.db.sql`update notifications_items set buttons = null where settle_key = ${key}`;
     });
     kit.events.on("posts.created", async (event) => {
       const postId = event.ref?.id;
@@ -218,17 +289,23 @@ export const room: Room = {
       )
         return c.redirect("/accounts/sign-in", 303);
       const items = await kit.db.sql<
-        { id: string; text: string; link: string; seen: boolean; at: Date }[]
+        { id: string; text: string; link: string; seen: boolean; at: Date; buttons: unknown }[]
       >`
-        select id, text, link, seen, at from notifications_items
+        select id, text, link, seen, at, buttons from notifications_items
         where person_id = ${actor.personId} order by at desc limit 200
       `;
       await kit.db.sql`
         update notifications_items set seen = true where person_id = ${actor.personId} and not seen
       `;
+      const note = c.req.query("note");
       const body = (
         <>
           <h1>Notifications</h1>
+          {note === undefined || note === "" ? null : (
+            <p class="notice" role="alert">
+              {note.slice(0, 300)}
+            </p>
+          )}
           {items.length === 0 ? (
             <p>Nothing yet. Track a post to hear when it changes.</p>
           ) : (
@@ -236,6 +313,7 @@ export const room: Room = {
               {items.map((i) => (
                 <li class={i.seen ? "" : "unread"}>
                   <a href={i.link}>{i.text}</a>
+                  <NoticeButtons buttons={buttonsFrom(i.buttons)} />
                   <div class="meta">{i.at.toISOString().slice(0, 16).replace("T", " ")}</div>
                 </li>
               ))}
