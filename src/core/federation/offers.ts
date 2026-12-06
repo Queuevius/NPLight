@@ -4,11 +4,22 @@
 // Built on @fedify/fedify. Keys live in core_federation_keys and never leave; the library's
 // own cache lives in core_federation_kv. Anything this piece doesn't answer goes on unchanged.
 import { createFederation, exportJwk, generateCryptoKeyPair, importJwk } from "@fedify/fedify";
-import { Accept, Follow, isActor, Person as Actor } from "@fedify/fedify/vocab";
+import {
+  Accept,
+  Create,
+  Delete,
+  Follow,
+  Note,
+  Update,
+  isActor,
+  Person as Actor,
+  type Object as ApObject,
+} from "@fedify/fedify/vocab";
 import { PostgresKvStore } from "@fedify/postgres";
 import type { MiddlewareHandler } from "hono";
 import type { Database } from "../db/offers.ts";
 import { newId } from "../ids/offers.ts";
+import { cleanHtml } from "../post-text/offers.ts";
 import { SHEET_PATH, SHEET_VERSION, sheet } from "./sheet.ts";
 
 export {
@@ -38,6 +49,18 @@ export type Followed = { actorUrl: string; status: "accepted" | "pending" };
 // What asking to follow came to: the address asked for, or what went wrong, in the old
 // site's words.
 export type FollowResult = { ok: true; account: string } | { ok: false; problem: string };
+// One post kept from someone followed on another server, as the Fediverse feed shows it.
+export type FeedPost = {
+  url: string;
+  author: string;
+  content: string;
+  hashtags: string[];
+  published: Date;
+};
+// How many posts the Fediverse feed shows on a page, as on the old site.
+export const FEED_PAGE = 10;
+// How many of a person's newest posts are read once, when following them is said yes to.
+export const FIRST_READ = 20;
 export type Fediverse = {
   middleware: MiddlewareHandler;
   actorUrl(name: string): string;
@@ -46,7 +69,33 @@ export type Fediverse = {
   follow(name: string, account: string): Promise<FollowResult>;
   // The ten newest people NAME follows on other servers.
   following(name: string): Promise<Followed[]>;
+  // One page of posts from the people NAME follows, newest first, as the old Fediverse feed:
+  // a search keeps posts with any #tag or word in it, or by an @name.
+  feed(name: string, search: string, page: number): Promise<{ posts: FeedPost[]; total: number }>;
 };
+
+// The last part of an address: the name in an account address such as .../users/bob.
+export function nameInUrl(url: string): string {
+  const parts = url.replace(/\/+$/, "").split("/");
+  return parts[parts.length - 1] || "unknown";
+}
+
+// The #tags in a post's words, each once, as the old site found them.
+export function tagsIn(html: string): string[] {
+  return [...new Set([...html.matchAll(/#(\w+)/g)].map((m) => m[1] ?? ""))].filter((t) => t);
+}
+
+// Keeps the posts that match a search the way the old Fediverse feed did.
+export function matches(post: FeedPost, search: string): boolean {
+  const q = search.trim();
+  if (q === "") return true;
+  const content = post.content.toLowerCase();
+  const terms = q.toLowerCase().split(/\s+/);
+  const tag = terms.some((t) => t.startsWith("#") && content.includes(t));
+  const word = terms.some((t) => !t.startsWith("#") && content.includes(t));
+  const who = q.startsWith("@") && post.author.toLowerCase().includes(q.slice(1).toLowerCase());
+  return tag || word || who;
+}
 
 type KeyRow = {
   rsa_private: JsonWebKey;
@@ -103,6 +152,36 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     ];
   };
 
+  // Keeps one post (a Note) written by the account at BY.
+  const keepNote = async (note: Note, by: string): Promise<void> => {
+    if (note.id === null) return;
+    if (note.attributionId !== null && note.attributionId.href !== by) return;
+    const content = cleanHtml(String(note.content ?? "")).slice(0, 20000);
+    const link = note.url;
+    const url = link instanceof URL ? link.href : (link?.href?.href ?? note.id.href);
+    const when = note.published ?? note.updated;
+    const published = when === null ? new Date() : new Date(when.epochMilliseconds);
+    await db.sql`
+      insert into core_federation_posts (object_id, actor_url, author, content, url, hashtags, published)
+      values (${note.id.href}, ${by}, ${nameInUrl(by)}, ${content}, ${url}, ${tagsIn(content)},
+        ${published})
+      on conflict (object_id) do update set content = excluded.content, url = excluded.url,
+        hashtags = excluded.hashtags`;
+  };
+
+  // Keeps the post a Create brings, when someone here follows its writer.
+  const keepCreate = async (
+    ctx: Parameters<ApObject["getAttribution"]>[0],
+    create: Create,
+    by: string,
+  ): Promise<void> => {
+    const followed = await db.sql`
+      select 1 from core_federation_follows where actor_url = ${by} and status = 'accepted' limit 1`;
+    if (followed.length === 0) return;
+    const object = await create.getObject(ctx);
+    if (object instanceof Note) await keepNote(object, by);
+  };
+
   federation
     .setActorDispatcher("/users/{identifier}", async (ctx, identifier) => {
       const person = await known(identifier);
@@ -144,13 +223,51 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       });
       await ctx.sendActivity({ identifier: name }, follower, accept, { immediate: true });
     })
-    .on(Accept, async (_ctx, accept) => {
+    .on(Accept, async (ctx, accept) => {
       const followId = accept.objectId?.href;
       const by = accept.actorId?.href;
       if (followId === undefined || by === undefined) return;
-      await db.sql`
+      const done = await db.sql`
         update core_federation_follows set status = 'accepted'
-        where follow_id = ${followId} and actor_url = ${by}`;
+        where follow_id = ${followId} and actor_url = ${by} returning name`;
+      if (done.length === 0) return;
+      // Read their newest posts once, so the feed isn't empty until they next post. A server
+      // that is slow or says no only means fewer posts at the start.
+      try {
+        const them = await ctx.lookupObject(by);
+        if (!isActor(them)) return;
+        const outbox = await them.getOutbox(ctx);
+        if (outbox === null) return;
+        let n = 0;
+        for await (const item of ctx.traverseCollection(outbox)) {
+          if (n >= FIRST_READ) break;
+          n++;
+          if (item instanceof Create) await keepCreate(ctx, item, by);
+        }
+      } catch {
+        return;
+      }
+    })
+    // A new post from someone followed here is kept for the feed; changed and deleted posts
+    // change or go too. Posts from people nobody here follows are not kept.
+    .on(Create, async (ctx, create) => {
+      const by = create.actorId?.href;
+      if (by !== undefined) await keepCreate(ctx, create, by);
+    })
+    .on(Update, async (ctx, update) => {
+      const by = update.actorId?.href;
+      if (by === undefined) return;
+      const object = await update.getObject(ctx);
+      if (!(object instanceof Note) || object.id === null) return;
+      const found = await db.sql`
+        select 1 from core_federation_posts where object_id = ${object.id.href} and actor_url = ${by}`;
+      if (found.length > 0) await keepNote(object, by);
+    })
+    .on(Delete, async (_ctx, del) => {
+      const by = del.actorId?.href;
+      const id = del.objectId?.href;
+      if (by === undefined || id === undefined) return;
+      await db.sql`delete from core_federation_posts where object_id = ${id} and actor_url = ${by}`;
     });
   federation.setNodeInfoDispatcher("/nodeinfo/2.1", () => ({
     software: { name: SOFTWARE, version: SOFTWARE_VERSION },
@@ -284,10 +401,28 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     }));
   };
 
+  const feed = async (
+    name: string,
+    search: string,
+    page: number,
+  ): Promise<{ posts: FeedPost[]; total: number }> => {
+    const rows = await db.sql<
+      { url: string; author: string; content: string; hashtags: string[]; published: Date }[]
+    >`
+      select p.url, p.author, p.content, p.hashtags, p.published from core_federation_posts p
+      where p.actor_url in (
+        select actor_url from core_federation_follows where name = ${name} and status = 'accepted')
+      order by p.published desc, p.object_id limit 2000`;
+    const kept = rows.filter((r) => matches(r, search));
+    const start = (Math.max(1, page) - 1) * FEED_PAGE;
+    return { posts: kept.slice(start, start + FEED_PAGE), total: kept.length };
+  };
+
   return {
     middleware,
     follow,
     following,
+    feed,
     actorUrl: (name) => `${origin}/users/${name}`,
     handle: (name) => `@${name}@${host}`,
   };

@@ -1,9 +1,18 @@
 // Room 15: Fediverse. The old site's Follow from another site page (remote_follows/new, at
 // /fediverse): a card with a box for someone's address on another server (user@domain), Send
 // Follow Request and Go Back, then the people followed there, each Active or Pending.
+// Also the old Fediverse Feed (home/fediverse_feed, at /fediverse/feed): posts from the people
+// followed on other servers, newest first, with a search box, ten to a page.
 import type { Room } from "../../core/room-kit/offers.ts";
+import { FEED_PAGE } from "../../core/federation/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
+
+// A date as the old feed wrote it: 05-12-2026.
+function dayMonthYear(d: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getUTCDate())}-${two(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
+}
 
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
@@ -87,6 +96,104 @@ export const room: Room = {
         </div>
       );
       return screen(c, kit, "Fediverse", body, { bare: true });
+    });
+
+    router.get("/feed", async (c) => {
+      const name = await me(c);
+      if (name === null) {
+        const note = "You need to sign in to view the Fediverse feed";
+        return c.redirect(`/posts?note=${encodeURIComponent(note)}`, 303);
+      }
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200);
+      const page = Math.max(1, Math.min(10000, Number(c.req.query("page")) || 1));
+      const { posts, total } = await kit.fediverse.feed(name, search, page);
+      const pages = Math.max(1, Math.ceil(total / FEED_PAGE));
+      const link = (n: number) => {
+        const q = new URLSearchParams();
+        if (search !== "") q.set("search", search);
+        if (n > 1) q.set("page", String(n));
+        const t = q.toString();
+        return t === "" ? "/fediverse/feed" : `/fediverse/feed?${t}`;
+      };
+      const tagLink = (tag: string) => `/fediverse/feed?search=${encodeURIComponent(`#${tag}`)}`;
+      const title = search === "" ? "Fediverse Feed" : `Following Search: ${search}`;
+      const empty =
+        search === ""
+          ? "No posts from the Fediverse yet. Follow some accounts on other platforms to see their content here!"
+          : "No posts match your search criteria. Try a different search term or hashtag.";
+      const body = (
+        <div class="fedi-feed">
+          <h1 class="center">{title}</h1>
+          <p class="center">Posts from the Fediverse (ActivityPub network)</p>
+          <form class="fedi-search" method="get" action="/fediverse/feed">
+            <div class="fedi-search-row">
+              <input
+                name="search"
+                type="text"
+                value={search}
+                placeholder="Search by hashtag (#tag) or keyword or username (@user)"
+                aria-label="Search"
+              />
+              <button class="button button-main" type="submit">
+                Search
+              </button>
+            </div>
+            <small class="meta">Example searches: #technology, climate change, @username</small>
+          </form>
+          {search === "" ? null : (
+            <div class="fedi-results">
+              <span>
+                <strong>Search results for: {search}</strong>{" "}
+                <span class="meta">{total === 0 ? "(No results)" : `(${total} results)`}</span>
+              </span>
+              <a class="button button-plain small" href="/fediverse/feed">
+                Clear Search
+              </a>
+            </div>
+          )}
+          {posts.length === 0 ? (
+            <p class="notice center">{empty}</p>
+          ) : (
+            posts.map((p) => (
+              <div class="card fedi-post">
+                <h5>
+                  <a href={p.url} target="_blank" rel="noopener noreferrer">
+                    Subject: Post from Fediverse
+                  </a>
+                </h5>
+                <div class="meta">
+                  Author: <strong>@{p.author}</strong>
+                  <br />
+                  {dayMonthYear(p.published)}
+                </div>
+                <hr />
+                <div class="post-text" dangerouslySetInnerHTML={{ __html: p.content }} />
+                {p.hashtags.length === 0 ? null : (
+                  <p class="fedi-tags">
+                    {p.hashtags.map((t) => (
+                      <a class="pill fedi-tag" href={tagLink(t)}>
+                        #{t}
+                      </a>
+                    ))}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+          {pages <= 1 ? null : (
+            <p class="center fedi-pages">
+              {page > 1 ? <a href={link(1)}>First</a> : null}
+              {page > 1 ? <a href={link(page - 1)}>Prev</a> : null}
+              {Array.from({ length: pages }, (_x, i) => i + 1)
+                .filter((n) => Math.abs(n - page) <= 4)
+                .map((n) => (n === page ? <strong>{n}</strong> : <a href={link(n)}>{n}</a>))}
+              {page < pages ? <a href={link(page + 1)}>Next</a> : null}
+              {page < pages ? <a href={link(pages)}>Last</a> : null}
+            </p>
+          )}
+        </div>
+      );
+      return screen(c, kit, "Fediverse Feed", body);
     });
 
     router.post("/", async (c) => {

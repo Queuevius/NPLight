@@ -3559,3 +3559,43 @@ a.pill:hover {
 .flag-count {
   margin-inline-start: var(--space-1);
 }
+
+/* The Fediverse Feed, as the old site's: a centred search box, then one card a post. */
+.fedi-search {
+  max-width: 36rem;
+  margin: 0 auto var(--space-4);
+}
+
+.fedi-search-row {
+  display: flex;
+}
+
+.fedi-search-row input {
+  flex: 1 1 auto;
+}
+
+.fedi-results {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  max-width: 36rem;
+  margin: 0 auto var(--space-3);
+}
+
+.fedi-post {
+  margin-block-end: var(--space-4);
+}
+
+.fedi-post h5 a {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.fedi-tag {
+  margin-inline-end: var(--space-1);
+}
+
+.fedi-pages a,
+.fedi-pages strong {
+  margin-inline: var(--space-1);
+}
