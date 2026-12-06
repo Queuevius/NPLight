@@ -6,7 +6,7 @@ import type { Context, MiddlewareHandler } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import type { Database } from "../db/offers.ts";
 import { isEmailAddress } from "../adapters/offers.ts";
-import { newId } from "../ids/offers.ts";
+import { isId, newId } from "../ids/offers.ts";
 
 export const SESSION_COOKIE = "np_session";
 export const DEVICE_COOKIE = "np_device";
@@ -423,4 +423,21 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     signOutOnClose,
     setSignOutOnClose,
   };
+}
+
+// An ID that stays with a visitor who is not signed in, kept in their browser for a year. The
+// outside AI helper knows visitors by it, as the old site's guest token. It signs in nobody.
+export const VISITOR_COOKIE = "np_visitor";
+// Made once per visit, so every part of one page uses the same new ID.
+const madeFor = new WeakMap<Request, string>();
+export function visitorId(c: Context): string {
+  const kept = getCookie(c, VISITOR_COOKIE) ?? "";
+  if (isId(kept)) return kept;
+  const already = madeFor.get(c.req.raw);
+  if (already !== undefined) return already;
+  const made = newId();
+  madeFor.set(c.req.raw, made);
+  const keep = { path: "/", httpOnly: true, sameSite: "Lax" as const, maxAge: 31536000 };
+  setCookie(c, VISITOR_COOKIE, made, keep);
+  return made;
 }

@@ -1,3 +1,5 @@
+import { DEFAULT_CHATBOT } from "../adapters/offers.ts";
+
 // Settings read once at start-up. Rooms never read settings (rule 14);
 // the app hands each piece only what it needs.
 
@@ -12,6 +14,9 @@ export type Settings = {
   filesDir: string;
   aiKey: string;
   testRig: boolean;
+  // The outside AI helper the butler button opens: one for signed-in people, one for visitors.
+  chatbotUrl: string;
+  guestChatbotUrl: string;
 };
 
 export function readSettings(env: Record<string, string | undefined>): Settings {
@@ -33,5 +38,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     filesDir: env["NP_FILES_DIR"] ?? "",
     aiKey: env["NP_AI_KEY"] ?? "",
     testRig: env["NP_TEST_RIG"] === "1",
+    chatbotUrl: env["NP_CHATBOT_URL"] || DEFAULT_CHATBOT,
+    guestChatbotUrl: env["NP_GUEST_CHATBOT_URL"] || env["NP_CHATBOT_URL"] || DEFAULT_CHATBOT,
   };
 }

@@ -288,3 +288,6 @@ export function aiFor(key: string, testRig: boolean): AiService | null {
   if (key !== "") return claudeAi(key);
   return testRig ? standInAdapters().ai : null;
 }
+
+// The outside AI helper needpedia.org opens (its greeter), used when a copy names none of its own.
+export const DEFAULT_CHATBOT = "https://needpedia-greeter-production.vercel.app/";

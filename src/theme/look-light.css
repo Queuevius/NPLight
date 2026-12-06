@@ -2801,3 +2801,40 @@ form.inline {
 .credit-left p {
   margin-block: 0 var(--space-3);
 }
+
+/* The old site's AI helper: a white area most of the screen tall holding the outside helper,
+   and the butler button's drop-down, wider than the button it hangs from. */
+.chatbot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 80vh;
+  margin-block: var(--space-4);
+  background: var(--color-card);
+}
+
+.chatbot-frame {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.helper-menu {
+  inline-size: min(26rem, 95vw);
+  padding: var(--space-3);
+}
+
+.helper-see-all {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.helper-frame {
+  width: 100%;
+  height: 22rem;
+  border: none;
+}
+
+.small {
+  font-size: 80%;
+}

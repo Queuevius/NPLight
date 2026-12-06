@@ -153,6 +153,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     files: filesFor(settings.filesDir),
     ai: aiFor(settings.aiKey, settings.testRig),
     fediverse,
+    chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
   };
   mountRooms(app, rooms, kit, knownRooms());
   return app;

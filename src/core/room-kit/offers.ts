@@ -27,6 +27,8 @@ export type Kit = {
   ai: AiService | null;
   // Following people on other servers (Mastodon and other Needpedia copies).
   fediverse: Fediverse;
+  // The outside AI helper's address: for signed-in people, and for visitors.
+  chatbot: { member: string; guest: string };
 };
 
 export type Room = { key: string; mount(router: Hono, kit: Kit): void };

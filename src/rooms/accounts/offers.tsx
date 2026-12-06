@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { whoIs } from "../../core/auth/offers.ts";
+import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
@@ -52,7 +52,47 @@ export type BarInfo = {
   groups?: { id: string; name: string }[];
   acting?: string | null;
   here?: string;
+  // The address the butler button's AI helper opens, or none to leave the button out.
+  helper?: string;
 };
+
+// The token the outside AI helper knows a person by, as the old site's user_token: the
+// person's ID, or for a visitor an ID kept in their browser.
+export function helperToken(c: Context, personId: string | null): string {
+  return personId ?? visitorId(c);
+}
+
+// The AI helper's address with the old site's settings: the token, and firsttime for a
+// signed-in person (this copy keeps no helper chats, so every signed-in visit is a first).
+export function helperAddress(kit: Kit, token: string, signedIn: boolean, inBar: boolean): string {
+  const base = signedIn ? kit.chatbot.member : kit.chatbot.guest;
+  const q = new URLSearchParams({ user_token: token });
+  if (inBar) q.set("sidebar", "false");
+  if (signedIn) q.set("firsttime", "true");
+  return `${base}?${q.toString()}`;
+}
+
+function Helper(props: { frame: string; signedIn: boolean }) {
+  return (
+    <li>
+      <details class="drop">
+        <summary title="AI helper">
+          <Icon name="butler" label="AI helper" size="big" />
+        </summary>
+        <div class="drop-menu helper-menu">
+          {props.signedIn ? (
+            <div class="helper-see-all">
+              <a class="text-main small" href="/assistants">
+                See All
+              </a>
+            </div>
+          ) : null}
+          <iframe class="helper-frame" src={props.frame} title="AI helper" loading="lazy"></iframe>
+        </div>
+      </details>
+    </li>
+  );
+}
 
 // The white bar of icons along the top of every page, as on needpedia.org: home, search,
 // notifications, groups, and a menu for the account. People in groups pick who they speak
@@ -93,6 +133,7 @@ export function Bar(props: BarInfo) {
               Login
             </a>
           </li>
+          {props.helper === undefined ? null : <Helper frame={props.helper} signedIn={false} />}
         </>
       ) : (
         <>
@@ -115,6 +156,7 @@ export function Bar(props: BarInfo) {
               <Icon name="users" label="Groups" size="big" />
             </a>
           </li>
+          {props.helper === undefined ? null : <Helper frame={props.helper} signedIn={true} />}
           <li>
             <details class="drop">
               <summary title="Account">
@@ -188,6 +230,7 @@ export async function screen(
   const name = await signedInName(c, kit.db);
   const who = whoIs(c);
   const info: BarInfo = { name, here: new URL(c.req.url).pathname };
+  info.helper = helperAddress(kit, helperToken(c, who?.personId ?? null), who !== null, true);
   if (who !== null) {
     info.unread = await unreadCount(kit.db, who.personId);
     const level = await levelOf(kit.db, who.personId);

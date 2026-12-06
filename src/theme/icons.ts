@@ -30,6 +30,17 @@ export const ICONS: Record<string, { box: string; d: string[] }> = {
       "-5.373 -12 -12 -12 h -36 V 192 h -64 v 192 h -64 V 192 h -64 v 192 h -64 V 192 H 96 z",
     ],
   },
+  // A waiter holding a covered dish on a tray: the old site's butler button (its own drawing).
+  butler: {
+    box: "0 0 512 512",
+    d: [
+      "M 130 110 a 70 70 0 1 0 140 0 a 70 70 0 1 0 -140 0 z",
+      "M 90 480 L 110 260 Q 120 200 200 200 Q 280 200 290 260 L 310 480 Z",
+      "M 290 280 L 400 280 L 400 304 L 290 304 Z",
+      "M 340 246 L 490 246 L 490 266 L 340 266 Z",
+      "M 365 246 a 50 50 0 0 1 100 0 Z",
+    ],
+  },
   bell: {
     box: "0 0 448 512",
     d: [
