@@ -7,19 +7,17 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
+import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
 import {
   BlockedWord,
   Button,
   Check,
   Field,
-  FileField,
   Hidden,
   Icon,
   Letter,
   LinkButton,
   NoPicture,
-  Select,
-  TextArea,
 } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
 import {
@@ -288,11 +286,42 @@ export function tagsIn(text: string): string[] {
   return [...found];
 }
 
-async function saveTags(db: Database, id: string, title: string, body: string): Promise<void> {
+// Tags typed in the form's Tags box, separated by commas, as on the old site.
+async function saveTags(db: Database, id: string, typed: string): Promise<void> {
   await db.sql`delete from posts_tags where post_id = ${id}`;
-  for (const tag of tagsIn(`${title} ${body}`)) {
+  for (const tag of resourceTagsIn(typed)) {
     await db.sql`insert into posts_tags (post_id, tag) values (${id}, ${tag}) on conflict do nothing`;
   }
+}
+
+async function saveResourceTags(db: Database, id: string, typed: string): Promise<void> {
+  await db.sql`delete from posts_resource_tags where post_id = ${id}`;
+  for (const tag of resourceTagsIn(typed)) {
+    await db.sql`
+      insert into posts_resource_tags (post_id, tag) values (${id}, ${tag}) on conflict do nothing
+    `;
+  }
+}
+
+// The Subjects and Problems anyone may see, for the new post form's pickers.
+async function wikiChoices(db: Database): Promise<{
+  subjects: { id: string; title: string }[];
+  problems: { id: string; title: string }[];
+}> {
+  const rows = await db.sql<{ id: string; title: string; post_type: string }[]>`
+    select id, title, post_type from posts_posts
+    where post_type in ('subject', 'problem') and deleted_at is null and not private
+      and group_id is null and not switched_off
+    order by lower(title) limit 2000
+  `;
+  return {
+    subjects: rows
+      .filter((r) => r.post_type === "subject")
+      .map((r) => ({ id: r.id, title: r.title })),
+    problems: rows
+      .filter((r) => r.post_type === "problem")
+      .map((r) => ({ id: r.id, title: r.title })),
+  };
 }
 
 async function tagsOf(db: Database, id: string): Promise<string[]> {
@@ -432,72 +461,64 @@ const NEW_TOKEN = /\[\[(note|question|debate)\]\]/g;
 
 const LETTERS: Record<string, string> = { note: "N", question: "?", debate: "D" };
 
-// Turns text into pieces: #tags become links, and token spots become the token's icon.
-function Tagged(props: { text: string; tokens?: Token[] | undefined }) {
-  const out: unknown[] = [];
-  const byId = new Map((props.tokens ?? []).map((t) => [t.id, t]));
-  const plain = (s: string) => {
-    let last = 0;
-    for (const m of s.matchAll(TAG)) {
-      const at = m.index ?? 0;
-      out.push(s.slice(last, at));
-      const tag = m[1] ?? "";
-      out.push(
-        <a class="tag" href={`/posts?tag=${encodeURIComponent(tag.toLowerCase())}`}>
-          #{tag}
-        </a>,
-      );
-      last = at + m[0].length;
-    }
-    out.push(s.slice(last));
-  };
-  let last = 0;
-  for (const m of props.text.matchAll(TOKEN_SPOT)) {
-    const at = m.index ?? 0;
-    plain(props.text.slice(last, at));
-    const t = byId.get(m[1] ?? "");
-    if (t !== undefined) {
-      out.push(
-        <a class="token-icon" href={`/tokens/${t.id}`} title={`${TOKEN_NAMES[t.kind]} Token`}>
-          <Letter letter={LETTERS[t.kind] ?? "N"} />
-        </a>,
-      );
-    }
-    last = at + m[0].length;
-  }
-  plain(props.text.slice(last));
-  return <>{out}</>;
+// Post text as shown on a page: tokens become their icons and #tags become links. The text
+// was cleaned when it was saved, so only its words are changed here, never its tags.
+function shownHtml(html: string, tokens?: Token[] | undefined): string {
+  const byId = new Map((tokens ?? []).map((t) => [t.id, t]));
+  return mapWords(html, (words, inLink) => {
+    let s = words
+      .replace(TOKEN_SPOT, (_m, id: string) => {
+        const t = byId.get(id);
+        if (t === undefined) return "";
+        const letter = `<span class="letter">${LETTERS[t.kind] ?? "N"}</span>`;
+        if (inLink) return letter;
+        const name = `${TOKEN_NAMES[t.kind]} Token`;
+        return `<a class="token-icon" href="/tokens/${t.id}" title="${name}">${letter}</a>`;
+      })
+      .replace(NEW_TOKEN, "");
+    if (!inLink)
+      s = s.replace(TAG, (_m, tag: string) => {
+        const href = `/posts?tag=${encodeURIComponent(tag.toLowerCase())}`;
+        return `<a class="tag" href="${href}">#${tag}</a>`;
+      });
+    return s;
+  });
 }
 
-// The text with token spots taken out, for places that show plain words.
-export function withoutTokens(text: string): string {
-  return text.replace(TOKEN_SPOT, "").replace(NEW_TOKEN, "");
+// The words of post text with no tags or token marks, for search, previews and the like.
+export function withoutTokens(html: string): string {
+  return textOf(html).replace(TOKEN_SPOT, "").replace(NEW_TOKEN, "");
 }
 
-function Paragraphs(props: { body: string; tokens?: Token[] | undefined }) {
+// Post text on a page.
+export function PostText(props: { html: string; tokens?: Token[] | undefined }) {
   return (
-    <>
-      {props.body.split(/\n\s*\n/).map((part) => (
-        <p>
-          <Tagged text={part} tokens={props.tokens} />
-        </p>
-      ))}
-    </>
+    <div
+      class="post-text"
+      dangerouslySetInnerHTML={{ __html: shownHtml(props.html, props.tokens) }}
+    />
   );
 }
 
-// The body split on blank lines into paragraphs. Long bodies fold after MAX_BODY_SHOWN letters.
+// Post text that folds after about MAX_BODY_SHOWN letters, at the end of a paragraph or list.
 function Body(props: { body: string; tokens?: Token[] | undefined }) {
-  if (props.body.length <= MAX_BODY_SHOWN) return <Paragraphs {...props} />;
-  const para = props.body.lastIndexOf("\n\n", MAX_BODY_SHOWN);
-  const space = props.body.lastIndexOf(" ", MAX_BODY_SHOWN);
-  const cut = para > MAX_BODY_SHOWN / 2 ? para : space > 0 ? space : MAX_BODY_SHOWN;
+  const pieces = topPieces(props.body);
+  let letters = 0;
+  let cut = pieces.length;
+  for (const [i, piece] of pieces.entries()) {
+    letters += textOf(piece).length;
+    if (letters > MAX_BODY_SHOWN && i > 0) {
+      cut = i;
+      break;
+    }
+  }
+  if (cut === pieces.length) return <PostText html={props.body} tokens={props.tokens} />;
   return (
     <>
-      <Paragraphs body={props.body.slice(0, cut)} tokens={props.tokens} />
+      <PostText html={pieces.slice(0, cut).join("")} tokens={props.tokens} />
       <details class="more">
         <summary>See more</summary>
-        <Paragraphs body={props.body.slice(cut).trim()} tokens={props.tokens} />
+        <PostText html={pieces.slice(cut).join("")} tokens={props.tokens} />
       </details>
     </>
   );
@@ -680,39 +701,55 @@ function LayerMenu(props: {
   );
 }
 
-const NEW_CHOICES = [
-  { value: "subject", label: "Subject: a topic that problems sit under" },
-  { value: "quick", label: "Quick share: a post on its own" },
+// The kinds a new post can be, as in the old site's "This post is about:" list.
+const NEW_CHOICES: { value: PostType; label: string }[] = [
+  { value: "subject", label: "Subject" },
+  { value: "problem", label: "Problem" },
+  { value: "idea", label: "Idea" },
+  { value: "quick", label: "Quick Share" },
 ];
-
-// The N, ? and D buttons above the text while editing, as on the old site's editor: each puts
-// a token at the cursor. Saving makes the token and opens its page to write it.
-function TokenTools() {
-  return (
-    <div class="editor-tools">
-      {TOKEN_KINDS.map((k) => (
-        <button
-          type="button"
-          class="letter-button"
-          title={`${TOKEN_NAMES[k]} Token`}
-          onclick={`var t=this.form.elements.body;t.setRangeText(' [[${k}]] ',t.selectionStart,t.selectionEnd,'end');t.focus();`}
-        >
-          <Letter letter={LETTERS[k] ?? "N"} />
-        </button>
-      ))}
-    </div>
-  );
-}
 
 type FormValues = {
   title: string;
   body: string;
+  tags?: string | undefined;
+  resourceTags?: string | undefined;
+  subjectId?: string | undefined;
+  problemId?: string | undefined;
   isPrivate?: boolean | undefined;
   isCurated?: boolean | undefined;
   seeNames?: string | undefined;
   editNames?: string | undefined;
 };
 
+// Post text made ready for the editor: each token shows as its round letter.
+function editorHtml(html: string, tokens: Token[]): string {
+  const byId = new Map(tokens.map((t) => [t.id, t]));
+  return mapWords(html, (words) =>
+    words
+      .replace(TOKEN_SPOT, (_m, id: string) => {
+        const t = byId.get(id);
+        const letter = LETTERS[t?.kind ?? "note"] ?? "N";
+        return `<span class="letter" contenteditable="false" data-token="${id}">${letter}</span>`;
+      })
+      .replace(NEW_TOKEN, (_m, kind: string) => {
+        const letter = LETTERS[kind] ?? "N";
+        return `<span class="letter" contenteditable="false" data-new="${kind}">${letter}</span>`;
+      }),
+  );
+}
+
+// One row of the old form: a label on the left, the box on the right.
+function FormRow(props: { label: string; show?: string; children?: unknown }) {
+  return (
+    <div class="form-row" data-show={props.show}>
+      <span class="form-row-label">{props.label}</span>
+      <div class="form-row-box">{props.children}</div>
+    </div>
+  );
+}
+
+// The old site's post form (posts/_form), for new posts and for editing.
 function PostForm(props: {
   action: string;
   heading: string;
@@ -722,63 +759,203 @@ function PostForm(props: {
   problem?: string | undefined;
   blocked?: string | undefined;
   owner?: boolean | undefined;
-  myGroups?: { id: string; name: string }[] | undefined;
-  me?: string | undefined;
+  postId?: string | undefined;
+  tokens?: Token[] | undefined;
+  subjects?: { id: string; title: string }[] | undefined;
+  problems?: { id: string; title: string }[] | undefined;
   pictures?: { id: string }[] | undefined;
 }) {
   const parent = props.parent ?? null;
   const type = props.type ?? "subject";
   const v = props.values;
-  const isNew = props.action === "/posts/new";
-  const subjectChoices = type === "subject" && (props.owner ?? true);
+  const isNew = props.postId === undefined;
+  const subjectBox = type === "subject" && (isNew || (props.owner ?? false));
+  const pickType = isNew && type !== "layer";
+  const option = (p: { id: string; title: string }, chosen: string | undefined) => (
+    <option value={p.id} selected={p.id === chosen}>
+      {p.title}
+    </option>
+  );
   return (
-    <>
-      <h1>{props.heading}</h1>
-      {parent === null ? null : (
-        <p class="meta">
-          Under: <a href={`/posts/${parent.id}`}>{parent.title}</a>
-        </p>
-      )}
+    <div class="post-form-card">
+      <h1 class="center">{props.heading}</h1>
       {props.blocked === undefined ? null : <BlockedWord word={props.blocked} feedback="/survey" />}
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
-      <form method="post" action={props.action} enctype="multipart/form-data">
-        {isNew && parent === null ? (
-          <Select label="Kind of post" name="type" choices={NEW_CHOICES} value={type} />
+      <form class="post-form" method="post" action={props.action} enctype="multipart/form-data">
+        {type === "layer" && parent !== null ? <Hidden name="parent" value={parent.id} /> : null}
+        <input
+          class="form-box"
+          type="text"
+          name="title"
+          value={v.title}
+          placeholder="Title"
+          aria-label="Title"
+        />
+        {pickType ? (
+          <>
+            <FormRow label="This post is about:">
+              <select class="form-box" name="type" aria-label="This post is about">
+                {NEW_CHOICES.map((c) => (
+                  <option value={c.value} selected={c.value === type}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </FormRow>
+            <FormRow label="Problem:" show="idea">
+              <select class="form-box" name="problem_id" aria-label="Problem">
+                <option value="">Select Problem</option>
+                {(props.problems ?? []).map((p) => option(p, v.problemId))}
+              </select>
+            </FormRow>
+            <FormRow label="Subject:" show="problem idea">
+              <select class="form-box" name="subject_id" aria-label="Subject">
+                <option value="">Select Subject</option>
+                {(props.subjects ?? []).map((p) => option(p, v.subjectId))}
+              </select>
+            </FormRow>
+          </>
         ) : (
           <Hidden name="type" value={type} />
         )}
-        {parent === null ? null : <Hidden name="parent" value={parent.id} />}
-        <Field label="Title" name="title" value={v.title} />
-        {isNew ? null : <TokenTools />}
-        <TextArea label="Post" name="body" value={v.body} big />
-        {type === "layer" ? null : (
-          <FileField
-            label={`Pictures (JPEG or PNG, up to ${MAX_PICTURES}, 5 MB each)`}
-            name="pictures"
-            accept="image/jpeg, image/png"
-            many
-          />
+        <textarea
+          class="form-box post-text-box"
+          name="body"
+          rows={20}
+          placeholder="Body"
+          aria-label="Body"
+          data-editor={isNew ? "short" : "full"}
+          data-post={props.postId}
+        >
+          {editorHtml(v.body, props.tokens ?? [])}
+        </textarea>
+        <div class="form-row form-row-wrap">
+          {type === "layer" ? null : (
+            <input
+              type="file"
+              name="pictures"
+              multiple
+              accept="image/jpeg, image/png"
+              aria-label="Pictures"
+            />
+          )}
+          {isNew && subjectBox ? (
+            <>
+              <div class="form-row-part" data-show="subject">
+                <Check label="Make this subject private?" name="private" checked={v.isPrivate} />
+              </div>
+              <div class="form-row-part" data-show="subject">
+                <Check label="Make this subject curated?" name="curated" checked={v.isCurated} />
+              </div>
+            </>
+          ) : null}
+        </div>
+        {(props.pictures ?? []).length === 0 ? null : (
+          <div class="pictures">
+            {(props.pictures ?? []).map((p, i) => (
+              <div class="picture-edit">
+                <button
+                  class="picture-remove"
+                  type="submit"
+                  title="Remove Image"
+                  formaction={`/posts/${props.postId}/picture/${p.id}/delete`}
+                  formnovalidate
+                  onclick="return confirm('Are you sure to remove this image?')"
+                >
+                  &times;
+                </button>
+                <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
+              </div>
+            ))}
+          </div>
         )}
-        {subjectChoices ? (
-          <fieldset class="choices">
-            <legend>Who can see and edit this subject</legend>
-            <Check label="Make this subject private?" name="private" checked={v.isPrivate} />
-            <Field
-              label="People who can see it when private (names, separated by commas)"
+        <input
+          class="form-box"
+          type="text"
+          name="tags"
+          value={v.tags ?? ""}
+          placeholder="Tags (separated by commas)"
+          aria-label="Tags"
+        />
+        {type === "idea" || type === "quick" || pickType ? (
+          <details class="resources-box" data-show={pickType ? "idea quick" : undefined}>
+            <summary>
+              <span class="res-caret">&#9656;</span> Resources:
+            </summary>
+            <input
+              class="form-box"
+              type="text"
+              name="resource_tags"
+              value={v.resourceTags ?? ""}
+              placeholder="Resource Tags (separated by commas)"
+              aria-label="Resource Tags"
+            />
+          </details>
+        ) : null}
+        {subjectBox && (isNew || v.isPrivate === true) ? (
+          <div
+            class="people-box"
+            data-show={isNew ? "subject" : undefined}
+            data-when={isNew ? "private" : undefined}
+          >
+            <h5>Who can see this post:</h5>
+            <input
+              class="form-box"
+              type="text"
               name="see"
               value={v.seeNames ?? ""}
+              aria-label="Who can see this post"
             />
-            <Check label="Make this subject curated?" name="curated" checked={v.isCurated} />
-            <Field
-              label="People who can edit it when curated (names, separated by commas)"
+          </div>
+        ) : null}
+        {subjectBox && (isNew || v.isCurated === true) ? (
+          <div
+            class="people-box"
+            data-show={isNew ? "subject" : undefined}
+            data-when={isNew ? "curated" : undefined}
+          >
+            <h5>Who can edit this curated post:</h5>
+            <input
+              class="form-box"
+              type="text"
               name="editors"
               value={v.editNames ?? ""}
+              aria-label="Who can edit this curated post"
             />
-          </fieldset>
+          </div>
         ) : null}
-        <Button label="Save" />
+        <div class="form-buttons">
+          <button class="button button-main" type="submit">
+            {isNew ? "Create Post" : "Update Post"}
+          </button>
+          <a
+            class="button-link"
+            href={
+              isNew
+                ? parent === null
+                  ? "/posts"
+                  : `/posts/${parent.id}`
+                : `/posts/${props.postId}`
+            }
+          >
+            Cancel
+          </a>
+          {!isNew && props.owner === true ? (
+            <button
+              class="button button-plain trash"
+              type="submit"
+              title="Delete this post"
+              formaction={`/posts/${props.postId}/delete`}
+              formnovalidate
+              onclick="return confirm('All comments and other activity related to this post will be deleted')"
+            >
+              <Icon name="trash" />
+            </button>
+          ) : null}
+        </div>
       </form>
-    </>
+      <script src="/browser/editor.js" defer></script>
+    </div>
   );
 }
 
@@ -798,7 +975,10 @@ async function checkText(
   }
   if (t.text.length > MAX_TITLE)
     return { ok: false, problem: `Titles can be ${MAX_TITLE} letters at most.` };
-  const b = await kit.doorIn.takeIn(body, "site");
+  const html = toPostHtml(body);
+  if (withoutTokens(html) === "" && !html.includes("<img") && !/\[\[/.test(html))
+    return { ok: false, problem: "The post is empty." };
+  const b = await kit.doorIn.takeIn(html, "site");
   if (!b.ok) {
     if (b.why === "empty") return { ok: false, problem: "The post is empty." };
     if (b.why === "too-long") return { ok: false, problem: "The post is too long." };
@@ -835,7 +1015,7 @@ function pictureType(bytes: Uint8Array): string | null {
 
 async function picturesOf(db: Database, postId: string): Promise<{ id: string }[]> {
   return db.sql<{ id: string }[]>`
-    select id from posts_pictures where post_id = ${postId} order by at
+    select id from posts_pictures where post_id = ${postId} and not in_text order by at
   `;
 }
 
@@ -984,9 +1164,10 @@ async function translate(
   if (kit.ai === null) return null;
   const language = LANGUAGES[lang] ?? lang;
   const system =
-    `Translate the user's text into ${language}. Keep paragraph breaks and #tags unchanged. ` +
-    "Reply with the translated title on the first line, then a blank line, then the translated " +
-    "text. Write nothing else.";
+    `Translate the user's text into ${language}. The text after the title is HTML: keep every ` +
+    "tag, #tag and [[...]] mark exactly as it is and translate only the words. Reply with the " +
+    "translated title on the first line, then a blank line, then the translated HTML. Write " +
+    "nothing else.";
   try {
     const r = await kit.ai.reply({
       system,
@@ -996,7 +1177,7 @@ async function translate(
     const title = (lines[0] ?? "").trim().slice(0, MAX_TITLE);
     const body = lines.slice(1).join("\n").trim();
     if (title === "") return null;
-    return { title, body: body === "" ? post.body : body, cost: r.cost };
+    return { title, body: body === "" ? post.body : toPostHtml(body), cost: r.cost };
   } catch {
     return null;
   }
@@ -1518,21 +1699,64 @@ export const room: Room = {
     const keepPeople = async (
       post: { id: string },
       form: Record<string, unknown>,
+      isPrivate: boolean,
+      isCurated: boolean,
     ): Promise<string[]> => {
-      const isPrivate = text(form, "private") === "yes";
-      const isCurated = text(form, "curated") === "yes";
       const see = await peopleNamed(kit.db, text(form, "see"));
       const editors = await peopleNamed(kit.db, text(form, "editors"));
       await kit.db.sql`
         update posts_posts set private = ${isPrivate}, curated = ${isCurated} where id = ${post.id}
       `;
-      await setPeople(kit.db, post.id, "see", see.ids);
-      await setPeople(kit.db, post.id, "edit", editors.ids);
+      // A list left off the form (as when editing a post that is not private) stays as it was.
+      if ("see" in form) await setPeople(kit.db, post.id, "see", see.ids);
+      if ("editors" in form) await setPeople(kit.db, post.id, "edit", editors.ids);
       return [...see.unknown, ...editors.unknown];
     };
 
     const nameList = async (ids: string[]) =>
       (await Promise.all(ids.map((id) => nameOf(kit.db, id)))).filter((n) => n !== null).join(", ");
+
+    // The post a new post goes under: the picked Subject or Problem, or the post it was asked
+    // for from (Add Layer, the Add buttons on a post).
+    const parentFor = async (actor: Actor, type: PostType, form: Record<string, unknown>) => {
+      const pick =
+        type === "layer"
+          ? text(form, "parent")
+          : type === "problem"
+            ? text(form, "subject_id") || text(form, "parent")
+            : type === "idea"
+              ? text(form, "problem_id") || text(form, "parent") || text(form, "subject_id")
+              : "";
+      return pick === "" ? null : await openPost(kit.db, actor, pick, true);
+    };
+
+    const newPage = async (
+      c: Context,
+      type: PostType,
+      parent: Post | null,
+      values: FormValues,
+      problem?: string,
+      blocked?: string,
+    ) => {
+      const choices = await wikiChoices(kit.db);
+      const heading = "Create Wiki Post";
+      return screen(
+        c,
+        kit,
+        heading,
+        <PostForm
+          action="/posts/new"
+          heading={heading}
+          values={values}
+          type={type}
+          parent={parent}
+          problem={problem === "" ? undefined : problem}
+          blocked={blocked}
+          subjects={choices.subjects}
+          problems={choices.problems}
+        />,
+      );
+    };
 
     router.get("/new", async (c) => {
       const actor = await actorOf(kit.db, c);
@@ -1540,24 +1764,13 @@ export const room: Room = {
         return c.redirect("/accounts/sign-in", 303);
       const type = asType(c.req.query("type") ?? "subject");
       const parent = await openPost(kit.db, actor, c.req.query("parent") ?? "", true);
-      const heading =
-        type === "layer"
-          ? "Add a layer"
-          : parent === null
-            ? "Write a post"
-            : `Add ${TYPE_NAMES[type].toLowerCase() === "idea" ? "an idea" : "a " + TYPE_NAMES[type].toLowerCase()}`;
-      const form = (
-        <PostForm
-          action="/posts/new"
-          heading={heading}
-          values={{ title: "", body: "" }}
-          type={type}
-          parent={parent}
-          myGroups={await groupsOf(kit.db, actor.personId)}
-          me={(await nameOf(kit.db, actor.personId)) ?? "you"}
-        />
-      );
-      return screen(c, kit, heading, form);
+      const values: FormValues = { title: "", body: "" };
+      if (parent !== null && type === "problem") values.subjectId = parent.id;
+      if (parent !== null && type === "idea") {
+        values.problemId = parent.type === "problem" ? parent.id : undefined;
+        values.subjectId = parent.type === "subject" ? parent.id : (parent.parentId ?? undefined);
+      }
+      return newPage(c, type, parent, values);
     });
 
     router.post("/new", async (c) => {
@@ -1568,37 +1781,24 @@ export const room: Room = {
       const title = text(form, "title");
       const body = text(form, "body");
       const type = asType(text(form, "type"));
-      const parent = await openPost(kit.db, actor, text(form, "parent"), true);
+      const parent = await parentFor(actor, type, form);
       const values: FormValues = {
         title,
-        body,
+        body: toPostHtml(body),
+        tags: text(form, "tags"),
+        resourceTags: text(form, "resource_tags"),
+        subjectId: text(form, "subject_id") || undefined,
+        problemId: text(form, "problem_id") || undefined,
         isPrivate: text(form, "private") === "yes",
         isCurated: text(form, "curated") === "yes",
         seeNames: text(form, "see"),
         editNames: text(form, "editors"),
       };
-      const myGroups = await groupsOf(kit.db, actor.personId);
-      const me = (await nameOf(kit.db, actor.personId)) ?? "you";
       const again = (problem: string, blocked?: string) =>
-        screen(
-          c,
-          kit,
-          "Write a post",
-          <PostForm
-            action="/posts/new"
-            heading="Write a post"
-            values={values}
-            type={type}
-            parent={parent}
-            problem={problem === "" ? undefined : problem}
-            blocked={blocked}
-            myGroups={myGroups}
-            me={me}
-          />,
-        );
+        newPage(c, type, type === "layer" ? parent : null, values, problem, blocked);
       const needs = NEEDS[type];
       if (needs !== null && parent === null)
-        return again("This kind of post needs a post above it.");
+        return again(type === "idea" ? "Please pick a Problem." : "Please pick a Subject.");
       if (needs !== null && needs !== "any" && parent?.type !== needs)
         return again(`${TYPE_NAMES[type]}s go under a ${TYPE_NAMES[needs]}.`);
       if (type === "layer" && parent !== null && parent.layersOff)
@@ -1615,9 +1815,12 @@ export const room: Room = {
         values (${id}, ${ref.home}, ${actor.personId}, ${type}, ${parentId},
           ${null}, ${checked.title}, ${checked.body}, ${groupId})
       `;
-      await saveTags(kit.db, id, checked.title, checked.body);
+      await saveTags(kit.db, id, values.tags ?? "");
+      if (type === "idea" || type === "quick")
+        await saveResourceTags(kit.db, id, values.resourceTags ?? "");
       await saveVersion(kit.db, id, checked.title, checked.body, actor.personId);
-      if (type === "subject") await keepPeople({ id }, form);
+      if (type === "subject")
+        await keepPeople({ id }, form, values.isPrivate ?? false, values.isCurated ?? false);
       const pictureProblem = type === "layer" ? null : await keepPictures(id, form);
       await kit.events.emit("posts.created", by(actor), ref, { title: checked.title, type });
       if (parent !== null && parentId !== null) {
@@ -2250,7 +2453,7 @@ export const room: Room = {
         values (${id}, ${ref.home}, ${actor.personId}, 'layer', ${main.id}, ${kind},
           ${main.title}, ${main.body})
       `;
-      await saveTags(kit.db, id, main.title, main.body);
+      await saveTags(kit.db, id, "");
       await saveVersion(kit.db, id, main.title, main.body, actor.personId);
       await kit.events.emit("posts.created", by(actor), ref, { title: main.title, type: "layer" });
       await kit.events.emit("posts.layer-added", by(actor), makeRef(main.home, main.id), {
@@ -2272,6 +2475,8 @@ export const room: Room = {
       const values: FormValues = {
         title: post.title,
         body: post.body,
+        tags: (await tagsOf(kit.db, post.id)).join(", "),
+        resourceTags: (await resourceTagsOf(kit.db, post.id)).join(", "),
         isPrivate: post.private,
         isCurated: post.curated,
         seeNames: await nameList(people.see),
@@ -2287,36 +2492,22 @@ export const room: Room = {
       problem?: string,
       blocked?: string,
     ) => {
-      const pictures = await picturesOf(kit.db, e.post.id);
+      const heading = `Edit ${TYPE_NAMES[e.post.type]} Post${e.post.private ? " (Private)" : ""}`;
       const page = (
-        <>
-          <PostForm
-            action={`/posts/${e.post.id}/edit`}
-            heading="Edit post"
-            values={values}
-            type={e.post.type}
-            owner={e.owner}
-            problem={problem}
-            blocked={blocked}
-          />
-          {pictures.length === 0 ? null : (
-            <section class="panel">
-              <h2>Pictures on this post</h2>
-              <div class="pictures">
-                {pictures.map((p, i) => (
-                  <div class="picture-edit">
-                    <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
-                    <form method="post" action={`/posts/${e.post.id}/picture/${p.id}/delete`}>
-                      <Button label="Remove Image" kind="danger" />
-                    </form>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-        </>
+        <PostForm
+          action={`/posts/${e.post.id}/edit`}
+          heading={heading}
+          values={values}
+          type={e.post.type}
+          owner={e.owner}
+          problem={problem}
+          blocked={blocked}
+          postId={e.post.id}
+          tokens={await tokensOf(kit.db, e.post.id)}
+          pictures={await picturesOf(kit.db, e.post.id)}
+        />
       );
-      return screen(c, kit, "Edit post", page);
+      return screen(c, kit, heading, page);
     };
 
     router.get("/:id/edit", async (c) => {
@@ -2346,7 +2537,6 @@ export const room: Room = {
         set title = ${title}, body = ${body}, updated_at = now(), edited_by = ${personId}
         where id = ${post.id}
       `;
-      await saveTags(kit.db, post.id, title, body);
       await saveVersion(kit.db, post.id, title, body, personId, restoredFrom);
       await kit.events.emit(kind, by(actor), makeRef(post.home, post.id), { title });
     };
@@ -2359,9 +2549,11 @@ export const room: Room = {
       const form = await c.req.parseBody({ all: true });
       const values: FormValues = {
         title: text(form, "title"),
-        body: text(form, "body"),
-        isPrivate: text(form, "private") === "yes",
-        isCurated: text(form, "curated") === "yes",
+        body: toPostHtml(text(form, "body")),
+        tags: text(form, "tags"),
+        resourceTags: text(form, "resource_tags"),
+        isPrivate: e.post.private,
+        isCurated: e.post.curated,
         seeNames: text(form, "see"),
         editNames: text(form, "editors"),
       };
@@ -2389,8 +2581,12 @@ export const room: Room = {
       newBody += checked.body.slice(last);
       if (checked.title !== e.post.title || newBody !== e.post.body)
         await change(actor, e.post, checked.title, newBody, "posts.edited");
+      await saveTags(kit.db, e.post.id, values.tags ?? "");
+      if (e.post.type === "idea" || e.post.type === "quick")
+        await saveResourceTags(kit.db, e.post.id, values.resourceTags ?? "");
       let unknown: string[] = [];
-      if (e.post.type === "subject" && e.owner) unknown = await keepPeople(e.post, form);
+      if (e.post.type === "subject" && e.owner)
+        unknown = await keepPeople(e.post, form, e.post.private, e.post.curated);
       const pictureProblem = e.post.type === "layer" ? null : await keepPictures(e.post.id, form);
       const notes = [
         ...(unknown.length === 0 ? [] : [`Nobody goes by: ${unknown.join(", ")}.`]),
@@ -2399,6 +2595,29 @@ export const room: Room = {
       const note = notes.length === 0 ? "" : `?note=${encodeURIComponent(notes.join(" "))}`;
       if (made[0] !== undefined) return c.redirect(`/tokens/${made[0]}`, 303);
       return c.redirect(`/posts/${e.post.id}${note}`, 303);
+    });
+
+    // A picture put inside the text with the editor's Picture button. Answers with its address.
+    router.post("/:id/text-picture", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const e = await editing(actor, c.req.param("id"));
+      if (e === null || !e.ok) return c.json({ problem: "You can't edit this post." }, 403);
+      const form = await c.req.parseBody();
+      const f = form["picture"];
+      if (!(f instanceof File) || f.size === 0 || f.size > MAX_PICTURE_BYTES)
+        return c.json({ problem: "Pictures can be JPEG or PNG, 5 MB at most." }, 400);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const type = pictureType(bytes);
+      if (type === null)
+        return c.json({ problem: "Pictures can be JPEG or PNG, 5 MB at most." }, 400);
+      const id = newId();
+      const key = `posts/${e.post.id}/${id}`;
+      await kit.files.put(key, { bytes, type });
+      await kit.db.sql`
+        insert into posts_pictures (id, post_id, file_key, file_type, in_text)
+        values (${id}, ${e.post.id}, ${key}, ${type}, true)
+      `;
+      return c.json({ url: `/posts/picture/${id}` });
     });
 
     router.post("/:id/picture/:pictureId/delete", async (c) => {

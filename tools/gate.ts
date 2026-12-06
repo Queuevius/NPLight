@@ -40,6 +40,7 @@ function steps(): Step[] {
   list.push({ name: "type check (tools)", cmd: bin("tsc"), args: ["-p", "tsconfig.tools.json"] });
   list.push({ name: "room boundaries", cmd: "node", args: [tool("check-rooms.ts")] });
   list.push({ name: "build", cmd: bin("tsc"), args: ["-p", "tsconfig.json"] });
+  list.push({ name: "build (browser)", cmd: bin("tsc"), args: ["-p", "tsconfig.browser.json"] });
   list.push({
     name: "tests",
     cmd: "node",

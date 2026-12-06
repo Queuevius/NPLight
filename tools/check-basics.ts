@@ -10,6 +10,7 @@ const ALLOWED_EXACT = [
   "pnpm-lock.yaml",
   "tsconfig.json",
   "tsconfig.tools.json",
+  "tsconfig.browser.json",
   ".prettierrc.json",
   ".prettierignore",
   ".gitignore",

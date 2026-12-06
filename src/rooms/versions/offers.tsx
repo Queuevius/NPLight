@@ -6,7 +6,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { openPost, withoutTokens } from "../posts/offers.tsx";
+import { openPost, PostText } from "../posts/offers.tsx";
 
 export type Version = {
   id: string;
@@ -164,11 +164,7 @@ export function PreviousEditions(props: {
               <h5 class="restored">restored by {props.names.get(v.byId) ?? "someone"}</h5>
             )}
             <h5>{v.title}</h5>
-            {withoutTokens(v.body)
-              .split(/\n\s*\n/)
-              .map((part) => (
-                <p>{part}</p>
-              ))}
+            <PostText html={v.body} />
           </Modal>
           <Modal id={`flag-${v.id}`} title="Report this version">
             <form method="post" action={`/reactions/${v.postId}/item/version/${v.id}`}>
@@ -264,9 +260,7 @@ export const room: Room = {
           </p>
           <h1>Preview: {v.title}</h1>
           {restorer}
-          {v.body.split(/\n\s*\n/).map((part) => (
-            <p>{part}</p>
-          ))}
+          <PostText html={v.body} />
         </article>
       );
       return screen(c, kit, v.title, body);

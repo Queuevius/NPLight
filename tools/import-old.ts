@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { openDatabase } from "../src/core/db/offers.ts";
+import { cleanHtml, textOf } from "../src/core/post-text/offers.ts";
 
 const oldUrl = process.env["OLD_DATABASE_URL"] ?? "";
 const newUrl = process.env["NP_DATABASE_URL"] ?? "";
@@ -27,39 +28,22 @@ function idFor(kind: string, oldId: number | string): string {
   return out;
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: " ",
-};
-// The old editor saves web-page markup. This copy keeps plain text, paragraphs split by
-// blank lines.
 // Old token icons (a link to /post_tokens/KIND?id=NUMBER) become this copy's token marks.
-function htmlToText(html: string, tokenIds: Set<number>): string {
-  let s = html.replace(/\r/g, "");
-  s = s.replace(
+function tokenMarks(html: string, tokenIds: Set<number>): string {
+  return html.replace(
     /<a[^>]*href="\/post_tokens\/\w+\?id=(\d+)"[^>]*>[\s\S]*?<\/a>/gi,
     (_m, n: string) => (tokenIds.has(Number(n)) ? `[[token:${idFor("token", n)}]]` : ""),
   );
-  s = s.replace(/<br\s*\/?>/gi, "\n");
-  s = s.replace(/<li[^>]*>/gi, "\u2022 ");
-  s = s.replace(/<\/(div|p|li|h[1-6]|blockquote|pre|ul|ol|tr)>/gi, "\n\n");
-  s = s.replace(/<[^>]+>/g, "");
-  s = s.replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e: string) => {
-    if (e[0] === "#") {
-      const n = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(n) ? String.fromCodePoint(n) : m;
-    }
-    return ENTITIES[e.toLowerCase()] ?? m;
-  });
-  const lines = s.split("\n").map((l) => l.replace(/[ \t]+/g, " ").trim());
-  return lines
-    .join("\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+}
+
+// Old formatted text kept formatted, cleaned the same way every saved post is.
+function postHtml(html: string, tokenIds: Set<number>): string {
+  return cleanHtml(tokenMarks(html, tokenIds));
+}
+
+// Old formatted text as plain words, for token replies (this copy keeps those as plain words).
+function htmlToText(html: string, tokenIds: Set<number>): string {
+  return textOf(cleanHtml(tokenMarks(html, tokenIds)));
 }
 
 const TYPES: Record<string, string> = {
@@ -186,7 +170,7 @@ for (const p of oldPosts) {
         : type === "layer"
           ? postId(p["post_id"])
           : null;
-  const body = htmlToText(rich.get(`Post:${num(p["id"])}`) ?? "", tokenIds);
+  const body = postHtml(rich.get(`Post:${num(p["id"])}`) ?? "", tokenIds);
   await sql`
     insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at, updated_at,
       deleted_at, private, curated, group_id, switched_off, editing_off, layers_off, old_number)
@@ -290,8 +274,8 @@ for (const v of await rows("post_versions", () => old`select * from post_version
   await sql`
     insert into versions_versions (id, post_id, title, body, by_id, at)
     values (${idFor("version", num(v["id"]))}, ${pid}, ${str(post?.["title"])},
-      ${htmlToText(str(v["content"]), tokenIds)}, ${by}, ${v["created_at"] as Date})
-    on conflict (id) do nothing`;
+      ${postHtml(str(v["content"]), tokenIds)}, ${by}, ${v["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
   add("old versions");
 }
 for (const d of await rows(

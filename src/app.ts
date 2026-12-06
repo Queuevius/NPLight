@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { stripTypeScriptTypes } from "node:module";
 import { Hono } from "hono";
 import type { Settings } from "./core/settings/offers.ts";
 import type { Database } from "./core/db/offers.ts";
@@ -17,6 +18,21 @@ import { personNamed } from "./rooms/accounts/offers.tsx";
 
 const THEME_DIR = join(process.cwd(), "src", "theme");
 const ASSET_DIR = join(process.cwd(), "assets");
+const BROWSER_DIR = join(process.cwd(), "dist", "browser");
+
+// Browser code made by the build step, or made from its source on the spot when a copy was
+// built without that step.
+async function browserCode(file: string): Promise<string> {
+  try {
+    return await readFile(join(BROWSER_DIR, file), "utf8");
+  } catch {
+    const source = await readFile(
+      join(process.cwd(), "src", "browser", file.replace(/\.js$/, ".ts")),
+      "utf8",
+    );
+    return stripTypeScriptTypes(source);
+  }
+}
 
 function knownRooms(): string[] {
   const text = readFileSync(join(process.cwd(), "rooms.json"), "utf8");
@@ -59,6 +75,20 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     try {
       const css = await readFile(join(THEME_DIR, file), "utf8");
       return c.body(css, 200, { "content-type": "text/css; charset=utf-8" });
+    } catch {
+      return c.notFound();
+    }
+  });
+  // Code that runs in the visitor's browser, built from src/browser into dist/browser.
+  app.get("/browser/:file", async (c) => {
+    const file = c.req.param("file");
+    if (!/^[a-z][a-z0-9-]*\.js$/.test(file)) return c.notFound();
+    try {
+      const code = await browserCode(file);
+      return c.body(code, 200, {
+        "content-type": "text/javascript; charset=utf-8",
+        "cache-control": "no-cache",
+      });
     } catch {
       return c.notFound();
     }
