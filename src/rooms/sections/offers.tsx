@@ -299,8 +299,8 @@ export const room: Room = {
       const checked = await kit.doorIn.takeIn(text(form, "body"), "site");
       if (!checked.ok) {
         if (checked.why === "banned-word")
-          return c.redirect(blockedAt(post.id, checked.word, kind), 303);
-        return c.redirect(`/posts/${post.id}#${kind}`, 303);
+          return c.redirect(blockedAt(post.number, checked.word, kind), 303);
+        return c.redirect(`/posts/${post.number}#${kind}`, 303);
       }
       const parentRaw = text(form, "parent");
       let parentId: string | null = null;
@@ -324,10 +324,10 @@ export const room: Room = {
         {
           title: post.title,
           what: KIND_SAYS[kind],
-          link: `/posts/${post.id}#${kind}`,
+          link: `/posts/${post.number}#${kind}`,
         },
       );
-      return c.redirect(`/posts/${post.id}#${kind}`, 303);
+      return c.redirect(`/posts/${post.number}#${kind}`, 303);
     });
 
     const ownEntry = async (personId: string | null, postId: string, id: string) => {
@@ -347,18 +347,19 @@ export const room: Room = {
       const row = await ownEntry(actor.personId, post.id, c.req.param("id"));
       if (row === null) return c.notFound();
       const holder = { ownerId: row.person_id, members: [] };
-      if (!allowed(actor, "sections.edit-own", holder)) return c.redirect(`/posts/${post.id}`, 303);
+      if (!allowed(actor, "sections.edit-own", holder))
+        return c.redirect(`/posts/${post.number}`, 303);
       const form = await c.req.parseBody();
       const checked = await kit.doorIn.takeIn(text(form, "body"), "site");
       if (!checked.ok) {
         if (checked.why === "banned-word")
-          return c.redirect(blockedAt(post.id, checked.word, row.kind), 303);
-        return c.redirect(`/posts/${post.id}#${row.kind}`, 303);
+          return c.redirect(blockedAt(post.number, checked.word, row.kind), 303);
+        return c.redirect(`/posts/${post.number}#${row.kind}`, 303);
       }
       await kit.db.sql`
         update sections_entries set body = ${checked.text}, edited_at = now() where id = ${row.id}
       `;
-      return c.redirect(`/posts/${post.id}#${row.kind}`, 303);
+      return c.redirect(`/posts/${post.number}#${row.kind}`, 303);
     });
 
     router.post("/:postId/entry/:id/delete", async (c) => {
@@ -369,9 +370,9 @@ export const room: Room = {
       if (row === null) return c.notFound();
       const holder = { ownerId: row.person_id, members: [] };
       if (!allowed(actor, "sections.delete-own", holder))
-        return c.redirect(`/posts/${post.id}`, 303);
+        return c.redirect(`/posts/${post.number}`, 303);
       await kit.db.sql`update sections_entries set deleted_at = now() where id = ${row.id}`;
-      return c.redirect(`/posts/${post.id}#${row.kind}`, 303);
+      return c.redirect(`/posts/${post.number}#${row.kind}`, 303);
     });
   },
 };

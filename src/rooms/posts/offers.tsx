@@ -127,6 +127,8 @@ function isLayerKind(kind: string): boolean {
 
 export type Post = {
   id: string;
+  // The number in the post's address (48, or l12 for a post this copy made on its own).
+  number: string;
   home: string;
   ownerId: string;
   type: PostType;
@@ -146,6 +148,7 @@ export type Post = {
 
 type Row = {
   id: string;
+  number: string | null;
   home: string;
   owner_id: string;
   post_type: string;
@@ -170,6 +173,7 @@ function asType(value: string): PostType {
 function fromRow(row: Row): Post {
   return {
     id: row.id,
+    number: row.number ?? row.id,
     home: row.home,
     ownerId: row.owner_id,
     type: asType(row.post_type),
@@ -211,14 +215,32 @@ function seeable(db: Database, v: Viewer) {
   )`;
 }
 
-// One post by its ID, or null. Deleted posts are hidden. Does not check who may see it.
+// A post number: digits shared by the network, or a copy's mark and digits (l12).
+const NUMBER = /^[a-z]{0,4}[0-9]{1,15}$/;
+
+// One post by its number or its long ID, or null. Deleted posts are hidden. Does not check
+// who may see it.
 export async function postById(db: Database, id: string): Promise<Post | null> {
-  if (!isId(id)) return null;
-  const rows = await db.sql<Row[]>`
-    select * from posts_posts where id = ${id} and deleted_at is null
-  `;
+  const byId = isId(id);
+  if (!byId && !NUMBER.test(id)) return null;
+  const rows = byId
+    ? await db.sql<Row[]>`select * from posts_posts where id = ${id} and deleted_at is null`
+    : await db.sql<Row[]>`select * from posts_posts where number = ${id} and deleted_at is null`;
   const row = rows[0];
   return row === undefined ? null : fromRow(row);
+}
+
+// The address of a post from its long ID: its number when it has one.
+export async function postAddress(db: Database, id: string): Promise<string> {
+  const rows = await db.sql<{ number: string | null }[]>`
+    select number from posts_posts where id = ${id}
+  `;
+  return `/posts/${rows[0]?.number ?? id}`;
+}
+
+// The long ID of a post given its number or its long ID, or null.
+export async function postIdFor(db: Database, idOrNumber: string): Promise<string | null> {
+  return (await postById(db, idOrNumber))?.id ?? null;
 }
 
 // True when this person may see this post.
@@ -540,7 +562,7 @@ function PostList(props: {
         return (
           <li>
             <span class="kind">{kindLabel(post)}</span>{" "}
-            <a href={`/posts/${post.id}`}>{post.title}</a>
+            <a href={`/posts/${post.number}`}>{post.title}</a>
             <div class="meta">
               {props.names.get(post.ownerId) ?? "someone"}, {when(post.updatedAt)}
               {score === undefined ? "" : `, rated ${score.toFixed(1)}`}
@@ -612,7 +634,7 @@ function MapLink(props: { post: Post; here: string }) {
   return props.post.id === props.here ? (
     <span class="chosen">{props.post.title}</span>
   ) : (
-    <a href={`/posts/${props.post.id}`}>{props.post.title}</a>
+    <a href={`/posts/${props.post.number}`}>{props.post.title}</a>
   );
 }
 
@@ -674,7 +696,7 @@ function titleize(text: string): string {
 function LayerMenu(props: {
   main: Post;
   onLayer: boolean;
-  layers: { id: string; title: string }[];
+  layers: { number: string; title: string }[];
 }) {
   if (props.main.layersOff) {
     return (
@@ -690,13 +712,13 @@ function LayerMenu(props: {
       </summary>
       <div class="drop-menu end">
         {props.onLayer ? (
-          <a class={`kind-${props.main.type}`} href={`/posts/${props.main.id}`}>
+          <a class={`kind-${props.main.type}`} href={`/posts/${props.main.number}`}>
             Public / Main Layer
           </a>
         ) : null}
-        <a href={`/posts/new?type=layer&parent=${props.main.id}`}>Add Layer</a>
+        <a href={`/posts/new?type=layer&parent=${props.main.number}`}>Add Layer</a>
         {props.layers.map((l) => (
-          <a href={`/posts/${l.id}`}>{l.title}</a>
+          <a href={`/posts/${l.number}`}>{l.title}</a>
         ))}
       </div>
     </details>
@@ -1028,7 +1050,7 @@ function PostForm(props: {
               isNew
                 ? parent === null
                   ? "/posts"
-                  : `/posts/${parent.id}`
+                  : `/posts/${parent.number}`
                 : `/posts/${props.postId}`
             }
           >
@@ -1379,7 +1401,10 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
   }
   if (access === "Public") posts = posts.filter((p) => !p.private);
   if (access === "Curated") posts = posts.filter((p) => p.curated);
-  if (underId !== "") posts = posts.filter((p) => p.parentId === underId);
+  if (underId !== "") {
+    const under = (await postById(kit.db, underId))?.id ?? "";
+    posts = posts.filter((p) => p.parentId === under);
+  }
   if (author !== "") {
     const ids = new Set((await peopleMatching(kit.db, author)).map((x) => x.personId));
     posts = posts.filter((p) => ids.has(p.ownerId));
@@ -1394,7 +1419,7 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
   }
   // Data Tree: a post's address, then every post in the tree it belongs to.
   if (treeUrl !== "") {
-    const id = /\/posts\/([0-9a-z]{26})/.exec(treeUrl)?.[1] ?? "";
+    const id = /\/posts\/([0-9a-z]+)/.exec(treeUrl)?.[1] ?? "";
     const start = await postById(kit.db, id);
     const root = start === null ? null : ((await trailOf(kit.db, start))[0] ?? start);
     const inTree = new Set<string>(root === null ? [] : [root.id]);
@@ -1673,7 +1698,7 @@ function ResultCards(props: { posts: Post[]; cards: CardData; signedIn: boolean;
             ) : (
               <span class="result-points">{points.get(p.id) ?? 0}</span>
             )}
-            <a class="result-link" href={`/posts/${p.id}`}>
+            <a class="result-link" href={`/posts/${p.number}`}>
               <span class="result-picture">
                 {picture === undefined ? (
                   <NoPicture />
@@ -1966,12 +1991,14 @@ export const room: Room = {
       const ref = makeRef(kit.home, id);
       const parentId = needs === null ? null : (parent?.id ?? null);
       const groupId = await actingGroup(kit.db, actor.personId);
-      await kit.db.sql`
+      const made = await kit.db.sql<{ number: string }[]>`
         insert into posts_posts
-          (id, home, owner_id, post_type, parent_id, layer_kind, title, body, group_id)
+          (id, home, owner_id, post_type, parent_id, layer_kind, title, body, group_id, number)
         values (${id}, ${ref.home}, ${actor.personId}, ${type}, ${parentId},
-          ${null}, ${checked.title}, ${checked.body}, ${groupId})
+          ${null}, ${checked.title}, ${checked.body}, ${groupId}, (select mark from posts_numbering) || nextval('posts_own_numbers'))
+        returning number
       `;
+      const number = made[0]?.number ?? id;
       await saveTags(kit.db, id, values.tags ?? "");
       if (type === "idea" || type === "quick")
         await saveResourceTags(kit.db, id, values.resourceTags ?? "");
@@ -1989,28 +2016,25 @@ export const room: Room = {
         const kind = type === "layer" ? "posts.layer-added" : "posts.child-added";
         await kit.events.emit(kind, by(actor), makeRef(parent.home, parent.id), {
           title: parent.title,
-          link: `/posts/${id}`,
+          link: `/posts/${number}`,
           what: type === "idea" ? "added an idea to" : "added a problem to",
         });
       }
       const note = pictureProblem === null ? "" : `?note=${encodeURIComponent(pictureProblem)}`;
-      return c.redirect(`/posts/${id}${note}`, 303);
-    });
-
-    // An old needpedia.org post number opens the same post here, if it was imported.
-    router.get("/:id{[0-9]+}", async (c) => {
-      const rows = await kit.db.sql<{ id: string }[]>`
-        select id from posts_posts where old_number = ${Number(c.req.param("id"))}
-      `;
-      const found = rows[0];
-      return found === undefined ? c.notFound() : c.redirect(`/posts/${found.id}`, 301);
+      return c.redirect(`/posts/${number}${note}`, 303);
     });
 
     router.get("/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
       const v = viewerOf(actor);
-      const post = await postById(kit.db, c.req.param("id"));
+      const wanted = c.req.param("id");
+      const post = await postById(kit.db, wanted);
       if (post === null || !allowed(actor, "posts.read-public")) return c.notFound();
+      // The long ID still opens the post, but the address always shows the number.
+      if (isId(wanted) && post.number !== wanted) {
+        const query = new URL(c.req.url).search;
+        return c.redirect(`/posts/${post.number}${query}`, 301);
+      }
       // A layer is a full copy of its main post for one kind of voice or one group.
       const isLayer = post.type === "layer";
       const main = isLayer ? await postById(kit.db, post.parentId ?? "") : post;
@@ -2059,8 +2083,8 @@ export const room: Room = {
       const allEntries = [...comments.entries, ...[...sections.values()].flat()];
       const versions = await versionsOf(kit.db, post.id);
       const tokens = await tokensOf(kit.db, post.id);
-      const layers = await kit.db.sql<{ id: string; title: string }[]>`
-        select id, title from posts_posts
+      const layers = await kit.db.sql<{ number: string; title: string }[]>`
+        select coalesce(number, id) as number, title from posts_posts
         where parent_id = ${main.id} and post_type = 'layer' and deleted_at is null
         order by created_at
       `;
@@ -2095,13 +2119,15 @@ export const room: Room = {
       const saved = await savedLanguages(kit.db, post.id);
       const me = actor.personId;
       const threadBase = { names, groupNames: gNames, me, canWrite };
+      const upper = post.parentId === null ? null : await postById(kit.db, post.parentId);
+      const upperAt = upper?.number ?? post.parentId ?? "";
       const backHref =
         post.type === "idea"
-          ? `/posts/${post.parentId ?? ""}/ideas`
+          ? `/posts/${upperAt}/ideas`
           : post.type === "problem"
-            ? `/posts/${post.parentId ?? ""}/problems`
+            ? `/posts/${upperAt}/problems`
             : isLayer
-              ? `/posts/${main.id}`
+              ? `/posts/${main.number}`
               : `/posts?type=${post.type}`;
       const shownTitle = shownTr === null ? post.title : shownTr.title;
       const shownBody = shownTr === null ? post.body : shownTr.body;
@@ -2135,7 +2161,7 @@ export const room: Room = {
                 </a>
                 <div class="toolbar-end">
                   {isLayer ? null : (
-                    <a class="older-ideas" href={`/posts/${post.id}/ideas`} title="Ideas">
+                    <a class="older-ideas" href={`/posts/${post.number}/ideas`} title="Ideas">
                       <Icon name="idea-old" label="Ideas" />
                     </a>
                   )}
@@ -2148,7 +2174,7 @@ export const room: Room = {
                         Edit
                       </span>
                     ) : post.ownerId === actor.personId ? (
-                      <a class="button button-main small" href={`/posts/${main.id}/edit`}>
+                      <a class="button button-main small" href={`/posts/${main.number}/edit`}>
                         Edit
                       </a>
                     ) : null
@@ -2160,7 +2186,7 @@ export const room: Room = {
                       Edit
                     </span>
                   ) : canEdit ? (
-                    <a class="button button-main small" href={`/posts/${post.id}/edit`}>
+                    <a class="button button-main small" href={`/posts/${post.number}/edit`}>
                       Edit
                     </a>
                   ) : null}
@@ -2174,13 +2200,13 @@ export const room: Room = {
               <div class="card">
                 {subject === null ? null : (
                   <>
-                    <a href={`/posts/${subject.id}`} title={subject.title}>
+                    <a href={`/posts/${subject.number}`} title={subject.title}>
                       {cut(subject.title, 30)}
                     </a>{" "}
                     &gt;{" "}
                   </>
                 )}
-                <a href={`/posts/${post.id}`} title={post.title}>
+                <a href={`/posts/${post.number}`} title={post.title}>
                   {cut(post.title, 30)}
                 </a>
               </div>
@@ -2189,14 +2215,14 @@ export const room: Room = {
               {isLayer ? (
                 <div class="older-layer-title">
                   <h1>{shownTitle}</h1>
-                  <a class="button button-main" href={`/posts/${post.id}/edit`}>
+                  <a class="button button-main" href={`/posts/${post.number}/edit`}>
                     Edit Layer
                   </a>
                 </div>
               ) : null}
               <div class="older-body">
                 <TranslatedNotice
-                  postId={post.id}
+                  postId={post.number}
                   updatedAt={post.updatedAt}
                   shown={shownTr}
                   me={me}
@@ -2209,7 +2235,7 @@ export const room: Room = {
                   <Body body={shownBody} tokens={tokens} />
                 )}
               </div>
-              <TranslatePicker postId={post.id} saved={saved} current={lang} />
+              <TranslatePicker postId={post.number} saved={saved} current={lang} />
               <div class="older-pictures">
                 {pictures.map((p, i) => (
                   <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
@@ -2228,7 +2254,7 @@ export const room: Room = {
                     <TrackButton postId={post.id} choices={choices} withRelated />
                     {canWrite ? (
                       <AddForm
-                        action={`/posts/${post.id}/comment`}
+                        action={`/posts/${post.number}/comment`}
                         label="Add Comment"
                         id="add-comment"
                       />
@@ -2257,14 +2283,14 @@ export const room: Room = {
                 flagged={flagged}
                 noAddBox
                 urls={{
-                  add: `/posts/${post.id}/comment`,
-                  edit: (id) => `/posts/${post.id}/comment/${id}/edit`,
-                  remove: (id) => `/posts/${post.id}/comment/${id}/delete`,
+                  add: `/posts/${post.number}/comment`,
+                  edit: (id) => `/posts/${post.number}/comment/${id}/edit`,
+                  remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                   flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
                 }}
               />
               {comments.total > pages * COMMENT_PAGE ? (
-                <a class="load-more" href={`/posts/${post.id}?comments=${pages + 1}#comments`}>
+                <a class="load-more" href={`/posts/${post.number}?comments=${pages + 1}#comments`}>
                   Load more
                 </a>
               ) : null}
@@ -2297,7 +2323,7 @@ export const room: Room = {
               </a>
               <div class="toolbar-end">
                 {post.type === "subject" ? (
-                  <a class="icon-button" href={`/posts/${post.id}/problems`} title="Problems">
+                  <a class="icon-button" href={`/posts/${post.number}/problems`} title="Problems">
                     <Icon name="lightbulb" label="Problems" size="big" />
                   </a>
                 ) : null}
@@ -2309,7 +2335,7 @@ export const room: Room = {
                     Edit
                   </span>
                 ) : canEdit ? (
-                  <a class="button button-main small" href={`/posts/${post.id}/edit`}>
+                  <a class="button button-main small" href={`/posts/${post.number}/edit`}>
                     Edit
                   </a>
                 ) : null}
@@ -2346,13 +2372,13 @@ export const room: Room = {
                   .filter((p) => p.type === "subject" || p.type === "problem")
                   .map((p) => (
                     <>
-                      <a href={`/posts/${p.id}`} title={p.title}>
+                      <a href={`/posts/${p.number}`} title={p.title}>
                         {titleize(cut(p.title, 30))}
                       </a>{" "}
                       -{" "}
                     </>
                   ))}
-                <a href={`/posts/${post.id}`} title={post.title}>
+                <a href={`/posts/${post.number}`} title={post.title}>
                   {titleize(cut(post.title, 30))}
                 </a>
               </h5>
@@ -2374,7 +2400,7 @@ export const room: Room = {
               </div>
               <div class="post-body">
                 <TranslatedNotice
-                  postId={post.id}
+                  postId={post.number}
                   updatedAt={post.updatedAt}
                   shown={shownTr}
                   me={me}
@@ -2388,7 +2414,7 @@ export const room: Room = {
                 )}
               </div>
             </div>
-            <TranslatePicker postId={post.id} saved={saved} current={lang} />
+            <TranslatePicker postId={post.number} saved={saved} current={lang} />
             {main.curated ? (
               <p>
                 <strong>Authors and Editors:</strong>{" "}
@@ -2413,7 +2439,7 @@ export const room: Room = {
                   names={names}
                   flagged={flagged}
                   asked={asked}
-                  back={`/posts/${post.id}`}
+                  back={`/posts/${post.number}`}
                 />
               ) : null}
             </div>
@@ -2462,7 +2488,7 @@ export const room: Room = {
                     class="resources-edit"
                     id="resources-edit"
                     method="post"
-                    action={`/posts/${post.id}/resources`}
+                    action={`/posts/${post.number}/resources`}
                   >
                     <p class="center">Edit Resource Tags (separated by commas)</p>
                     <Field
@@ -2498,14 +2524,17 @@ export const room: Room = {
                   placeholder="Add Comment"
                   flagged={flagged}
                   urls={{
-                    add: `/posts/${post.id}/comment`,
-                    edit: (id) => `/posts/${post.id}/comment/${id}/edit`,
-                    remove: (id) => `/posts/${post.id}/comment/${id}/delete`,
+                    add: `/posts/${post.number}/comment`,
+                    edit: (id) => `/posts/${post.number}/comment/${id}/edit`,
+                    remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                     flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
                   }}
                 />
                 {comments.total > pages * COMMENT_PAGE ? (
-                  <a class="load-more" href={`/posts/${post.id}?comments=${pages + 1}#comments`}>
+                  <a
+                    class="load-more"
+                    href={`/posts/${post.number}?comments=${pages + 1}#comments`}
+                  >
                     Load more
                   </a>
                 ) : null}
@@ -2535,7 +2564,7 @@ export const room: Room = {
         if (parent === null || parent.type !== needs) return c.notFound();
         const under = type === "problem" ? "subject_id" : "problem_id";
         return c.redirect(
-          `/posts?post_type=${type}&sorted_by=Highest-Rated&access_type=Public&${under}=${parent.id}`,
+          `/posts?post_type=${type}&sorted_by=Highest-Rated&access_type=Public&${under}=${parent.number}`,
           303,
         );
       });
@@ -2552,7 +2581,7 @@ export const room: Room = {
       if (raw.trim() !== "") {
         const checked = await kit.doorIn.takeIn(raw, "site");
         if (!checked.ok && checked.why === "banned-word")
-          return c.redirect(blockedAt(post.id, checked.word, "resources"), 303);
+          return c.redirect(blockedAt(post.number, checked.word, "resources"), 303);
       }
       await kit.db.sql`delete from posts_resource_tags where post_id = ${post.id}`;
       for (const t of resourceTagsIn(raw)) {
@@ -2560,7 +2589,7 @@ export const room: Room = {
           insert into posts_resource_tags (post_id, tag) values (${post.id}, ${t}) on conflict do nothing
         `;
       }
-      return c.redirect(`/posts/${post.id}#resources`, 303);
+      return c.redirect(`/posts/${post.number}#resources`, 303);
     });
 
     router.post("/:id/translate", async (c) => {
@@ -2569,8 +2598,8 @@ export const room: Room = {
       if (post === null) return c.notFound();
       const form = await c.req.parseBody();
       const lang = text(form, "lang");
-      if (!(lang in LANGUAGES)) return c.redirect(`/posts/${post.id}`, 303);
-      const shown = `/posts/${post.id}?lang=${lang}`;
+      if (!(lang in LANGUAGES)) return c.redirect(`/posts/${post.number}`, 303);
+      const shown = `/posts/${post.number}?lang=${lang}`;
       const have = await translationOf(kit.db, post.id, lang);
       const again = text(form, "again") === "yes";
       if (have !== null && (have.saved || have.askedBy === actor.personId) && !again)
@@ -2604,7 +2633,7 @@ export const room: Room = {
         update posts_translations set saved = true
         where post_id = ${post.id} and lang = ${lang} and asked_by = ${actor.personId}
       `;
-      return c.redirect(`/posts/${post.id}?lang=${lang}`, 303);
+      return c.redirect(`/posts/${post.number}?lang=${lang}`, 303);
     });
 
     // Opens a post's layer of one kind, starting it as a copy of the main post if needed.
@@ -2615,7 +2644,7 @@ export const room: Room = {
         main = await openPost(kit.db, actor, main.parentId ?? "", false);
       if (main === null) return c.notFound();
       const kind = c.req.query("kind") ?? "main";
-      if (kind === "main" || !isLayerKind(kind)) return c.redirect(`/posts/${main.id}`, 303);
+      if (kind === "main" || !isLayerKind(kind)) return c.redirect(`/posts/${main.number}`, 303);
       const rows = await kit.db.sql<Row[]>`
         select * from posts_posts
         where parent_id = ${main.id} and post_type = 'layer' and layer_kind = ${kind}
@@ -2623,34 +2652,37 @@ export const room: Room = {
         order by created_at limit 1
       `;
       const found = rows[0];
-      if (found !== undefined) return c.redirect(`/posts/${found.id}`, 303);
+      if (found !== undefined) return c.redirect(`/posts/${found.number}`, 303);
       if (!allowed(actor, "posts.create") || actor.personId === null)
         return c.redirect("/accounts/sign-in", 303);
       if (main.layersOff || main.switchedOff)
         return c.redirect(
-          `/posts/${main.id}?note=${encodeURIComponent("Adding layers to this post was turned off by the admins.")}`,
+          `/posts/${main.number}?note=${encodeURIComponent("Adding layers to this post was turned off by the admins.")}`,
           303,
         );
       if (kind.startsWith("group-")) {
         const mine = await groupsOf(kit.db, actor.personId);
         if (!mine.some((g) => `group-${g.id}` === kind))
-          return c.redirect(`/posts/${main.id}`, 303);
+          return c.redirect(`/posts/${main.number}`, 303);
       }
       const id = newId();
       const ref = makeRef(kit.home, id);
-      await kit.db.sql`
-        insert into posts_posts (id, home, owner_id, post_type, parent_id, layer_kind, title, body)
+      const made = await kit.db.sql<{ number: string }[]>`
+        insert into posts_posts
+          (id, home, owner_id, post_type, parent_id, layer_kind, title, body, number)
         values (${id}, ${ref.home}, ${actor.personId}, 'layer', ${main.id}, ${kind},
-          ${main.title}, ${main.body})
+          ${main.title}, ${main.body}, (select mark from posts_numbering) || nextval('posts_own_numbers'))
+        returning number
       `;
+      const number = made[0]?.number ?? id;
       await saveTags(kit.db, id, "");
       await saveVersion(kit.db, id, main.title, main.body, actor.personId);
       await kit.events.emit("posts.created", by(actor), ref, { title: main.title, type: "layer" });
       await kit.events.emit("posts.layer-added", by(actor), makeRef(main.home, main.id), {
         title: main.title,
-        link: `/posts/${id}`,
+        link: `/posts/${number}`,
       });
-      return c.redirect(`/posts/${id}`, 303);
+      return c.redirect(`/posts/${number}`, 303);
     });
 
     // What the edit page needs: the post, whether this person may edit, and the form values.
@@ -2685,14 +2717,14 @@ export const room: Room = {
       const heading = `Edit ${TYPE_NAMES[e.post.type]} Post${e.post.private ? " (Private)" : ""}`;
       const page = (
         <PostForm
-          action={`/posts/${e.post.id}/edit`}
+          action={`/posts/${e.post.number}/edit`}
           heading={heading}
           values={values}
           type={e.post.type}
           owner={e.owner}
           problem={problem}
           blocked={blocked}
-          postId={e.post.id}
+          postId={e.post.number}
           tokens={await tokensOf(kit.db, e.post.id)}
           pictures={await picturesOf(kit.db, e.post.id)}
         />
@@ -2706,7 +2738,7 @@ export const room: Room = {
       if (e === null) return c.notFound();
       if (!e.ok)
         return c.redirect(
-          actor.personId === null ? "/accounts/sign-in" : `/posts/${e.post.id}`,
+          actor.personId === null ? "/accounts/sign-in" : `/posts/${e.post.number}`,
           303,
         );
       return editPage(c, e, e.values);
@@ -2784,7 +2816,7 @@ export const room: Room = {
       ];
       const note = notes.length === 0 ? "" : `?note=${encodeURIComponent(notes.join(" "))}`;
       if (made[0] !== undefined) return c.redirect(`/tokens/${made[0]}`, 303);
-      return c.redirect(`/posts/${e.post.id}${note}`, 303);
+      return c.redirect(`/posts/${e.post.number}${note}`, 303);
     });
 
     // A picture put inside the text with the editor's Picture button. Answers with its address.
@@ -2814,14 +2846,14 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       const e = await editing(actor, c.req.param("id"));
       if (e === null) return c.notFound();
-      if (!e.ok) return c.redirect(`/posts/${e.post.id}`, 303);
+      if (!e.ok) return c.redirect(`/posts/${e.post.number}`, 303);
       const rows = await kit.db.sql<{ file_key: string }[]>`
         delete from posts_pictures where id = ${c.req.param("pictureId")} and post_id = ${e.post.id}
         returning file_key
       `;
       const key = rows[0]?.file_key;
       if (key !== undefined) await kit.files.remove(key);
-      return c.redirect(`/posts/${e.post.id}/edit`, 303);
+      return c.redirect(`/posts/${e.post.number}/edit`, 303);
     });
 
     router.post("/:id/restore/:versionId", async (c) => {
@@ -2832,7 +2864,7 @@ export const room: Room = {
       if (!allowed(actor, "versions.restore") || actor.personId === null || !e.ok)
         return c.redirect("/accounts/sign-in", 303);
       await change(actor, e.post, version.title, version.body, "posts.restored", version.id);
-      return c.redirect(`/posts/${e.post.id}`, 303);
+      return c.redirect(`/posts/${e.post.number}`, 303);
     });
 
     router.post("/:id/comment", async (c) => {
@@ -2845,8 +2877,8 @@ export const room: Room = {
       const checked = await kit.doorIn.takeIn(text(form, "body"), "site");
       if (!checked.ok) {
         if (checked.why === "banned-word")
-          return c.redirect(blockedAt(post.id, checked.word, "comments"), 303);
-        return c.redirect(`/posts/${post.id}#comments`, 303);
+          return c.redirect(blockedAt(post.number, checked.word, "comments"), 303);
+        return c.redirect(`/posts/${post.number}#comments`, 303);
       }
       const parentRaw = text(form, "parent");
       let parentId: string | null = null;
@@ -2864,7 +2896,7 @@ export const room: Room = {
       await kit.events.emit("posts.commented", by(actor), makeRef(post.home, post.id), {
         title: post.title,
       });
-      return c.redirect(`/posts/${post.id}#comments`, 303);
+      return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
     const ownComment = async (actor: Actor, postId: string, id: string) => {
@@ -2882,18 +2914,18 @@ export const room: Room = {
       const post = await openPost(kit.db, actor, c.req.param("id"), true);
       if (post === null) return c.notFound();
       const row = await ownComment(actor, post.id, c.req.param("commentId"));
-      if (row === null) return c.redirect(`/posts/${post.id}#comments`, 303);
+      if (row === null) return c.redirect(`/posts/${post.number}#comments`, 303);
       const form = await c.req.parseBody();
       const checked = await kit.doorIn.takeIn(text(form, "body"), "site");
       if (!checked.ok) {
         if (checked.why === "banned-word")
-          return c.redirect(blockedAt(post.id, checked.word, "comments"), 303);
-        return c.redirect(`/posts/${post.id}#comments`, 303);
+          return c.redirect(blockedAt(post.number, checked.word, "comments"), 303);
+        return c.redirect(`/posts/${post.number}#comments`, 303);
       }
       await kit.db.sql`
         update posts_comments set body = ${checked.text}, edited_at = now() where id = ${row.id}
       `;
-      return c.redirect(`/posts/${post.id}#comments`, 303);
+      return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
     router.post("/:id/comment/:commentId/delete", async (c) => {
@@ -2903,7 +2935,7 @@ export const room: Room = {
       const row = await ownComment(actor, post.id, c.req.param("commentId"));
       if (row !== null)
         await kit.db.sql`update posts_comments set deleted_at = now() where id = ${row.id}`;
-      return c.redirect(`/posts/${post.id}#comments`, 303);
+      return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
     router.post("/:id/delete", async (c) => {
@@ -2911,7 +2943,8 @@ export const room: Room = {
       const post = await postById(kit.db, c.req.param("id"));
       if (post === null) return c.notFound();
       const holder = { ownerId: post.ownerId, members: [] };
-      if (!allowed(actor, "posts.delete-own", holder)) return c.redirect(`/posts/${post.id}`, 303);
+      if (!allowed(actor, "posts.delete-own", holder))
+        return c.redirect(`/posts/${post.number}`, 303);
       await kit.db.sql`update posts_posts set deleted_at = now() where id = ${post.id}`;
       await kit.events.emit("posts.deleted", by(actor), makeRef(post.home, post.id), {
         title: post.title,

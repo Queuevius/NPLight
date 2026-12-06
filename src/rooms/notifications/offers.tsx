@@ -8,6 +8,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
+import { postAddress, postIdFor } from "../posts/offers.tsx";
 
 // True when this person tracks this post.
 export async function isTracking(db: Database, personId: string, postId: string): Promise<boolean> {
@@ -150,7 +151,10 @@ export const room: Room = {
       const actorId = event.actor.personId;
       const who = actorId === null ? "Someone" : ((await nameOf(kit.db, actorId)) ?? "Someone");
       const title = typeof event.data["title"] === "string" ? event.data["title"] : "a post";
-      const link = typeof event.data["link"] === "string" ? event.data["link"] : `/posts/${postId}`;
+      const link =
+        typeof event.data["link"] === "string"
+          ? event.data["link"]
+          : await postAddress(kit.db, postId);
       const text = `${who} ${says} ${title}`;
       const trackers = await kit.db.sql<({ person_id: string } & TrackChoices)[]>`
         select person_id, edits, layers, related from notifications_tracks where post_id = ${postId}
@@ -213,7 +217,7 @@ export const room: Room = {
     });
 
     router.post("/track/:postId", async (c) => {
-      const postId = c.req.param("postId");
+      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
       if (!isId(postId)) return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null || !allowed(actor, "notifications.follow"))
@@ -235,7 +239,7 @@ export const room: Room = {
           values (${actor.personId}, ${postId}, ${yes("edits")}, ${yes("layers")}, ${yes("related")})
         `;
       }
-      return c.redirect(`/posts/${postId}`, 303);
+      return c.redirect(await postAddress(kit.db, postId), 303);
     });
   },
 };

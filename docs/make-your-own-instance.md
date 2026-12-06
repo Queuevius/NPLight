@@ -8,7 +8,7 @@ language. This page is where to start.
 ## The rules every copy keeps
 
 - A wiki post has the same post number on every copy, whatever its kind (Subject, Problem,
-  Idea...). Post 123 on one copy is post 123 on all of them.
+  Idea...). Post 123 on one copy is post 123 on all of them. See post-numbers.md.
 - Copies look and work like needpedia.org first. Improvements come after, and each copy is free
   to make them.
 - Copies don't each back up all of every other copy's data; the network shares that work out.
@@ -31,6 +31,7 @@ language. This page is where to start.
 
 - post-text.md: what post text may contain and how it is cleaned.
 - post-form.md: the new and edit post form, its fields and the name search.
+- post-numbers.md: how posts get the number in their address, and the plan for a network.
 
 More of these are added as each page is rebuilt.
 

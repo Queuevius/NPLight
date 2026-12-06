@@ -49,7 +49,7 @@ export const room: Room = {
           <ul class="post-list">
             {posts.map((p) => (
               <li>
-                <a href={`/admin/posts/${p.id}`}>{p.title}</a>
+                <a href={`/admin/posts/${p.number}`}>{p.title}</a>
                 <div class="meta">
                   {p.type}
                   {p.switchedOff ? ", disabled" : ""}
@@ -77,9 +77,9 @@ export const room: Room = {
           </p>
           <h1>Edit {post.title}</h1>
           <p>
-            <a href={`/posts/${post.id}`}>Open the post</a>
+            <a href={`/posts/${post.number}`}>Open the post</a>
           </p>
-          <form method="post" action={`/admin/posts/${post.id}`}>
+          <form method="post" action={`/admin/posts/${post.number}`}>
             {master ? <Check label="Disabled" name="off" checked={post.switchedOff} /> : null}
             <Check label="Editing disabled" name="editing" checked={post.editingOff} />
             <Check label="Layering disabled" name="layers" checked={post.layersOff} />
@@ -106,7 +106,7 @@ export const room: Room = {
         editing: yes("editing"),
         layers: yes("layers"),
       });
-      return c.redirect(`/admin/posts/${post.id}`, 303);
+      return c.redirect(`/admin/posts/${post.number}`, 303);
     });
   },
 };

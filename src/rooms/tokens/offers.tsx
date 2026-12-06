@@ -8,7 +8,7 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
-import { openPost } from "../posts/offers.tsx";
+import { openPost, postAddress } from "../posts/offers.tsx";
 
 export const TOKEN_KINDS = ["note", "question", "debate"] as const;
 export type TokenKind = (typeof TOKEN_KINDS)[number];
@@ -203,7 +203,7 @@ export const room: Room = {
       const body = (
         <article class="card">
           <div class="toolbar">
-            <a class="button button-main small" href={`/posts/${post.id}`}>
+            <a class="button button-main small" href={`/posts/${post.number}`}>
               Back
             </a>
           </div>
@@ -211,7 +211,7 @@ export const room: Room = {
             <b>{TOKEN_NAMES[token.kind]}</b>
           </h1>
           <p class="meta">
-            On <a href={`/posts/${post.id}`}>{post.title}</a>, by {names.get(token.personId)}
+            On <a href={`/posts/${post.number}`}>{post.title}</a>, by {names.get(token.personId)}
           </p>
           {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
           {token.body === "" && actor.personId !== token.personId ? (
@@ -331,7 +331,7 @@ export const room: Room = {
       if (!allowed(actor, "tokens.edit-own", { ownerId: token.personId, members: [] }))
         return c.redirect(`/tokens/${token.id}`, 303);
       await kit.db.sql`update tokens_tokens set deleted_at = now() where id = ${token.id}`;
-      return c.redirect(`/posts/${token.postId}`, 303);
+      return c.redirect(await postAddress(kit.db, token.postId), 303);
     });
   },
 };

@@ -128,9 +128,9 @@ test("the Problem page and its Ideas list work like the old site's", async () =>
     let search = await open(base, dana, ideasList);
     assert.match(search, /11 posts and 0 users found/);
     assert.match(search, /<b>Search<\/b>/);
-    const first =
-      /class="card result"><a class="result-points" href="#rate-([0-9a-z]{26})">5</.exec(search);
-    assert.equal(first?.[1], ideas[10]);
+    const first = search.split('class="card result"')[1] ?? "";
+    assert.match(first, /<a class="result-points" href="#rate-[0-9a-z]{26}">5</);
+    assert.match(first, new RegExp(`class="result-link" href="/posts/${ideas[10] ?? ""}"`));
     // Ten a page, then page 2.
     assert.equal((search.match(/class="card result"/g) ?? []).length, 10);
     search = await open(base, dana, `${ideasList}&posts=2`);

@@ -173,18 +173,20 @@ for (const p of oldPosts) {
   const body = postHtml(rich.get(`Post:${num(p["id"])}`) ?? "", tokenIds);
   await sql`
     insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at, updated_at,
-      deleted_at, private, curated, group_id, switched_off, editing_off, layers_off, old_number)
+      deleted_at, private, curated, group_id, switched_off, editing_off, layers_off, old_number,
+      number)
     values (${idFor("post", num(p["id"]))}, ${home}, ${who(p["user_id"]) ?? ""}, ${type}, ${parent},
       ${str(p["title"])}, ${body}, ${p["created_at"] as Date}, ${p["updated_at"] as Date},
       ${(p["deleted_at"] as Date | null) ?? null}, ${p["private"] === true}, ${p["curated"] === true},
       ${groupOf(p["group_id"])}, ${p["disabled"] === true}, ${p["editing_disabled"] === true},
-      ${p["layering_disabled"] === true}, ${num(p["id"])})
+      ${p["layering_disabled"] === true}, ${num(p["id"])},
+      ${String(num(p["id"]))})
     on conflict (id) do update set post_type = excluded.post_type, parent_id = excluded.parent_id,
       title = excluded.title, body = excluded.body, updated_at = excluded.updated_at,
       deleted_at = excluded.deleted_at, private = excluded.private, curated = excluded.curated,
       group_id = excluded.group_id, switched_off = excluded.switched_off,
       editing_off = excluded.editing_off, layers_off = excluded.layers_off,
-      old_number = excluded.old_number`;
+      old_number = excluded.old_number, number = excluded.number`;
   add(`${type} posts`);
 }
 

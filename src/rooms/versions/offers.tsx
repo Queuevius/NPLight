@@ -6,7 +6,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { openPost, PostText } from "../posts/offers.tsx";
+import { openPost, postAddress, PostText } from "../posts/offers.tsx";
 
 export type Version = {
   id: string;
@@ -126,7 +126,7 @@ export function PreviousEditions(props: {
                 ) : (
                   <form
                     method="post"
-                    action={`/posts/${v.postId}/restore/${v.id}`}
+                    action={`${props.back}/restore/${v.id}`}
                     onsubmit="return confirm('Are you sure you want to restore this version?')"
                   >
                     <button class="button button-plain" type="submit" title="restore post version">
@@ -206,7 +206,7 @@ export const room: Room = {
               {i === 0 ? " (current)" : ""}
             </div>
             {canRestore && i > 0 ? (
-              <form method="post" action={`/posts/${v.postId}/restore/${v.id}`}>
+              <form method="post" action={`/posts/${post.number}/restore/${v.id}`}>
                 <Button label="Restore this version" kind="plain" />
               </form>
             ) : null}
@@ -217,7 +217,7 @@ export const room: Room = {
         <>
           <h1>History</h1>
           <p>
-            <a href={`/posts/${list[0]?.postId ?? ""}`}>Back to the post</a>
+            <a href={`/posts/${post.number}`}>Back to the post</a>
           </p>
           <ul class="post-list">{rows}</ul>
         </>
@@ -243,7 +243,7 @@ export const room: Room = {
       `;
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("versions.delete-asked", by, null, { versionId: v.id, reason });
-      return c.redirect(`/posts/${v.postId}`, 303);
+      return c.redirect(await postAddress(kit.db, v.postId), 303);
     });
 
     router.get("/:id", async (c) => {

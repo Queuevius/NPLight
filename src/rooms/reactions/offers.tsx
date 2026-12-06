@@ -5,6 +5,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
+import { postAddress, postIdFor } from "../posts/offers.tsx";
 
 export type Summary = {
   average: number | null;
@@ -275,7 +276,6 @@ export async function myItemFlags(
 export const room: Room = {
   key: "reactions",
   mount(router, kit) {
-    const back = (id: string) => `/posts/${id}`;
     const save = async (postId: string, personId: string, change: string, score?: number) => {
       await kit.db.sql`
         insert into reactions_given (post_id, person_id) values (${postId}, ${personId})
@@ -301,7 +301,7 @@ export const room: Room = {
 
     // A flag on a comment or an old version, for the admins.
     router.post("/:postId/item/:kind/:itemId", async (c) => {
-      const postId = c.req.param("postId");
+      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
       const kind = c.req.param("kind");
       const itemId = c.req.param("itemId");
       if (!isId(postId) || !isId(itemId) || (kind !== "comment" && kind !== "version"))
@@ -321,11 +321,14 @@ export const room: Room = {
       await kit.events.emit("reactions.item-flagged", by, null, { postId, kind, itemId, reason });
       const back =
         typeof form["back"] === "string" && form["back"].startsWith("/") ? form["back"] : "";
-      return c.redirect(back !== "" && !back.startsWith("//") ? back : `/posts/${postId}`, 303);
+      return c.redirect(
+        back !== "" && !back.startsWith("//") ? back : await postAddress(kit.db, postId),
+        303,
+      );
     });
 
     router.post("/:postId/:what", async (c) => {
-      const postId = c.req.param("postId");
+      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
       const what = c.req.param("what");
       if (!isId(postId)) return c.notFound();
       const actor = await actorOf(kit.db, c);
@@ -365,7 +368,7 @@ export const room: Room = {
       // A list page, such as search results, can ask to come back to itself.
       const to = typeof form["back"] === "string" ? form["back"] : "";
       if (to.startsWith("/") && !to.startsWith("//")) return c.redirect(to, 303);
-      return c.redirect(back(postId), 303);
+      return c.redirect(await postAddress(kit.db, postId), 303);
     });
   },
 };
