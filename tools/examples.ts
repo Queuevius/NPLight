@@ -474,6 +474,19 @@ await post(
   "A quick share: there are dozens of public fruit trees around #PDX. Example Quick share post.",
 );
 
+await post(
+  ada,
+  "have",
+  "Extra garden tools",
+  "Example Have post: two shovels and a rake to lend. #garden",
+);
+await post(
+  ben,
+  "want",
+  "A bike pump",
+  "Example Want post: looking to borrow a bike pump for a day.",
+);
+
 // Ratings: the land trust idea ranks first, then the hotline, then vouchers.
 for (const [who, id, score] of [
   [ada, trust, "5"],

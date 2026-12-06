@@ -17,6 +17,7 @@ import {
   Letter,
   NoPicture,
   STAMP,
+  TextArea,
 } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
 import {
@@ -61,12 +62,27 @@ export const MAX_BODY_SHOWN = 2000;
 // Comments shown at a time; Load more shows this many more.
 const COMMENT_PAGE = 5;
 
+// Posts on one Have or Want page, as on the old site.
+const HAVE_PAGE = 10;
+
+// A list address a form may send people back to: a Have or Want page.
+function listBack(back: string): string | null {
+  return /^\/posts\/(have|want)(\?[a-zA-Z0-9=&_-]*)?$/.test(back) ? back : null;
+}
+
+// A day as the old post list writes it: 06-12-2026.
+function dayMonthYear(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(at.getDate())}-${two(at.getMonth() + 1)}-${at.getFullYear()}`;
+}
+
 // Pictures: at most this many per post, each at most this big, JPEG or PNG only.
 export const MAX_PICTURES = 20;
 export const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 
 // The kinds of post, and which kind each must sit under (null means it stands alone).
-export const TYPES = ["subject", "problem", "idea", "quick", "layer"] as const;
+// Have and Want posts stand alone too: things a person has to offer or is looking for.
+export const TYPES = ["subject", "problem", "idea", "quick", "layer", "have", "want"] as const;
 export type PostType = (typeof TYPES)[number];
 const NEEDS: Record<PostType, PostType | "any" | null> = {
   subject: null,
@@ -74,6 +90,8 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
   idea: "problem",
   quick: null,
   layer: "any",
+  have: null,
+  want: null,
 };
 const TYPE_NAMES: Record<PostType, string> = {
   subject: "Subject",
@@ -81,6 +99,8 @@ const TYPE_NAMES: Record<PostType, string> = {
   idea: "Idea",
   quick: "Quick share",
   layer: "Layer",
+  have: "Have",
+  want: "Want",
 };
 export const LAYER_KINDS = ["discussion", "expert", "lived", "identity", "nvc"] as const;
 const LAYER_NAMES: Record<string, string> = {
@@ -466,6 +486,8 @@ async function setPeople(db: Database, postId: string, role: string, ids: string
 // What this person may do to a post's words.
 function editRight(actor: Actor, post: Post, editors: string[]): boolean {
   if (post.editingOff) return allowed(actor, "posts.admin-edit");
+  if (post.type === "have" || post.type === "want")
+    return allowed(actor, "posts.edit-own", { ownerId: post.ownerId, members: [] });
   if (post.curated)
     return allowed(actor, "posts.edit-curated", { ownerId: post.ownerId, members: editors });
   if (post.private) return allowed(actor, "posts.edit-own", { ownerId: post.ownerId, members: [] });
@@ -880,12 +902,15 @@ function PostForm(props: {
   const v = props.values;
   const isNew = props.postId === undefined;
   const subjectBox = type === "subject" && (isNew || (props.owner ?? false));
-  const pickType = isNew && type !== "layer";
+  // Have and Want posts: no type picker, no private or curated ticks, no Resources (old form).
+  const solo = type === "have" || type === "want";
+  const pickType = isNew && type !== "layer" && !solo;
   // On a new post the writer starts in both lists, as on the old site.
   const withMe = (names: string | undefined) =>
     isNew && (names ?? "").trim() === "" ? (props.me ?? "") : (names ?? "");
   // Resources: on a new post only for Ideas and Quick Shares; when editing, every kind but Problems.
-  const resources = isNew ? pickType || type === "idea" || type === "quick" : type !== "problem";
+  const resources =
+    !solo && (isNew ? pickType || type === "idea" || type === "quick" : type !== "problem");
   const option = (p: { id: string; title: string }, chosen: string | undefined) => (
     <option value={p.id} selected={p.id === chosen}>
       {p.title}
@@ -1348,13 +1373,15 @@ async function commentsOf(
 }
 
 // The Search page's choices, as the old site lists them. Kinds this copy does not have yet
-// (map posts, social media, have, want, task cards) are left out.
+// (map posts, social media, task cards) are left out.
 const SEARCH_TYPES: [string, string][] = [
   ["All Wiki Posts", "All Wiki Posts"],
   ["Subject", "subject"],
   ["Problem", "problem"],
   ["Idea", "idea"],
   ["Layer", "layer"],
+  ["Have", "have"],
+  ["Want", "want"],
   ["Quick Share", "quick"],
   ["All", "All"],
 ];
@@ -1751,6 +1778,8 @@ const OLD_TYPES: Record<PostType, string> = {
   idea: "idea",
   quick: "quick_share",
   layer: "layer",
+  have: "have",
+  want: "want",
 };
 
 export function oldTypeOf(type: PostType): string {
@@ -2395,6 +2424,180 @@ export const room: Room = {
       return c.redirect(`/posts/${number}${note}`, 303);
     });
 
+    // The old site's Have and Want pages (posts/have and posts/want): one person's Have or Want
+    // posts, newest first, 10 a page, each shown as the old site's post list shows it. ?uuid=
+    // picks the person (here, their ID); without it, the signed-in person's own.
+    for (const kind of ["have", "want"] as const) {
+      router.get(`/${kind}`, async (c) => {
+        const actor = await actorOf(kit.db, c);
+        const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+        const personId = uuid === "" ? actor.personId : uuid;
+        if (personId === null) return c.redirect("/accounts/sign-in", 303);
+        if (uuid !== "" && (await nameOf(kit.db, uuid)) === null) return c.notFound();
+        const page = Math.max(1, Math.min(1000, Number(c.req.query("page")) || 1));
+        const rows = await kit.db.sql<Row[]>`
+          select * from posts_posts
+          where owner_id = ${personId} and post_type = ${kind} and deleted_at is null
+          order by created_at desc
+        `;
+        const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
+        const shown = rows.slice((page - 1) * HAVE_PAGE, page * HAVE_PAGE).map(fromRow);
+        const me = actor.personId;
+        const canWrite = allowed(actor, "posts.create") && me !== null;
+        const query = (n: number) => {
+          const q = new URLSearchParams();
+          if (uuid !== "") q.set("uuid", uuid);
+          if (n > 1) q.set("page", String(n));
+          const s = q.toString();
+          return `/posts/${kind}${s === "" ? "" : `?${s}`}`;
+        };
+        const here = query(page);
+        const cards = [];
+        for (const p of shown) {
+          const comments = await commentsOf(kit.db, p.id, COMMENT_PAGE);
+          const names = await namesFor(kit.db, [
+            p.ownerId,
+            ...comments.entries.map((x) => x.personId),
+            ...(me === null ? [] : [me]),
+          ]);
+          const gNames = await groupNames(
+            kit.db,
+            comments.entries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
+          );
+          const summary = await summaryOf(kit.db, p.id, me);
+          const tags = await tagsOf(kit.db, p.id);
+          const pictures = await picturesOf(kit.db, p.id);
+          const mine = me !== null && p.ownerId === me;
+          cards.push(
+            <div class="card list-post" id={`post-${p.id}`}>
+              <div class="list-post-top">
+                <a class="list-post-link" href={`/posts/${p.number}`}>
+                  <h2>
+                    <span class={`kind-${p.type}`}>{TYPE_NAMES[p.type]}: </span>
+                    <span class="list-post-title">{cut(p.title, 25)}</span>
+                  </h2>
+                  <em>Author: {names.get(p.ownerId) ?? "someone"}</em>
+                  <br />
+                  <em>{dayMonthYear(p.createdAt)}</em>
+                </a>
+                {mine ? (
+                  <form method="post" action={`/posts/${p.number}/delete`}>
+                    <Hidden name="back" value={here} />
+                    <button
+                      class="trash-plain"
+                      type="submit"
+                      title="Delete this post"
+                      onclick="return confirm('All comments and other activity related to this post will be deleted')"
+                    >
+                      <Icon name="trash-alt" label="Delete this post" />
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+              {tags.length === 0 ? null : (
+                <p>
+                  Tags:{" "}
+                  {tags.map((tag, i) => (
+                    <>
+                      {i === 0 ? "" : ", "}
+                      <a href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+                    </>
+                  ))}
+                </p>
+              )}
+              <Body body={p.body} />
+              <div class="list-post-pictures">
+                {pictures.map((x, i) => (
+                  <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
+                ))}
+              </div>
+              <div class="list-post-flags">
+                {mine && !p.editingOff ? <a href={`/posts/${p.number}/edit`}>Edit</a> : null}
+                {summary.mine.flagged ? (
+                  <form method="post" action={`/reactions/${p.id}/unflag`}>
+                    <button class="button button-main" type="submit" title="Un-Flag this post">
+                      <Icon name="flag" label="Un-Flag this post" />
+                    </button>
+                  </form>
+                ) : (
+                  <a
+                    class="button button-plain"
+                    href={`/posts/${p.number}#flag-post`}
+                    title="Flag this post"
+                  >
+                    <Icon name="flag-checkered" label="Flag this post" />
+                  </a>
+                )}
+                <span>{summary.flags}</span>
+              </div>
+              {canWrite ? (
+                <form class="add-form" method="post" action={`/posts/${p.number}/comment`}>
+                  <Hidden name="back" value={here} />
+                  <TextArea label="Add Comment" name="body" quiet id={`add-comment-${p.number}`} />
+                  <Button label="Submit" />
+                </form>
+              ) : null}
+              <Thread
+                names={names}
+                groupNames={gNames}
+                me={me}
+                canWrite={canWrite}
+                entries={comments.entries}
+                placeholder="Add Comment"
+                flagged={await myItemFlags(kit.db, p.id, me)}
+                flagCounts={await itemFlagCounts(kit.db, p.id)}
+                noAddBox
+                urls={{
+                  add: `/posts/${p.number}/comment`,
+                  edit: (id) => `/posts/${p.number}/comment/${id}/edit`,
+                  remove: (id) => `/posts/${p.number}/comment/${id}/delete`,
+                  flag: (id) => `/reactions/${p.id}/item/comment/${id}`,
+                  unflag: (id) => `/reactions/${p.id}/item/comment/${id}/unflag`,
+                }}
+              />
+              {comments.total > COMMENT_PAGE ? (
+                <a class="load-more" href={`/posts/${p.number}?comments=2#comments`}>
+                  Load more
+                </a>
+              ) : null}
+            </div>,
+          );
+        }
+        const body = (
+          <div class="list-page">
+            {uuid === "" ? (
+              <div class="list-page-add">
+                <a class="button button-main" href={`/posts/new?type=${kind}`}>
+                  Add New Post
+                </a>
+              </div>
+            ) : null}
+            {cards}
+            {rows.length === 0 ? <h5 class="center not-posted">Not posted yet</h5> : null}
+            {pages > 1 ? (
+              <nav class="pager">
+                {page > 1 ? (
+                  <>
+                    <a href={query(1)}>&laquo; First</a> <a href={query(page - 1)}>&lsaquo; Prev</a>
+                  </>
+                ) : null}
+                {Array.from({ length: pages }, (_, i) => i + 1).map((n) =>
+                  n === page ? <span class="pager-here">{n}</span> : <a href={query(n)}>{n}</a>,
+                )}
+                {page < pages ? (
+                  <>
+                    <a href={query(page + 1)}>Next &rsaquo;</a>{" "}
+                    <a href={query(pages)}>Last &raquo;</a>
+                  </>
+                ) : null}
+              </nav>
+            ) : null}
+          </div>
+        );
+        return screen(c, kit, TYPE_NAMES[kind], body);
+      });
+    }
+
     router.get("/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
       const v = viewerOf(actor);
@@ -2503,9 +2706,11 @@ export const room: Room = {
               : `/posts?type=${post.type}`;
       const shownTitle = shownTr === null ? post.title : shownTr.title;
       const shownBody = shownTr === null ? post.body : shownTr.body;
-      // Problem and Layer pages use the old site's older post page, not the Subject one (its show
-      // view). A layer shows its main post's title on top, then "Layer" and its own title.
-      if (post.type === "problem" || isLayer) {
+      // Problem, Layer, Have and Want pages use the old site's older post page, not the Subject
+      // one (its show view). A layer shows its main post's title on top, then "Layer" and its own
+      // title. Have and Want: Back to the search, only the writer's Edit, no Ideas, no Layers.
+      const solo = post.type === "have" || post.type === "want";
+      if (post.type === "problem" || isLayer || solo) {
         const subject = trail.find((p) => p.type === "subject") ?? null;
         const older = (
           <>
@@ -2529,44 +2734,54 @@ export const room: Room = {
             <div class="card">
               <div class="toolbar">
                 <a class="button button-main small" href={backHref}>
-                  {isLayer ? "Back" : "back"}
+                  {post.type === "problem" ? "back" : "Back"}
                 </a>
-                <div class="toolbar-end">
-                  {isLayer ? null : (
-                    <a class="older-ideas" href={`/posts/${post.number}/ideas`} title="Ideas">
-                      <Icon name="idea-old" label="Ideas" />
-                    </a>
-                  )}
-                  {!signedIn ? null : isLayer ? (
-                    post.editingOff ? (
+                {solo ? (
+                  <div class="toolbar-end">
+                    {signedIn && !post.editingOff && post.ownerId === actor.personId ? (
+                      <a class="button button-main small" href={`/posts/${post.number}/edit`}>
+                        Edit
+                      </a>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div class="toolbar-end">
+                    {isLayer ? null : (
+                      <a class="older-ideas" href={`/posts/${post.number}/ideas`} title="Ideas">
+                        <Icon name="idea-old" label="Ideas" />
+                      </a>
+                    )}
+                    {!signedIn ? null : isLayer ? (
+                      post.editingOff ? (
+                        <span
+                          class="button button-main small disabled"
+                          title="Editing disabled by Admins"
+                        >
+                          Edit
+                        </span>
+                      ) : post.ownerId === actor.personId ? (
+                        <a class="button button-main small" href={`/posts/${main.number}/edit`}>
+                          Edit
+                        </a>
+                      ) : null
+                    ) : main.editingOff ? (
                       <span
                         class="button button-main small disabled"
                         title="Editing disabled by Admins"
                       >
                         Edit
                       </span>
-                    ) : post.ownerId === actor.personId ? (
-                      <a class="button button-main small" href={`/posts/${main.number}/edit`}>
+                    ) : canEdit ? (
+                      <a class="button button-main small" href={`/posts/${post.number}/edit`}>
                         Edit
                       </a>
-                    ) : null
-                  ) : main.editingOff ? (
-                    <span
-                      class="button button-main small disabled"
-                      title="Editing disabled by Admins"
-                    >
-                      Edit
-                    </span>
-                  ) : canEdit ? (
-                    <a class="button button-main small" href={`/posts/${post.number}/edit`}>
-                      Edit
-                    </a>
-                  ) : null}
-                  <LayerMenu main={main} onLayer={isLayer} layers={layers} />
-                </div>
+                    ) : null}
+                    <LayerMenu main={main} onLayer={isLayer} layers={layers} />
+                  </div>
+                )}
               </div>
             </div>
-            {isLayer ? (
+            {solo ? null : isLayer ? (
               <h1 class="older-layer-head">Layer</h1>
             ) : (
               <div class="card">
@@ -3286,6 +3501,8 @@ export const room: Room = {
         title: post.title,
         skip: told,
       });
+      const back = listBack(text(form, "back"));
+      if (back !== null) return c.redirect(`${back}#post-${post.id}`, 303);
       return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
@@ -3365,7 +3582,8 @@ export const room: Room = {
       await kit.events.emit("posts.deleted", by(actor), makeRef(post.home, post.id), {
         title: post.title,
       });
-      return c.redirect("/posts", 303);
+      const form = await c.req.parseBody();
+      return c.redirect(listBack(text(form, "back")) ?? "/posts", 303);
     });
   },
 };

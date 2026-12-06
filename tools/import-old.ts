@@ -54,6 +54,8 @@ const TYPES: Record<string, string> = {
   idea: "idea",
   layer: "layer",
   quick_share: "quick",
+  have: "have",
+  want: "want",
 };
 
 type Row = Record<string, unknown>;

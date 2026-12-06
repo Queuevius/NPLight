@@ -6,7 +6,7 @@ Needpedia, in any language, should accept the same fields and behave the same wa
 ## Fields sent
 
 - title: the post's title.
-- type: subject, problem, idea, quick or layer (only on a new post).
+- type: subject, problem, idea, quick, layer, have or want (only on a new post).
 - subject_id, problem_id: the post a new Problem or Idea goes under.
 - body: the post text as HTML, cleaned on save (see post-text.md).
 - pictures: picture files, JPEG or PNG.
@@ -27,3 +27,15 @@ Needpedia, in any language, should accept the same fields and behave the same wa
 - The editor toolbar: bold, italic, underline, link, strikethrough, font size, lists,
   paragraph (align, outdent, indent), undo, redo. When editing it adds the N, ? and D token
   buttons and Picture, which sends the picture to POST /posts/ID/text-picture.
+
+## Have and Want posts
+
+- A new Have or Want post comes from /posts/new?type=have (or want): no "This post is about:",
+  no private or curated ticks, no Resources, when new or when editing. Only the writer edits.
+- The post opens on the older post page: Back goes to the search set to that kind; no Ideas,
+  no Layers.
+- GET /posts/have and /posts/want list one person's posts of that kind, newest first, 10 a page
+  (?page=N). ?uuid=PERSON-ID shows that person's; without it, the signed-in person's own, with
+  Add New Post. Each post shows as the old post list does, with a comment box.
+- A comment or delete sent from those pages carries back=/posts/have (or want, with its
+  ?uuid= and ?page=) and returns there; nothing else is accepted as back.

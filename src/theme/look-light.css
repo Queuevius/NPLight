@@ -3599,3 +3599,66 @@ a.pill:hover {
 .fedi-pages strong {
   margin-inline: var(--space-1);
 }
+
+/* The old site's Have and Want pages: a narrower column, Add New Post on the right, then each
+   post as the old post list shows it (heading link, author and day, text, flag, comments). */
+.list-page {
+  max-inline-size: 75%;
+  margin: 0 auto;
+}
+
+.list-page-add {
+  text-align: end;
+  margin-block-end: var(--space-2);
+}
+
+.list-post-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.list-post-link,
+.list-post-link:hover {
+  text-decoration: none;
+}
+
+.list-post-link em {
+  color: var(--color-text);
+}
+
+.list-post-title {
+  color: var(--color-text);
+}
+
+.list-post-pictures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.list-post-pictures img {
+  max-inline-size: 100%;
+}
+
+.list-post-flags {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block: var(--space-2);
+}
+
+.not-posted {
+  color: var(--color-warning);
+}
+
+.pager a,
+.pager .pager-here {
+  margin-inline: var(--space-1);
+}
+
+@media (max-width: 760px) {
+  .list-page {
+    max-inline-size: 100%;
+  }
+}
