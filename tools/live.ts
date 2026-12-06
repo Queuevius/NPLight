@@ -2,7 +2,7 @@
 // server whose data is kept in a folder, so accounts and posts survive a restart.
 // Use: node tools/live.ts DATA_FOLDER   (build first; stop with Control+C, data is kept)
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const DB_PORT = 55432;
@@ -79,6 +79,16 @@ const stop = (): void => {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
+// The AI key: NP_AI_KEY, or the file ai-key in the data folder (kept out of GitHub).
+let aiKey = process.env["NP_AI_KEY"] ?? "";
+if (aiKey === "" && existsSync(resolve(folder, "ai-key"))) {
+  try {
+    aiKey = readFileSync(resolve(folder, "ai-key"), "utf8").trim();
+  } catch {
+    console.log("The ai-key file could not be read; the copies run without AI.");
+  }
+}
+
 for (const c of COPIES) {
   // Copy A can have a public address, such as l.needpedia.org, set in NP_A_URL.
   const fromEnv = c.name === "a" ? process.env["NP_A_URL"] : process.env["NP_B_URL"];
@@ -93,7 +103,7 @@ for (const c of COPIES) {
       NP_DATABASE_URL: `postgres://${user}@127.0.0.1:${DB_PORT}/${c.db}`,
       NP_LOOK: "light",
       NP_FILES_DIR: resolve(folder, `files-${c.name}`),
-      NP_AI_KEY: process.env["NP_AI_KEY"] ?? "",
+      NP_AI_KEY: aiKey,
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

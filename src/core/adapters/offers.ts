@@ -47,8 +47,11 @@ export type AiMessage = { role: "user" | "assistant"; text: string };
 
 export type AiRequest = { system: string; messages: AiMessage[] };
 
+// What one reply cost: in dollars, and the words-pieces (tokens) the AI wrote.
+export type AiReply = { text: string; cost: number; written: number };
+
 export interface AiService {
-  reply(r: AiRequest): Promise<{ text: string; cost: number }>;
+  reply(r: AiRequest): Promise<AiReply>;
 }
 
 export type Adapters = {
@@ -181,7 +184,7 @@ export function standInAdapters(): StandIns {
   };
 
   const ai: AiService = {
-    reply(r: AiRequest): Promise<{ text: string; cost: number }> {
+    reply(r: AiRequest): Promise<AiReply> {
       aiRequests.push({
         system: r.system,
         messages: r.messages.map((m) => ({ role: m.role, text: m.text })),
@@ -190,10 +193,8 @@ export function standInAdapters(): StandIns {
         if (m.role === "user") return m.text;
         return prev;
       }, undefined);
-      return Promise.resolve({
-        text: "Stand-in reply to: " + (lastUser ?? ""),
-        cost: 0,
-      });
+      const text = "Stand-in reply to: " + (lastUser ?? "");
+      return Promise.resolve({ text, cost: 0, written: text.split(" ").length });
     },
   };
 
@@ -253,7 +254,7 @@ const AI_PRICE_OUT = 5;
 
 export function claudeAi(key: string): AiService {
   return {
-    async reply(r: AiRequest): Promise<{ text: string; cost: number }> {
+    async reply(r: AiRequest): Promise<AiReply> {
       const res = await fetch(AI_ADDRESS, {
         method: "POST",
         headers: {
@@ -278,16 +279,57 @@ export function claudeAi(key: string): AiService {
       const used = data.usage ?? {};
       const cost =
         ((used.input_tokens ?? 0) * AI_PRICE_IN + (used.output_tokens ?? 0) * AI_PRICE_OUT) / 1e6;
-      return { text, cost };
+      return { text, cost, written: used.output_tokens ?? 0 };
     },
   };
 }
 
-// The real AI when a key is set, the stand-in on the test rig, else none.
-export function aiFor(key: string, testRig: boolean): AiService | null {
+// Any AI model reached through OpenRouter with this copy's OpenRouter key (it starts sk-or-).
+// OpenRouter says what each reply cost, so no prices are kept here.
+const ROUTER_ADDRESS = "https://openrouter.ai/api/v1/chat/completions";
+export const ROUTER_MODEL = "anthropic/claude-haiku-5.5";
+
+export function routerAi(key: string, model: string): AiService {
+  return {
+    async reply(r: AiRequest): Promise<AiReply> {
+      const res = await fetch(ROUTER_ADDRESS, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${key}`,
+          "x-title": "Needpedia",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4000,
+          usage: { include: true },
+          messages: [
+            { role: "system", content: r.system },
+            ...r.messages.map((m) => ({ role: m.role, content: m.text })),
+          ],
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!res.ok) throw new Error(`AI service said ${res.status}`);
+      const data = (await res.json()) as {
+        choices?: { message?: { content?: string } }[];
+        usage?: { completion_tokens?: number; cost?: number };
+      };
+      const text = data.choices?.[0]?.message?.content ?? "";
+      const used = data.usage ?? {};
+      return { text, cost: used.cost ?? 0, written: used.completion_tokens ?? 0 };
+    },
+  };
+}
+
+// The real AI when a key is set (OpenRouter for an OpenRouter key, else Claude), the stand-in
+// on the test rig, else none.
+export function aiFor(key: string, testRig: boolean, model = ""): AiService | null {
+  if (key.startsWith("sk-or-")) return routerAi(key, model || ROUTER_MODEL);
   if (key !== "") return claudeAi(key);
   return testRig ? standInAdapters().ai : null;
 }
 
-// The outside AI helper needpedia.org opens (its greeter), used when a copy names none of its own.
-export const DEFAULT_CHATBOT = "https://needpedia-greeter-production.vercel.app/";
+// needpedia.org's outside AI helper (its greeter). A copy uses its own helper unless a
+// setting names an outside one.
+export const OLD_SITE_CHATBOT = "https://needpedia-greeter-production.vercel.app/";

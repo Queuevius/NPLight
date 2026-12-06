@@ -1,7 +1,7 @@
 // Copies content from an old Needpedia (Rails) database into this copy: people, groups, posts
 // (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
 // versions, delete requests, tokens and their replies, who may see private posts, tracking, the
-// User Survey, and Time Gigs with their time credit.
+// User Survey, Time Gigs with their time credit, and the AI helper's chats, credits and prompts.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
@@ -611,6 +611,65 @@ for (const t of await rows(
     on conflict (id) do nothing`;
   add("time credit moves");
 }
+// The AI helper: each helper's instructions (every version), the chats people and visitors had
+// with it, and the AI credits each person had left. Visitors' credits stay behind: the old site
+// knew visitors by their internet address, which this copy does not use.
+for (const p of await rows(
+  "ai_prompts",
+  () => old`select id, ai_type, description, version, active, created_at from ai_prompts`,
+)) {
+  await sql`
+    insert into assistants_prompts (id, helper, version, body, active, at)
+    values (${idFor("ai-prompt", num(p["id"]))}, ${str(p["ai_type"])}, ${num(p["version"])},
+      ${str(p["description"])}, ${p["active"] === true}, ${p["created_at"] as Date})
+    on conflict do nothing`;
+  add("AI prompts");
+}
+const chatIds = new Set<number>();
+for (const t of await rows(
+  "chat_threads",
+  () => old`select t.id, t.title, t.last_message, t.user_id, t.assistant_name, t.created_at, t.updated_at,
+    g.uuid as guest from chat_threads t left join guests g on g.id = t.guest_id`,
+)) {
+  const pid = t["user_id"] === null ? null : who(t["user_id"]);
+  const guest = t["guest"] === null ? null : str(t["guest"]);
+  if (pid === null && guest === null) continue;
+  await sql`
+    insert into assistants_threads (id, person_id, old_guest, assistant, title, last_message, created_at, updated_at)
+    values (${idFor("chat-thread", num(t["id"]))}, ${pid}, ${pid === null ? guest : null},
+      ${str(t["assistant_name"])}, ${str(t["title"]).slice(0, 300)}, ${str(t["last_message"])},
+      ${t["created_at"] as Date}, ${t["updated_at"] as Date})
+    on conflict (id) do update set title = excluded.title, last_message = excluded.last_message,
+      updated_at = excluded.updated_at`;
+  chatIds.add(num(t["id"]));
+  add("AI chats");
+}
+for (const m of await rows(
+  "chat_messages",
+  () =>
+    old`select id, chat_thread_id, role, content, ip_address, created_at from chat_messages order by id`,
+)) {
+  if (!chatIds.has(num(m["chat_thread_id"])) || str(m["content"]) === "") continue;
+  await sql`
+    insert into assistants_messages (id, thread_id, role, body, ip, at)
+    values (${idFor("chat-message", num(m["id"]))}, ${idFor("chat-thread", num(m["chat_thread_id"]))},
+      ${str(m["role"]) || "user"}, ${str(m["content"])}, ${str(m["ip_address"])}, ${m["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("AI chat messages");
+}
+for (const k of await rows(
+  "ai_tokens",
+  () => old`select distinct on (user_id) user_id, tokens_count from ai_tokens
+    where user_id is not null order by user_id, id desc`,
+)) {
+  const pid = who(k["user_id"]);
+  if (pid === null) continue;
+  await sql`
+    insert into assistants_credits (holder, credits) values (${`p${pid}`}, ${num(k["tokens_count"] ?? 0)})
+    on conflict (holder) do nothing`;
+  add("AI credit balances");
+}
+
 // Everyone here gets the one free credit the old site gave at sign-up, if they have none yet.
 const freeCredits = await sql`
   insert into bartering_credits (id, recipient_id, actor_id, kind, amount)

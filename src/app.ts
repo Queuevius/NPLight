@@ -151,7 +151,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     events,
     adminRecord,
     files: filesFor(settings.filesDir),
-    ai: aiFor(settings.aiKey, settings.testRig),
+    ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
   };

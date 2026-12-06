@@ -27,7 +27,8 @@ export type Kit = {
   ai: AiService | null;
   // Following people on other servers (Mastodon and other Needpedia copies).
   fediverse: Fediverse;
-  // The outside AI helper's address: for signed-in people, and for visitors.
+  // An outside AI helper's address, for signed-in people and for visitors; empty for this
+  // copy's own helper (the assistants room).
   chatbot: { member: string; guest: string };
 };
 

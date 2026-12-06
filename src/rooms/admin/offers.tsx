@@ -25,6 +25,20 @@ export const room: Room = {
               <a href="/moderation/words">Banned Terms</a>
               <div class="meta">Words that can't be posted anywhere on the site.</div>
             </li>
+            {master ? (
+              <>
+                <li>
+                  <a href="/assistants/admin">Conversations</a>
+                  <div class="meta">Every chat with the AI helper.</div>
+                </li>
+                <li>
+                  <a href="/assistants/prompts">AI Prompts</a>
+                  <div class="meta">
+                    The instructions each AI helper is given, every version kept.
+                  </div>
+                </li>
+              </>
+            ) : null}
           </ul>
         </>
       );

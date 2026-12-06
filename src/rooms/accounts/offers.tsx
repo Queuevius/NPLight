@@ -62,10 +62,23 @@ export function helperToken(c: Context, personId: string | null): string {
   return personId ?? visitorId(c);
 }
 
-// The AI helper's address with the old site's settings: the token, and firsttime for a
-// signed-in person (this copy keeps no helper chats, so every signed-in visit is a first).
-export function helperAddress(kit: Kit, token: string, signedIn: boolean, inBar: boolean): string {
+// The AI helper's address. This copy's own helper (the assistants room) unless a setting names
+// an outside one; an outside one gets the old site's settings: the token, and firsttime for a
+// signed-in person. In the bar, the helper is told which post the page shows, as on the old site.
+export function helperAddress(
+  kit: Kit,
+  token: string,
+  signedIn: boolean,
+  inBar: boolean,
+  post = "",
+): string {
   const base = signedIn ? kit.chatbot.member : kit.chatbot.guest;
+  if (base === "") {
+    if (!inBar) return "/assistants";
+    const own = new URLSearchParams({ sidebar: "false" });
+    if (post !== "") own.set("post", post);
+    return `/assistants/chat?${own.toString()}`;
+  }
   const q = new URLSearchParams({ user_token: token });
   if (inBar) q.set("sidebar", "false");
   if (signedIn) q.set("firsttime", "true");
@@ -230,7 +243,9 @@ export async function screen(
   const name = await signedInName(c, kit.db);
   const who = whoIs(c);
   const info: BarInfo = { name, here: new URL(c.req.url).pathname };
-  info.helper = helperAddress(kit, helperToken(c, who?.personId ?? null), who !== null, true);
+  const onPost = /^\/posts\/([0-9a-z]{1,30})$/.exec(info.here ?? "");
+  const token = helperToken(c, who?.personId ?? null);
+  info.helper = helperAddress(kit, token, who !== null, true, onPost?.[1] ?? "");
   if (who !== null) {
     info.unread = await unreadCount(kit.db, who.personId);
     const level = await levelOf(kit.db, who.personId);
