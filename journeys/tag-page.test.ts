@@ -45,7 +45,7 @@ async function join(base: string, name: string): Promise<Person> {
   return p;
 }
 
-async function post(base: string, p: Person, type: string, title: string, tags: string) {
+async function post(base: string, p: Person, type: string, title: string, tags: string, more = {}) {
   const to = await send(base, p, "/posts/new", {
     type,
     parent: "",
@@ -53,6 +53,7 @@ async function post(base: string, p: Person, type: string, title: string, tags: 
     title,
     body: title,
     tags,
+    ...more,
   });
   return to.split("/").pop() ?? "";
 }
@@ -73,6 +74,13 @@ test("the tag page works like the old site's", async () => {
     assert.ok(page.includes(`href="/posts/${id}"`), "the tagged post's card");
     assert.ok(page.includes("<b>Subject:</b>"), "the card says its kind");
     assert.ok(!page.includes("Bike lanes"), "posts without the tag stay out");
+    const quick = await post(base, ada, "quick", "River cleanup kit", "", {
+      resource_tags: "rivers",
+    });
+    const res = await open(base, ada, "/posts?resource=rivers");
+    assert.ok(res.includes(`href="/posts/${quick}"`), "resource page");
+    const both = await open(base, ada, "/posts?tag=RIVERS");
+    assert.ok(both.includes(`href="/posts/${quick}"`), "resource tags show too, any capitals");
     const subject = await open(base, ada, `/posts/${id}`);
     assert.ok(subject.includes('href="/posts?tag=rivers"'), "the post's tags open the tag page");
   } finally {

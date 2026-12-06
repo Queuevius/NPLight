@@ -347,11 +347,14 @@ function resourceTagsIn(text: string): string[] {
   return [...out].slice(0, 50);
 }
 
-// The newest posts carrying a tag.
-async function postsTagged(db: Database, v: Viewer, tag: string, limit = 100): Promise<Post[]> {
+// The posts carrying a tag or resource tag, whatever its capitals, as on the old tag page.
+async function postsTagged(db: Database, v: Viewer, tag: string, limit = 1000): Promise<Post[]> {
   const rows = await db.sql<Row[]>`
-    select p.* from posts_posts p join posts_tags t on t.post_id = p.id
-    where t.tag = ${tag.toLowerCase()} and p.deleted_at is null and ${seeable(db, v)}
+    select p.* from posts_posts p
+    where p.id in (
+      select post_id from posts_tags where lower(tag) = ${tag.toLowerCase()}
+      union select post_id from posts_resource_tags where lower(tag) = ${tag.toLowerCase()}
+    ) and p.deleted_at is null and ${seeable(db, v)}
     order by p.updated_at desc limit ${limit}
   `;
   return rows.map(fromRow);
@@ -361,8 +364,8 @@ async function postsTagged(db: Database, v: Viewer, tag: string, limit = 100): P
 async function postsWithResource(db: Database, v: Viewer, tag: string): Promise<Post[]> {
   const rows = await db.sql<Row[]>`
     select p.* from posts_posts p join posts_resource_tags t on t.post_id = p.id
-    where t.tag = ${tag.toLowerCase()} and p.deleted_at is null and ${seeable(db, v)}
-    order by p.updated_at desc limit 100
+    where lower(t.tag) = ${tag.toLowerCase()} and p.deleted_at is null and ${seeable(db, v)}
+    order by p.updated_at desc limit 1000
   `;
   return rows.map(fromRow);
 }
