@@ -74,7 +74,10 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     if (!/^[a-z][a-z0-9-]*\.css$/.test(file)) return c.notFound();
     try {
       const css = await readFile(join(THEME_DIR, file), "utf8");
-      return c.body(css, 200, { "content-type": "text/css; charset=utf-8" });
+      return c.body(css, 200, {
+        "content-type": "text/css; charset=utf-8",
+        "cache-control": "no-cache",
+      });
     } catch {
       return c.notFound();
     }
