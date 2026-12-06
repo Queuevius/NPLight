@@ -5,7 +5,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { BlockedWord, Button, Hidden, TextArea } from "../../theme/offers.tsx";
+import { BlockedWord, Button, Hidden, Icon, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 import { openPost, postAddress } from "../posts/offers.tsx";
@@ -75,10 +75,12 @@ type Reply = {
   personId: string;
   side: string;
   body: string;
-  score: number;
+  ups: number;
+  downs: number;
   myVote: boolean | null;
 };
 
+// Replies to a token, most up votes first, as the old site listed them.
 async function repliesOf(db: Database, tokenId: string, me: string | null): Promise<Reply[]> {
   const rows = await db.sql<
     {
@@ -86,26 +88,27 @@ async function repliesOf(db: Database, tokenId: string, me: string | null): Prom
       person_id: string;
       side: string;
       body: string;
-      score: string;
+      ups: number;
+      downs: number;
       mine: boolean | null;
     }[]
   >`
     select r.id, r.person_id, r.side, r.body,
-      coalesce(sum(case when v.up then 1 when v.up = false then -1 else 0 end), 0)::text as score,
+      count(*) filter (where v.up)::int as ups,
+      count(*) filter (where v.up = false)::int as downs,
       (select up from tokens_votes m where m.reply_id = r.id and m.person_id = ${me ?? ""}) as mine
     from tokens_replies r left join tokens_votes v on v.reply_id = r.id
-    where r.token_id = ${tokenId} group by r.id order by r.at
+    where r.token_id = ${tokenId} group by r.id order by ups desc, r.at
   `;
-  return rows
-    .map((r) => ({
-      id: r.id,
-      personId: r.person_id,
-      side: r.side,
-      body: r.body,
-      score: Number(r.score),
-      myVote: r.mine,
-    }))
-    .sort((a, b) => b.score - a.score);
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    side: r.side,
+    body: r.body,
+    ups: r.ups,
+    downs: r.downs,
+    myVote: r.mine,
+  }));
 }
 
 const SIDES: { side: string; title: string; add: string }[] = [
@@ -154,112 +157,116 @@ export const room: Room = {
       const post = await openPost(kit.db, actor, token.postId, false);
       if (post === null) return c.notFound();
       const replies = await repliesOf(kit.db, token.id, actor.personId);
-      const names = new Map<string, string>();
-      for (const id of new Set([token.personId, ...replies.map((r) => r.personId)])) {
-        names.set(id, (await nameOf(kit.db, id)) ?? "someone");
-      }
       const canWrite = actor.personId !== null && allowed(actor, "tokens.write");
       const canVote = actor.personId !== null && allowed(actor, "tokens.vote");
       const blocked = c.req.query("blocked");
-      const list = (side: string) => (
-        <ul class="entries">
-          {replies
-            .filter((r) => r.side === side)
-            .map((r) => (
-              <li class="entry">
-                <div class="row">
-                  <span class="points">{r.score}</span>
-                  {canVote ? (
-                    r.myVote === null ? (
-                      <>
-                        <form method="post" action={`/tokens/vote/${r.id}`}>
-                          <Hidden name="up" value="yes" />
-                          <Button label="Vote up" kind="plain" />
-                        </form>
-                        <form method="post" action={`/tokens/vote/${r.id}`}>
-                          <Hidden name="up" value="no" />
-                          <Button label="Vote down" kind="plain" />
-                        </form>
-                      </>
-                    ) : (
-                      <span class="meta">You voted {r.myVote ? "up" : "down"}</span>
-                    )
-                  ) : null}
-                  <span class="meta">{names.get(r.personId)}</span>
-                </div>
-                <p>{r.body}</p>
-              </li>
-            ))}
-        </ul>
-      );
+      // One reply as the old site showed it: up votes, the up and down arrows, down votes,
+      // then the words.
+      const list = (side: string) =>
+        replies
+          .filter((r) => r.side === side)
+          .map((r) => (
+            <div class="token-reply">
+              <div class="token-votes">
+                <div>{r.ups}</div>
+                {canVote && r.myVote === null ? (
+                  <>
+                    <form method="post" action={`/tokens/vote/${r.id}`}>
+                      <Hidden name="up" value="yes" />
+                      <button class="as-link" type="submit" title="Up vote">
+                        <Icon name="arrow-circle-up" label="Up vote" />
+                      </button>
+                    </form>
+                    <form method="post" action={`/tokens/vote/${r.id}`}>
+                      <Hidden name="up" value="no" />
+                      <button class="as-link" type="submit" title="Down vote">
+                        <Icon name="arrow-circle-down" label="Down vote" />
+                      </button>
+                    </form>
+                  </>
+                ) : null}
+                <div>{r.downs}</div>
+              </div>
+              <p class="token-reply-text">{r.body}</p>
+            </div>
+          ));
+      // The Add button opens the box to write in, as the old site's Add did.
       const addForm = (side: string, label: string) =>
         canWrite ? (
-          <form method="post" action={`/tokens/${token.id}/reply`}>
-            <Hidden name="side" value={side} />
-            <TextArea label={label} name="body" />
-            <Button label="Add" />
-          </form>
+          <details class="token-add">
+            <summary class="button button-plain">
+              <span class="when-closed">Add</span>
+              <span class="when-open">Cancel</span>
+            </summary>
+            <form method="post" action={`/tokens/${token.id}/reply`}>
+              <Hidden name="side" value={side} />
+              <TextArea label={label} name="body" quiet />
+              <Button label="Add" kind="plain" />
+            </form>
+          </details>
         ) : null;
+      const words =
+        actor.personId === token.personId ? (
+          <form method="post" action={`/tokens/${token.id}/write`}>
+            <TextArea
+              label={`Your ${TOKEN_NAMES[token.kind].toLowerCase()}`}
+              name="body"
+              value={token.body}
+            />
+            <Button label={token.body === "" ? "Create" : "Update"} />
+          </form>
+        ) : (
+          <p class="token-words">{token.body}</p>
+        );
       const body = (
-        <article class="card">
-          <div class="toolbar">
-            <a class="button button-main small" href={`/posts/${post.number}`}>
-              Back
-            </a>
-          </div>
+        <>
           <h1 class="center">
             <b>{TOKEN_NAMES[token.kind]}</b>
           </h1>
-          <p class="meta">
-            On <a href={`/posts/${post.number}`}>{post.title}</a>, by {names.get(token.personId)}
-          </p>
-          {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
-          {token.body === "" && actor.personId !== token.personId ? (
-            <p class="notice warning">This token has no words yet.</p>
-          ) : null}
-          {actor.personId === token.personId ? (
-            <form method="post" action={`/tokens/${token.id}/write`}>
-              <TextArea
-                label={`Your ${TOKEN_NAMES[token.kind].toLowerCase()}`}
-                name="body"
-                value={token.body}
-              />
-              <Button label={token.body === "" ? "Create" : "Update"} />
-            </form>
-          ) : (
-            <div class="card-inner">{token.body}</div>
-          )}
-          {token.kind === "question" ? (
-            <section class="panel">
-              <h2>Answers</h2>
-              {list("answer")}
-              {addForm("answer", "Add Answer")}
-            </section>
-          ) : null}
-          {token.kind === "debate" ? (
-            <div class="debate">
-              {SIDES.map((s) => (
-                <section class="panel">
-                  <h2>{s.title}</h2>
-                  {list(s.side)}
-                  {addForm(s.side, s.add)}
-                </section>
-              ))}
-            </div>
-          ) : null}
-          {actor.personId === token.personId &&
-          allowed(actor, "tokens.edit-own", {
-            ownerId: token.personId,
-            members: [],
-          }) ? (
-            <form method="post" action={`/tokens/${token.id}/delete`}>
-              <Button
-                label={`Delete this ${TOKEN_NAMES[token.kind].toLowerCase()}`}
-                kind="danger"
-              />
-            </form>
-          ) : null}
-        </article>
+          <div class="toolbar">
+            <a class="button button-main" href={`/posts/${post.number}`}>
+              Back
+            </a>
+          </div>
+          <article class="card token-card">
+            {blocked === undefined ? null : <BlockedWord word={blocked} feedback="/survey" />}
+            {token.kind === "note" ? words : <div class="token-question">{words}</div>}
+            {token.kind === "question" ? (
+              <section>
+                <h3 class="center">Answers</h3>
+                {replies.length === 0 ? (
+                  <p class="center text-warning">No answers added yet</p>
+                ) : (
+                  list("answer")
+                )}
+                <div class="center">{addForm("answer", "Add Answer")}</div>
+              </section>
+            ) : null}
+            {token.kind === "debate" ? (
+              <div class="token-debate">
+                {SIDES.map((s) => (
+                  <section class="token-side">
+                    <h3 class="center">{s.title}</h3>
+                    {list(s.side)}
+                    <div class="center">{addForm(s.side, s.add)}</div>
+                  </section>
+                ))}
+              </div>
+            ) : null}
+            {actor.personId === token.personId &&
+            allowed(actor, "tokens.edit-own", {
+              ownerId: token.personId,
+              members: [],
+            }) ? (
+              <form method="post" action={`/tokens/${token.id}/delete`}>
+                <Button
+                  label={`Delete this ${TOKEN_NAMES[token.kind].toLowerCase()}`}
+                  kind="danger"
+                />
+              </form>
+            ) : null}
+          </article>
+        </>
       );
       return screen(c, kit, TOKEN_NAMES[token.kind], body, { bare: true });
     });

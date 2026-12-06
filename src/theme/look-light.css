@@ -3399,3 +3399,95 @@ form.inline {
 a.pill:hover {
   text-decoration: none;
 }
+
+/* A token's own page, as the old site's Note, Question and Debate pages: the words over a
+   solid line, answers or the three sides (a solid line between them), each reply with its
+   up votes, arrows and down votes on the left. */
+.token-card {
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 17.5%);
+}
+
+.token-words {
+  white-space: pre-wrap;
+}
+
+.token-question {
+  text-align: center;
+  padding-block-end: var(--space-4);
+  margin-block-end: var(--space-2);
+  border-block-end: 3px solid var(--color-text);
+}
+
+.token-debate {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.token-side {
+  padding-inline: var(--space-3);
+}
+
+.token-side:not(:last-child) {
+  border-inline-end: 3px solid var(--color-text);
+}
+
+.token-reply {
+  display: flex;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.token-votes {
+  flex: 0 0 2.5rem;
+  text-align: center;
+}
+
+.token-votes .as-link {
+  color: var(--color-text);
+}
+
+.token-reply-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.token-add {
+  margin-block: var(--space-3);
+}
+
+.token-add summary {
+  list-style: none;
+  display: inline-block;
+}
+
+.token-add .when-open,
+.token-add[open] .when-closed {
+  display: none;
+}
+
+.token-add[open] .when-open {
+  display: inline;
+}
+
+@media (max-width: 767px) {
+  .token-debate {
+    grid-template-columns: 1fr;
+  }
+
+  .token-side:not(:last-child) {
+    border-inline-end: none;
+  }
+}
+
+/* The Notifications page, as the old site's: one small card per notice, its date under it. */
+.notice-card {
+  margin-block: 0 var(--space-1);
+  padding: var(--space-4);
+}
+
+.notice-text {
+  margin: 0 0 var(--space-2);
+  font-size: 1.25rem;
+  font-weight: 500;
+}

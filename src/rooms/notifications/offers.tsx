@@ -201,6 +201,15 @@ function NoticeButtons(props: { buttons: NoticeButton[] }) {
   );
 }
 
+// A notice's time as the old site wrote it: 11 Jun 2026 04:50 AM.
+function noticeTime(d: Date): string {
+  const month = d.toLocaleString("en-US", { month: "short", timeZone: "UTC" });
+  const h = d.getUTCHours();
+  const two = (n: number) => String(n).padStart(2, "0");
+  const hour = two(h % 12 === 0 ? 12 : h % 12);
+  return `${String(d.getUTCDate()).padStart(2, " ")} ${month} ${d.getUTCFullYear()} ${hour}:${two(d.getUTCMinutes())} ${h < 12 ? "AM" : "PM"}`;
+}
+
 export const room: Room = {
   key: "notifications",
   mount(router, kit) {
@@ -300,28 +309,26 @@ export const room: Room = {
       const note = c.req.query("note");
       const body = (
         <>
-          <h1>Notifications</h1>
+          <h1 class="center">
+            <b>Notifications</b>
+          </h1>
           {note === undefined || note === "" ? null : (
             <p class="notice" role="alert">
               {note.slice(0, 300)}
             </p>
           )}
-          {items.length === 0 ? (
-            <p>Nothing yet. Track a post to hear when it changes.</p>
-          ) : (
-            <ul class="post-list">
-              {items.map((i) => (
-                <li class={i.seen ? "" : "unread"}>
-                  <a href={i.link}>{i.text}</a>
-                  <NoticeButtons buttons={buttonsFrom(i.buttons)} />
-                  <div class="meta">{i.at.toISOString().slice(0, 16).replace("T", " ")}</div>
-                </li>
-              ))}
-            </ul>
-          )}
+          {items.map((i) => (
+            <div class={i.seen ? "card notice-card" : "card notice-card unread"}>
+              <h5 class="notice-text">
+                <a href={i.link}>{i.text}</a>
+              </h5>
+              <NoticeButtons buttons={buttonsFrom(i.buttons)} />
+              <em class="meta">{noticeTime(i.at)}</em>
+            </div>
+          ))}
         </>
       );
-      return screen(c, kit, "Notifications", body);
+      return screen(c, kit, "Notifications", body, { bare: true });
     });
 
     router.post("/track/:postId", async (c) => {
