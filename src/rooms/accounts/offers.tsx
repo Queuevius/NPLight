@@ -97,6 +97,11 @@ export function Bar(props: BarInfo) {
       ) : (
         <>
           <li>
+            <a href="/bartering" title="Time Bank">
+              <Icon name="university" label="Time Bank" size="big" />
+            </a>
+          </li>
+          <li>
             <a
               href="/notifications"
               title="Notifications"

@@ -1,6 +1,7 @@
 // Copies content from an old Needpedia (Rails) database into this copy: people, groups, posts
 // (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
-// versions, delete requests, tokens and their replies, who may see private posts, and tracking.
+// versions, delete requests, tokens and their replies, who may see private posts, tracking, the
+// User Survey, and Time Gigs with their time credit.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
@@ -422,9 +423,69 @@ for (const r of await rows(
       and exists (select 1 from survey_questions where id = ${idFor("feedback-question", num(r["feedback_question_id"]))})
     on conflict (id) do nothing`;
 }
+// Time Gigs: the gigs, who accepted each, and every move of time credit.
+const hasRich = await has("action_text_rich_texts");
+const gigIds = new Set<number>();
+for (const g of await rows(
+  "gigs",
+  () =>
+    old`select id, user_id, title, area_tag, body, amount, status, disabled, created_at, updated_at from gigs`,
+)) {
+  const by = who(g["user_id"]);
+  if (by === null) continue;
+  let body = str(g["body"]);
+  if (hasRich) {
+    const rich = await old`select body from action_text_rich_texts
+      where record_type = 'Gig' and record_id = ${num(g["id"])} and name = 'body' limit 1`;
+    if (rich[0] !== undefined) body = str(rich[0]["body"]);
+  }
+  await sql`
+    insert into bartering_gigs (id, person_id, title, area_tag, body, amount, status, disabled, created_at, updated_at)
+    values (${idFor("gig", num(g["id"]))}, ${by}, ${str(g["title"])}, ${str(g["area_tag"])}, ${cleanHtml(body)},
+      ${Number(g["amount"] ?? 0)}, ${str(g["status"]) || "pending"}, ${g["disabled"] === true},
+      ${g["created_at"] as Date}, ${g["updated_at"] as Date})
+    on conflict (id) do update set title = excluded.title, area_tag = excluded.area_tag, body = excluded.body,
+      amount = excluded.amount, status = excluded.status, disabled = excluded.disabled`;
+  gigIds.add(num(g["id"]));
+  add("time gigs");
+}
+for (const w of await rows(
+  "user_gigs",
+  () => old`select user_id, gig_id, created_at from user_gigs`,
+)) {
+  const by = who(w["user_id"]);
+  if (by === null || !gigIds.has(num(w["gig_id"]))) continue;
+  await sql`
+    insert into bartering_workers (gig_id, person_id, created_at)
+    values (${idFor("gig", num(w["gig_id"]))}, ${by}, ${w["created_at"] as Date}) on conflict do nothing`;
+}
+for (const t of await rows(
+  "transactions",
+  () =>
+    old`select id, recipient_id, actor_id, transaction_type, amount, gig_id, created_at from transactions`,
+)) {
+  const to = who(t["recipient_id"]);
+  if (to === null) continue;
+  const gig = t["gig_id"] === null ? null : num(t["gig_id"]);
+  await sql`
+    insert into bartering_credits (id, recipient_id, actor_id, kind, amount, gig_id, created_at)
+    values (${idFor("transaction", num(t["id"]))}, ${to}, ${t["actor_id"] === null ? null : who(t["actor_id"])},
+      ${str(t["transaction_type"]) || "default"}, ${Number(t["amount"] ?? 0)},
+      ${gig !== null && gigIds.has(gig) ? idFor("gig", gig) : null}, ${t["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("time credit moves");
+}
+// Everyone here gets the one free credit the old site gave at sign-up, if they have none yet.
+const freeCredits = await sql`
+  insert into bartering_credits (id, recipient_id, actor_id, kind, amount)
+  select 'c' || substr(md5(p.person_id), 1, 25), p.person_id, null, 'default', 1 from accounts_people p
+  where not exists (select 1 from bartering_credits c where c.recipient_id = p.person_id)
+  on conflict (id) do nothing`;
+if (freeCredits.count > 0) add("free credits given", freeCredits.count);
 const pics = await rows(
   "active_storage_attachments",
-  () => old`select count(*)::int as n from active_storage_attachments where record_type = 'Post'`,
+  () =>
+    old`select count(*)::int as n from active_storage_attachments where record_type in ('Post', 'Gig')`,
 );
 if (num(pics[0]?.["n"] ?? 0) > 0) add("not copied yet: pictures", num(pics[0]?.["n"]));
 

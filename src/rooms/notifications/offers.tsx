@@ -170,6 +170,26 @@ export const room: Room = {
       }
     };
     for (const kind of Object.keys(SAYS)) kit.events.on(kind, tell);
+    // Time Gigs: the old site told the person who offered a gig when someone accepted it, and
+    // the person awarded its credit who gave it, each with a link to the other person's page.
+    const gigNotice = (says: (who: string) => string) => async (event: HubEvent) => {
+      const to = event.data["to"];
+      const actorId = event.actor.personId;
+      if (typeof to !== "string" || actorId === null || to === actorId) return;
+      const who = (await nameOf(kit.db, actorId)) ?? "Someone";
+      await kit.db.sql`
+        insert into notifications_items (id, person_id, text, link)
+        values (${newId()}, ${to}, ${says(who)}, ${`/posts/by/${encodeURIComponent(who)}`})
+      `;
+    };
+    kit.events.on(
+      "bartering.gig-accepted",
+      gigNotice((who) => `${who} accepted your gig`),
+    );
+    kit.events.on(
+      "bartering.gig-awarded",
+      gigNotice((who) => `You were awarded time credit by ${who}`),
+    );
     kit.events.on("posts.created", async (event) => {
       const postId = event.ref?.id;
       const personId = event.actor.personId;

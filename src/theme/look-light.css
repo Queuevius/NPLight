@@ -1586,7 +1586,9 @@ a.result-points:hover {
   margin-block: 0 var(--space-2);
   line-height: 1.5;
 }
-.post-form .form-box {
+.post-form .form-box,
+.gig-form .form-box,
+.gig-search .form-box {
   display: block;
   inline-size: 100%;
   block-size: calc(1.5em + 0.75rem + 2px);
@@ -1600,12 +1602,15 @@ a.result-points:hover {
   font-size: var(--text-button);
   line-height: 1.5;
 }
-.post-form .form-box:focus {
+.post-form .form-box:focus,
+.gig-form .form-box:focus,
+.gig-search .form-box:focus {
   border-color: var(--color-focus);
   outline: 0;
   box-shadow: 0 0 0 0.2rem var(--color-ring);
 }
-.post-form textarea.form-box {
+.post-form textarea.form-box,
+.gig-form textarea.form-box {
   block-size: auto;
   min-block-size: 16rem;
   resize: vertical;
@@ -2572,4 +2577,227 @@ form.inline {
   flex-wrap: wrap;
   gap: var(--space-1);
   margin-block-end: var(--space-3);
+}
+
+/* The old site's Time Bank and Time Gigs pages: three grey buttons across the top, the credit
+   line in a white block, gigs in white blocks with a big shadow, and coloured notice boxes. */
+.time-bank {
+  margin-block-start: var(--space-4);
+}
+
+.offer-buttons {
+  text-align: center;
+  padding-block-end: var(--space-1);
+}
+
+.button-grey {
+  background: var(--color-muted);
+  border-color: var(--color-muted);
+  color: var(--color-accent-text);
+}
+
+.button-grey:hover {
+  background: #5a6268;
+  color: var(--color-accent-text);
+}
+
+.button-light {
+  background: #f8f9fa;
+  border-color: #f8f9fa;
+}
+
+.button-green {
+  background: var(--color-success);
+  border-color: var(--color-success);
+  color: var(--color-accent-text);
+}
+
+.button-link {
+  background: transparent;
+  color: var(--color-accent);
+}
+
+.button[disabled] {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.form-box.big {
+  font-size: 1.25rem;
+  block-size: calc(1.5em + 1rem + 2px);
+  margin: 0;
+}
+
+.block {
+  margin-block: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-card);
+  border-radius: var(--round);
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 17.5%);
+}
+
+.credit-left {
+  margin-block: var(--space-3) var(--space-5);
+  padding-block: var(--space-2) 0;
+  text-align: center;
+}
+
+.alert-box {
+  padding: 0.75rem 1.25rem;
+  margin-block-end: var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--round);
+}
+
+.alert-box.warning {
+  background: var(--color-warning-soft);
+  border-color: #ffeeba;
+  color: var(--color-warning-text);
+}
+
+.alert-box.info {
+  background: #d1ecf1;
+  border-color: #bee5eb;
+  color: #0c5460;
+}
+
+.text-dark {
+  color: #343a40;
+}
+
+.text-main {
+  color: var(--color-accent);
+}
+
+.text-info {
+  color: var(--color-info);
+}
+
+.text-warning {
+  color: #ffc107;
+}
+
+.gig-tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.gig-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.gig-head .gig-tools {
+  margin: 0;
+}
+
+.gig-top {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.gig-by {
+  text-align: center;
+  padding-block-start: var(--space-3);
+}
+
+.gig-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: var(--space-2);
+  margin-block-end: var(--space-2);
+  border-block: 1px solid #e9ecef;
+}
+
+.gig-status .text-warning {
+  flex: 1;
+  text-align: center;
+}
+
+.pill-main {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.gig-pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
+.gig-pictures img,
+.gig-form-pictures img {
+  max-width: 100%;
+  height: auto;
+}
+
+.gig-form-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.gig-actions {
+  display: flex;
+  flex-direction: row-reverse;
+  gap: var(--space-2);
+}
+
+.gig-form .form-group {
+  margin-block-end: var(--space-3);
+}
+
+.gig-form .form-box {
+  margin: 0;
+}
+
+.float-end {
+  float: inline-end;
+}
+
+.gig-search {
+  display: flex;
+  gap: var(--space-2);
+  max-width: 50rem;
+  margin: var(--space-5) auto 25rem;
+}
+
+.gig-search .form-box {
+  flex: 1;
+}
+
+.gig-result {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.gig-thumb img,
+.gig-thumb .no-picture {
+  width: 140px;
+  height: 90px;
+  object-fit: cover;
+  padding: 0.25rem;
+  border: 1px solid var(--color-line);
+  border-radius: 4px;
+}
+
+@media (max-width: 767px) {
+  .gig-result {
+    flex-direction: column;
+  }
+}
+
+.credit-left p {
+  margin-block: 0 var(--space-3);
 }
