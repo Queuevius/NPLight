@@ -3491,3 +3491,71 @@ a.pill:hover {
   font-size: 1.25rem;
   font-weight: 500;
 }
+
+/* The admin Posts pages, as the old Admin Area: a heading row with the search box and
+   buttons, a table whose headings sort it, and one post's fields listed down the page. */
+.admin-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.admin-head h1 {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.admin-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.admin-table th a {
+  color: inherit;
+}
+
+.admin-danger {
+  color: var(--color-danger);
+}
+
+.admin-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--space-2) var(--space-3);
+}
+
+.admin-fields dt {
+  font-weight: 700;
+  color: var(--color-muted);
+}
+
+.admin-fields dd {
+  margin: 0;
+}
+
+.admin-many {
+  margin: 0;
+  padding-inline-start: var(--space-3);
+}
+
+.admin-form label {
+  display: block;
+  font-weight: 700;
+  margin-block: var(--space-2) var(--space-1);
+}
+
+.admin-form .check label {
+  display: inline;
+}
+
+.admin-upload {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.flag-count {
+  margin-inline-start: var(--space-1);
+}

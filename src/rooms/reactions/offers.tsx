@@ -104,6 +104,17 @@ export async function openFlags(
   }));
 }
 
+// The open flags on one post, oldest first, for its admin page.
+export async function flagsOnPost(
+  db: Database,
+  postId: string,
+): Promise<{ personId: string; reason: string }[]> {
+  const rows = await db.sql<{ person_id: string; reason: string }[]>`
+    select person_id, reason from reactions_flags where post_id = ${postId} and open order by at, id
+  `;
+  return rows.map((r) => ({ personId: r.person_id, reason: r.reason }));
+}
+
 // Closes a flag once an admin has looked at it.
 export async function closeFlag(db: Database, id: string): Promise<void> {
   await db.sql`update reactions_flags set open = false where id = ${id}`;
@@ -273,6 +284,15 @@ export async function myItemFlags(
   return new Set(rows.map((r) => r.item_id));
 }
 
+// How many open flags each comment or version of a post has.
+export async function itemFlagCounts(db: Database, postId: string): Promise<Map<string, number>> {
+  const rows = await db.sql<{ item_id: string; n: number }[]>`
+    select item_id, count(*)::int as n from reactions_item_flags
+    where post_id = ${postId} and open group by item_id
+  `;
+  return new Map(rows.map((r) => [r.item_id, r.n]));
+}
+
 export const room: Room = {
   key: "reactions",
   mount(router, kit) {
@@ -325,6 +345,21 @@ export const room: Room = {
         back !== "" && !back.startsWith("//") ? back : await postAddress(kit.db, postId),
         303,
       );
+    });
+
+    // Takes back this person's flag on a comment or an old version, as the old Un-Flag button.
+    router.post("/:postId/item/:kind/:itemId/unflag", async (c) => {
+      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
+      const itemId = c.req.param("itemId");
+      if (!isId(postId) || !isId(itemId)) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "reactions.flag"))
+        return c.redirect("/accounts/sign-in", 303);
+      await kit.db.sql`
+        update reactions_item_flags set open = false
+        where post_id = ${postId} and item_id = ${itemId} and person_id = ${actor.personId} and open
+      `;
+      return c.redirect(`${await postAddress(kit.db, postId)}#comments`, 303);
     });
 
     router.post("/:postId/:what", async (c) => {

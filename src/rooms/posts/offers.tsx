@@ -30,6 +30,7 @@ import {
   RatingModal,
   ReportShare,
   averagesOf,
+  itemFlagCounts,
   myItemFlags,
   pointsOf,
   scoreCounts,
@@ -1325,7 +1326,7 @@ async function commentsOf(
   db: Database,
   postId: string,
   shown: number,
-): Promise<{ entries: Entry[]; total: number }> {
+): Promise<{ entries: Entry[]; total: number; all: number }> {
   const rows = await db.sql<CommentRow[]>`
     select id, person_id, body, at, parent_id, group_id, edited_at from posts_comments
     where post_id = ${postId} and deleted_at is null order by at desc
@@ -1343,7 +1344,7 @@ async function commentsOf(
       at: r.at,
       editedAt: r.edited_at,
     }));
-  return { entries, total: top.length };
+  return { entries, total: top.length, all: rows.length };
 }
 
 // The Search page's choices, as the old site lists them. Kinds this copy does not have yet
@@ -1743,6 +1744,362 @@ function ResultCards(props: { posts: Post[]; cards: CardData; signedIn: boolean;
   );
 }
 
+// The admin Posts pages (old admin/posts). Post types as the old site wrote them.
+const OLD_TYPES: Record<PostType, string> = {
+  subject: "subject",
+  problem: "problem",
+  idea: "idea",
+  quick: "quick_share",
+  layer: "layer",
+};
+
+export function oldTypeOf(type: PostType): string {
+  return OLD_TYPES[type];
+}
+
+// A type the old site's way of writing it, or null when it is not one this copy has.
+export function typeFromOld(name: string): PostType | null {
+  const found = TYPES.find((t) => OLD_TYPES[t] === name.trim().toLowerCase());
+  return found ?? null;
+}
+
+export type AdminPost = Post & {
+  deletedAt: Date | null;
+  restoreAt: Date | null;
+  deletions: number;
+};
+
+type AdminRow = Row & { deleted_at: Date | null; restore_at: Date | null; deletions: number };
+
+function adminFromRow(r: AdminRow): AdminPost {
+  return {
+    ...fromRow(r),
+    deletedAt: r.deleted_at,
+    restoreAt: r.restore_at,
+    deletions: r.deletions,
+  };
+}
+
+export const ADMIN_PER_PAGE = 20;
+
+// The columns the admin list can be put in order by, as the old list's headings.
+export const ADMIN_ORDERS = [
+  "post_type",
+  "title",
+  "deletions",
+  "private",
+  "user",
+  "disabled",
+  "editing_disabled",
+  "layering_disabled",
+] as const;
+
+export type AdminQuery = {
+  words: string;
+  filter: string;
+  deleted: boolean;
+  order: string;
+  desc: boolean;
+  page: number;
+};
+
+// One page of posts for the admin list. As on the old site, a search can start with
+// private:, public:, curated:, quick_share: or all: to show only those posts.
+export async function adminPosts(
+  db: Database,
+  q: AdminQuery,
+): Promise<{ posts: AdminPost[]; more: boolean }> {
+  const like = `%${q.words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const typeWords = TYPES.filter((t) => OLD_TYPES[t].includes(q.words.toLowerCase()));
+  const filter =
+    q.filter === "private"
+      ? db.sql`and p.private`
+      : q.filter === "public"
+        ? db.sql`and not p.private`
+        : q.filter === "curated"
+          ? db.sql`and p.curated`
+          : q.filter === "quick_share"
+            ? db.sql`and p.post_type = 'quick'`
+            : db.sql``;
+  const gone = q.deleted
+    ? db.sql`p.deleted_at is not null and p.purged_at is null`
+    : db.sql`p.deleted_at is null`;
+  const columns: Record<string, ReturnType<typeof db.sql>> = {
+    post_type: db.sql`p.post_type`,
+    title: db.sql`lower(p.title)`,
+    deletions: db.sql`deletions`,
+    private: db.sql`p.private`,
+    user: db.sql`p.owner_id`,
+    disabled: db.sql`p.switched_off`,
+    editing_disabled: db.sql`p.editing_off`,
+    layering_disabled: db.sql`p.layers_off`,
+  };
+  const column = columns[q.order];
+  const order =
+    column === undefined
+      ? db.sql`p.created_at, p.id`
+      : q.desc
+        ? db.sql`${column} desc, p.id`
+        : db.sql`${column} asc, p.id`;
+  const words =
+    q.words === ""
+      ? db.sql``
+      : db.sql`and (p.title ilike ${like}
+      ${typeWords.length === 0 ? db.sql`` : db.sql`or p.post_type in ${db.sql(typeWords)}`})`;
+  const rows = await db.sql<AdminRow[]>`
+    select p.*, (select count(*)::int from posts_deletions d where d.post_id = p.id) as deletions
+    from posts_posts p
+    where ${gone} ${filter} ${words}
+    order by ${order}
+    limit ${ADMIN_PER_PAGE + 1} offset ${(q.page - 1) * ADMIN_PER_PAGE}
+  `;
+  return {
+    posts: rows.slice(0, ADMIN_PER_PAGE).map(adminFromRow),
+    more: rows.length > ADMIN_PER_PAGE,
+  };
+}
+
+// One post for the admin pages by its number or long ID, deleted or not (never a destroyed one).
+export async function adminPost(db: Database, id: string): Promise<AdminPost | null> {
+  const byId = isId(id);
+  if (!byId && !NUMBER.test(id)) return null;
+  const rows = await db.sql<AdminRow[]>`
+    select p.*, (select count(*)::int from posts_deletions d where d.post_id = p.id) as deletions
+    from posts_posts p
+    where (p.id = ${id} or p.number = ${id}) and p.purged_at is null
+  `;
+  const row = rows[0];
+  return row === undefined ? null : adminFromRow(row);
+}
+
+export type Linked = { number: string; title: string };
+
+// What a post is joined to, named as the old admin page names them.
+export async function adminLinks(
+  db: Database,
+  post: Post,
+): Promise<{
+  parentSubject: Linked | null;
+  problem: Linked | null;
+  parentPost: Linked | null;
+  childPosts: Linked[];
+  ideas: Linked[];
+  layers: Linked[];
+  comments: { personId: string; body: string }[];
+}> {
+  const one = async (
+    id: string | null,
+  ): Promise<(Linked & { type: string; parent: string | null }) | null> => {
+    if (id === null) return null;
+    const rows = await db.sql<
+      { number: string; title: string; post_type: string; parent_id: string | null }[]
+    >`
+      select coalesce(number, id) as number, title, post_type, parent_id from posts_posts where id = ${id}
+    `;
+    const r = rows[0];
+    return r === undefined
+      ? null
+      : { number: r.number, title: r.title, type: r.post_type, parent: r.parent_id };
+  };
+  const kids = async (parent: string, types: string[]): Promise<Linked[]> =>
+    await db.sql<Linked[]>`
+      select coalesce(number, id) as number, title from posts_posts
+      where parent_id = ${parent} and post_type in ${db.sql(types)} and deleted_at is null
+      order by created_at, id
+    `;
+  const parent = await one(post.parentId);
+  let parentSubject: Linked | null = null;
+  let problem: Linked | null = null;
+  let parentPost: Linked | null = null;
+  if (post.type === "problem" && parent !== null) parentSubject = parent;
+  if (post.type === "idea" && parent !== null) {
+    if (parent.type === "problem") {
+      problem = parent;
+      parentSubject = await one(parent.parent);
+    } else parentSubject = parent;
+  }
+  if (post.type === "layer") parentPost = parent;
+  const strip = (l: Linked | null): Linked | null =>
+    l === null ? null : { number: l.number, title: l.title };
+  let childPosts: Linked[] = [];
+  if (post.type === "subject") {
+    childPosts = await db.sql<Linked[]>`
+      select coalesce(c.number, c.id) as number, c.title from posts_posts c
+      where c.deleted_at is null and c.post_type in ('problem', 'idea')
+        and (c.parent_id = ${post.id}
+          or c.parent_id in (select k.id from posts_posts k where k.parent_id = ${post.id}))
+      order by c.created_at, c.id
+    `;
+  }
+  const comments = (
+    await db.sql<{ person_id: string; body: string }[]>`
+      select person_id, body from posts_comments where post_id = ${post.id} and deleted_at is null
+      order by at, id
+    `
+  ).map((r) => ({ personId: r.person_id, body: r.body }));
+  return {
+    parentSubject: strip(parentSubject),
+    problem: strip(problem),
+    parentPost: strip(parentPost),
+    childPosts,
+    ideas: post.type === "problem" ? await kids(post.id, ["idea"]) : [],
+    layers: await kids(post.id, ["layer"]),
+    comments,
+  };
+}
+
+// Each time a post was deleted, oldest first: who did it and the reason line.
+export async function deletionsOf(
+  db: Database,
+  postId: string,
+): Promise<{ personId: string; reason: string }[]> {
+  const rows = await db.sql<{ person_id: string; reason: string }[]>`
+    select person_id, reason from posts_deletions where post_id = ${postId} order by at, id
+  `;
+  return rows.map((r) => ({ personId: r.person_id, reason: r.reason }));
+}
+
+// A post's long ID and every post under it (problems, ideas, layers), deleted or not.
+async function treeOf(db: Database, id: string): Promise<string[]> {
+  const rows = await db.sql<{ id: string }[]>`
+    with recursive posts_tree (id) as (
+      select id from posts_posts where id = ${id}
+      union
+      select c.id from posts_posts c join posts_tree t on c.parent_id = t.id
+    )
+    select id from posts_tree
+  `;
+  return rows.map((r) => r.id);
+}
+
+// Deletes a post and everything under it, writing a Deletions line for each, as the old site.
+export async function deleteTree(db: Database, post: Post, personId: string): Promise<void> {
+  const name = (await nameOf(db, personId)) ?? "";
+  const reason =
+    post.type === "subject"
+      ? "Complete Post deletion including child posts and layers"
+      : post.type === "problem"
+        ? "Problem Post deletion including idea posts and layers of idea posts"
+        : post.type === "idea"
+          ? "Idea Post deletion including layers"
+          : "Post deletion ";
+  for (const id of await treeOf(db, post.id)) {
+    const done = await db.sql<{ id: string }[]>`
+      update posts_posts set deleted_at = now(), restore_at = null
+      where id = ${id} and deleted_at is null returning id
+    `;
+    if (done.length === 0) continue;
+    await db.sql`
+      insert into posts_deletions (id, post_id, person_id, reason)
+      values (${newId()}, ${id}, ${personId}, ${`${reason}, post_id: ${post.number} by user: ${name}`})
+    `;
+  }
+}
+
+// Brings a deleted post back with everything under it, as the old admin Restore button.
+export async function restoreTree(db: Database, post: Post): Promise<void> {
+  const ids = await treeOf(db, post.id);
+  await db.sql`
+    update posts_posts set deleted_at = null, restore_at = now()
+    where id in ${db.sql(ids)} and purged_at is null
+  `;
+}
+
+// Destroys a post and everything under it for good, as the old admin Destroy button. The rows
+// stay (other copies and the history may point at them) but nothing ever shows them again.
+export async function destroyTree(db: Database, post: Post): Promise<void> {
+  const ids = await treeOf(db, post.id);
+  await db.sql`
+    update posts_posts set deleted_at = coalesce(deleted_at, now()), purged_at = now()
+    where id in ${db.sql(ids)}
+  `;
+}
+
+export type AdminValues = {
+  title: string;
+  body: string;
+  type: PostType;
+  ownerId: string;
+  parentId?: string | null;
+  tags?: string;
+};
+
+// Saves a post made or changed on the admin pages, keeping each saved state in the history.
+// The old site refused a Problem with no Subject and an Idea with no Problem; so does this.
+export async function adminSave(
+  kit: Kit,
+  personId: string,
+  post: Post | null,
+  v: AdminValues,
+): Promise<{ ok: true; number: string } | { ok: false; problem: string; blocked?: string }> {
+  const parentId = v.parentId === undefined ? (post?.parentId ?? null) : v.parentId;
+  if (v.type === "problem" && parentId === null)
+    return { ok: false, problem: "Subject can't be blank" };
+  if (v.type === "idea" && parentId === null)
+    return { ok: false, problem: "Problem can't be blank" };
+  if (v.type === "layer" && parentId === null) return { ok: false, problem: "Post can't be blank" };
+  const checked = await checkText(kit, v.title, v.body);
+  if (!checked.ok) return checked;
+  if (post === null) {
+    const id = newId();
+    const made = await kit.db.sql<{ number: string }[]>`
+      insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, number)
+      values (${id}, ${kit.home}, ${v.ownerId}, ${v.type}, ${parentId}, ${checked.title},
+        ${checked.body}, (select mark from posts_numbering) || nextval('posts_own_numbers'))
+      returning number
+    `;
+    if (v.tags !== undefined) await saveTags(kit.db, id, v.tags);
+    await saveVersion(kit.db, id, checked.title, checked.body, v.ownerId);
+    const by = { personId, throughAssistant: false };
+    await kit.events.emit("posts.admin-made", by, makeRef(kit.home, id), { title: checked.title });
+    return { ok: true, number: made[0]?.number ?? id };
+  }
+  const changed = checked.title !== post.title || checked.body !== post.body;
+  await kit.db.sql`
+    update posts_posts
+    set title = ${checked.title}, body = ${checked.body}, post_type = ${v.type},
+      owner_id = ${v.ownerId}, updated_at = now(), edited_by = ${personId}
+    where id = ${post.id}
+  `;
+  if (changed) await saveVersion(kit.db, post.id, checked.title, checked.body, personId);
+  return { ok: true, number: post.number };
+}
+
+// The box for a post's text with the site's text editor, as on the post's own Edit page.
+export function PostTextBox(props: { html: string; postId?: string }) {
+  return (
+    <>
+      <textarea
+        class="form-box post-text-box"
+        name="body"
+        rows={20}
+        placeholder="Body"
+        aria-label="Content"
+        data-editor="full"
+        data-post={props.postId}
+      >
+        {editorHtml(props.html, [])}
+      </textarea>
+      <script src={`/browser/editor.js?v=${STAMP}`} defer></script>
+    </>
+  );
+}
+
+// The latest post with this exact title and type, for the CSV upload's subject and problem.
+export async function postTitled(
+  db: Database,
+  title: string,
+  type: PostType,
+): Promise<Post | null> {
+  const rows = await db.sql<Row[]>`
+    select * from posts_posts
+    where title = ${title} and post_type = ${type} and deleted_at is null
+    order by created_at desc, id desc limit 1
+  `;
+  const row = rows[0];
+  return row === undefined ? null : fromRow(row);
+}
+
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
@@ -2120,6 +2477,7 @@ export const room: Room = {
       const choices =
         actor.personId === null ? null : await trackChoices(kit.db, actor.personId, post.id);
       const flagged = await myItemFlags(kit.db, post.id, actor.personId);
+      const flagCounts = await itemFlagCounts(kit.db, post.id);
       const asked = await myDeleteAsks(kit.db, post.id, actor.personId);
       const tags = await tagsOf(kit.db, post.id);
       const resources = await resourceTagsOf(kit.db, post.id);
@@ -2288,19 +2646,21 @@ export const room: Room = {
                 </p>
               )}
               <h4 class="older-count" id="comments">
-                {comments.total} Comments
+                {comments.all} Comments
               </h4>
               <Thread
                 {...threadBase}
                 entries={comments.entries}
                 placeholder="Add Comment"
                 flagged={flagged}
+                flagCounts={flagCounts}
                 noAddBox
                 urls={{
                   add: `/posts/${post.number}/comment`,
                   edit: (id) => `/posts/${post.number}/comment/${id}/edit`,
                   remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                   flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
+                  unflag: (id) => `/reactions/${post.id}/item/comment/${id}/unflag`,
                 }}
               />
               {comments.total > pages * COMMENT_PAGE ? (
@@ -2537,11 +2897,13 @@ export const room: Room = {
                   entries={comments.entries}
                   placeholder="Add Comment"
                   flagged={flagged}
+                  flagCounts={flagCounts}
                   urls={{
                     add: `/posts/${post.number}/comment`,
                     edit: (id) => `/posts/${post.number}/comment/${id}/edit`,
                     remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                     flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
+                    unflag: (id) => `/reactions/${post.id}/item/comment/${id}/unflag`,
                   }}
                 />
                 {comments.total > pages * COMMENT_PAGE ? (
@@ -2907,11 +3269,41 @@ export const room: Room = {
         insert into posts_comments (id, post_id, person_id, body, parent_id, group_id)
         values (${newId()}, ${post.id}, ${actor.personId}, ${checked.text}, ${parentId}, ${groupId})
       `;
+      // As on the old site: the post's writer hears of a new comment; a reply goes to the
+      // comment's writer, everyone else who replied to it, and the post's writer.
+      let to: string[] = [];
+      if (parentId === null) to = [post.ownerId];
+      else {
+        const rows = await kit.db.sql<{ person_id: string }[]>`
+          select person_id from posts_comments
+          where (parent_id = ${parentId} or id = ${parentId}) and deleted_at is null
+        `;
+        to = [...rows.map((r) => r.person_id), post.ownerId];
+      }
+      const says = parentId === null ? "commented on your post" : "replied to a comment on post";
+      const told = await commentNotices(actor, post, to, says);
       await kit.events.emit("posts.commented", by(actor), makeRef(post.home, post.id), {
         title: post.title,
+        skip: told,
       });
       return c.redirect(`/posts/${post.number}#comments`, 303);
     });
+
+    // Sends one notice to each person named, except the person acting. Returns who got one.
+    const commentNotices = async (actor: Actor, post: Post, to: string[], says: string) => {
+      const me = actor.personId;
+      const people = [...new Set(to)].filter((p) => p !== me && p !== "");
+      if (people.length === 0) return people;
+      const who = me === null ? "Someone" : ((await nameOf(kit.db, me)) ?? "Someone");
+      for (const person of people) {
+        await kit.events.emit("posts.notice", by(actor), makeRef(post.home, post.id), {
+          to: person,
+          says: `${who} ${says} ${post.title}`,
+          link: `/posts/${post.number}#comments`,
+        });
+      }
+      return people;
+    };
 
     const ownComment = async (actor: Actor, postId: string, id: string) => {
       if (actor.personId === null || !isId(id)) return null;
@@ -2939,6 +3331,16 @@ export const room: Room = {
       await kit.db.sql`
         update posts_comments set body = ${checked.text}, edited_at = now() where id = ${row.id}
       `;
+      // As on the old site, people who replied to a comment hear when its writer edits it.
+      const repliers = await kit.db.sql<{ person_id: string }[]>`
+        select person_id from posts_comments where parent_id = ${row.id} and deleted_at is null
+      `;
+      await commentNotices(
+        actor,
+        post,
+        repliers.map((r) => r.person_id),
+        "edited his comment on which you replied",
+      );
       return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
@@ -2959,7 +3361,7 @@ export const room: Room = {
       const holder = { ownerId: post.ownerId, members: [] };
       if (!allowed(actor, "posts.delete-own", holder))
         return c.redirect(`/posts/${post.number}`, 303);
-      await kit.db.sql`update posts_posts set deleted_at = now() where id = ${post.id}`;
+      await deleteTree(kit.db, post, actor.personId ?? "");
       await kit.events.emit("posts.deleted", by(actor), makeRef(post.home, post.id), {
         title: post.title,
       });

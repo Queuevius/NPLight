@@ -231,8 +231,10 @@ export const room: Room = {
         select person_id, edits, layers, related from notifications_tracks where post_id = ${postId}
       `;
       const choice = NEEDS_CHOICE[event.kind];
+      // People already sent their own notice for this, such as a post's writer on a comment.
+      const skip = Array.isArray(event.data["skip"]) ? event.data["skip"] : [];
       for (const t of trackers) {
-        if (t.person_id === actorId) continue;
+        if (t.person_id === actorId || skip.includes(t.person_id)) continue;
         if (choice !== undefined && !t[choice]) continue;
         await kit.db.sql`
           insert into notifications_items (id, person_id, text, link)
@@ -272,6 +274,16 @@ export const room: Room = {
         insert into notifications_items (id, person_id, text, link, buttons, settle_key)
         values (${newId()}, ${to}, ${says}, ${link},
           ${buttons.length === 0 ? null : kit.db.sql.json(buttons as never)}, ${settle})
+      `;
+    });
+    // Posts: one person told of a comment, a reply, or an edit. The posts room writes the words.
+    kit.events.on("posts.notice", async (event) => {
+      const { to, says, link } = event.data;
+      if (typeof to !== "string" || typeof says !== "string" || typeof link !== "string") return;
+      if (to === event.actor.personId || !link.startsWith("/") || link.startsWith("//")) return;
+      await kit.db.sql`
+        insert into notifications_items (id, person_id, text, link)
+        values (${newId()}, ${to}, ${says.slice(0, 500)}, ${link})
       `;
     });
     // The question a notice asked was answered: its buttons go.

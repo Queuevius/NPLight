@@ -1,7 +1,8 @@
 // Copies content from an old Needpedia (Rails) database into this copy: people, groups, posts
 // (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
-// versions, delete requests, tokens and their replies, who may see private posts, tracking, the
-// User Survey, Time Gigs with their time credit, and the AI helper's chats, credits and prompts.
+// versions, delete requests, deletions (who deleted a post, and why), tokens and their replies,
+// who may see private posts, tracking, the User Survey, Time Gigs with their time credit, and
+// the AI helper's chats, credits and prompts.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
@@ -315,20 +316,39 @@ for (const p of oldPosts) {
   await sql`
     insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at, updated_at,
       deleted_at, private, curated, group_id, switched_off, editing_off, layers_off, old_number,
-      number)
+      number, restore_at)
     values (${idFor("post", num(p["id"]))}, ${home}, ${who(p["user_id"]) ?? ""}, ${type}, ${parent},
       ${str(p["title"])}, ${body}, ${p["created_at"] as Date}, ${p["updated_at"] as Date},
       ${(p["deleted_at"] as Date | null) ?? null}, ${p["private"] === true}, ${p["curated"] === true},
       ${groupOf(p["group_id"])}, ${p["disabled"] === true}, ${p["editing_disabled"] === true},
       ${p["layering_disabled"] === true}, ${num(p["id"])},
-      ${String(num(p["id"]))})
+      ${String(num(p["id"]))}, ${(p["restore_at"] as Date | null | undefined) ?? null})
     on conflict (id) do update set post_type = excluded.post_type, parent_id = excluded.parent_id,
       title = excluded.title, body = excluded.body, updated_at = excluded.updated_at,
-      deleted_at = excluded.deleted_at, private = excluded.private, curated = excluded.curated,
+      deleted_at = case when posts_posts.purged_at is null then excluded.deleted_at
+        else posts_posts.deleted_at end,
+      restore_at = coalesce(excluded.restore_at, posts_posts.restore_at), private = excluded.private, curated = excluded.curated,
       group_id = excluded.group_id, switched_off = excluded.switched_off,
       editing_off = excluded.editing_off, layers_off = excluded.layers_off,
       old_number = excluded.old_number, number = excluded.number`;
   add(`${type} posts`);
+}
+
+// Deletions: each time an old post was deleted, who did it and the reason line.
+for (const d of await rows(
+  "deletions",
+  () => old`select id, user_id, deletable_id, reason, created_at, updated_at from deletions
+    where deletable_type = 'Post' order by id`,
+)) {
+  const pid = postId(d["deletable_id"]);
+  const by = who(d["user_id"]);
+  if (pid === null || by === null) continue;
+  await sql`
+    insert into posts_deletions (id, post_id, person_id, reason, at)
+    values (${idFor("deletion", num(d["id"]))}, ${pid}, ${by}, ${str(d["reason"])},
+      ${(d["created_at"] as Date | null) ?? (d["updated_at"] as Date | null) ?? new Date()})
+    on conflict (id) do nothing`;
+  add("deletions");
 }
 
 // Tags and resource tags.

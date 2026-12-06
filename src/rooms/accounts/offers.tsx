@@ -20,6 +20,14 @@ export async function nameOf(db: Database, personId: string): Promise<string | n
   return rows[0]?.name ?? null;
 }
 
+// Every person's ID and name, by name, for the admin pages' User pickers.
+export async function everyone(db: Database): Promise<{ personId: string; name: string }[]> {
+  const rows = await db.sql<{ person_id: string; name: string }[]>`
+    select person_id, name from accounts_people order by lower(name), person_id limit 100000
+  `;
+  return rows.map((r) => ({ personId: r.person_id, name: r.name }));
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,

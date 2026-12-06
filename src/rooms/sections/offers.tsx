@@ -31,7 +31,7 @@ const KIND_SAYS: Record<Kind, string> = {
 };
 
 // Long entries show this many letters, then a See more fold with the rest.
-export const SHORT = 400;
+export const SHORT = 350;
 
 export type Entry = {
   id: string;
@@ -111,6 +111,7 @@ export type ThreadUrls = {
   edit: (id: string) => string;
   remove: (id: string) => string;
   flag?: (id: string) => string;
+  unflag?: (id: string) => string;
 };
 
 export type ThreadProps = {
@@ -122,9 +123,17 @@ export type ThreadProps = {
   placeholder: string;
   canWrite: boolean;
   flagged?: Set<string>;
+  // How many flags each entry has, shown beside its flag button as on the old site.
+  flagCounts?: Map<string, number>;
   // When the page shows the box to write in somewhere else, as the old Problem page does.
   noAddBox?: boolean;
 };
+
+// A date as the old site wrote it: 05-12-2026.
+export function dayMonthYear(d: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getUTCDate())}-${two(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
+}
 
 // The box to write in and its Submit button beside it, as on the old site.
 export function AddForm(props: { action: string; label: string; id: string; parent?: string }) {
@@ -142,11 +151,13 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
   const who = props.names.get(e.personId) ?? "someone";
   const group = e.groupId === null ? undefined : props.groupNames.get(e.groupId);
   const mine = props.me !== null && props.me === e.personId;
+  // As on the old site, only top entries show Edited and take replies; replies do not.
+  const top = e.parentId === null;
+  const flagUrl = props.urls.flag;
+  const unflagUrl = props.urls.unflag;
   return (
     <div class="media-box" id={`entry-${e.id}`}>
-      <h5 class="media-heading">
-        <a href={`/posts/by/${who}`}>{who}</a>
-      </h5>
+      <h5 class="media-heading">{who}</h5>
       {group === undefined ? null : (
         <span class="as-group">
           as a group (<a href={`/groups/${e.groupId}`}>{group}</a>)
@@ -157,8 +168,8 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
         <li>
           <Icon name="calendar" /> {ago(e.at)}
         </li>
-        {e.editedAt === null ? null : (
-          <li class="edited">Edited: {e.editedAt.toISOString().slice(0, 10)}</li>
+        {e.editedAt === null || !top ? null : (
+          <li class="edited">Edited: {dayMonthYear(e.editedAt)}</li>
         )}
       </ul>
       {props.canWrite ? (
@@ -179,31 +190,45 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
               </button>
             </form>
           ) : null}
-          <details class="inline">
-            <summary>Reply</summary>
-            <AddForm
-              action={props.urls.add}
-              label="Reply"
-              id={`reply-${e.id}`}
-              parent={e.parentId ?? e.id}
-            />
-          </details>
-          {!mine && props.urls.flag !== undefined ? (
-            props.flagged?.has(e.id) === true ? (
-              <span class="icon-button chosen-flag" title="You flagged this">
-                <Icon name="flag" label="Flagged" />
-              </span>
-            ) : (
-              <details class="inline">
-                <summary class="icon-button" title="Flag this comment">
-                  <Icon name="flag-checkered" label="Flag" />
-                </summary>
-                <form class="add-form" method="post" action={props.urls.flag(e.id)}>
-                  <TextArea label="Reason" name="reason" quiet id={`flag-${e.id}`} />
-                  <Button label="Create" />
-                </form>
-              </details>
-            )
+          {top ? (
+            <details class="inline">
+              <summary>Reply</summary>
+              <AddForm action={props.urls.add} label="Reply" id={`reply-${e.id}`} parent={e.id} />
+            </details>
+          ) : null}
+          {!mine && flagUrl !== undefined ? (
+            <>
+              {props.flagged?.has(e.id) === true ? (
+                unflagUrl === undefined ? (
+                  <span class="icon-button chosen-flag" title="You flagged this">
+                    <Icon name="flag" label="Flagged" />
+                  </span>
+                ) : (
+                  <form class="inline" method="post" action={unflagUrl(e.id)}>
+                    <button
+                      class="icon-button chosen-flag"
+                      type="submit"
+                      title="Un-Flag this comment"
+                    >
+                      <Icon name="flag" label="Un-Flag" />
+                    </button>
+                  </form>
+                )
+              ) : (
+                <details class="inline">
+                  <summary class="icon-button" title="Flag this comment">
+                    <Icon name="flag-checkered" label="Flag" />
+                  </summary>
+                  <form class="add-form" method="post" action={flagUrl(e.id)}>
+                    <TextArea label="Reason" name="reason" quiet id={`flag-${e.id}`} />
+                    <Button label="Create" />
+                  </form>
+                </details>
+              )}
+              {props.flagCounts === undefined ? null : (
+                <span class="flag-count">{props.flagCounts.get(e.id) ?? 0}</span>
+              )}
+            </>
           ) : null}
         </div>
       ) : null}
