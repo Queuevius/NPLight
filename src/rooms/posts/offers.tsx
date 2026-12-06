@@ -2730,7 +2730,7 @@ export const room: Room = {
               </span>
             )}
             <h5 class="post-kind">
-              {isLayer ? `${kindLabel(post)} of ${main.title}` : `${TYPE_NAMES[post.type]} Post`}
+              {isLayer ? `${kindLabel(post)} of ${main.title}` : `${kindName(post.type)} Post`}
             </h5>
             <h1 class={main.type === "idea" ? "post-title" : `post-title kind-${main.type}`}>
               {main.private ? (
@@ -3090,7 +3090,7 @@ export const room: Room = {
       problem?: string,
       blocked?: string,
     ) => {
-      const heading = `Edit ${TYPE_NAMES[e.post.type]} Post${e.post.private ? " (Private)" : ""}`;
+      const heading = `Edit ${kindName(e.post.type)} Post${e.post.private ? " (Private)" : ""}`;
       const page = (
         <PostForm
           action={`/posts/${e.post.number}/edit`}
