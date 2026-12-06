@@ -4,7 +4,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Field, LinkButton, Select, TextArea } from "../../theme/offers.tsx";
+import { Button, Field, Select, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 
 type Group = { id: string; name: string; about: string; ownerId: string; joinMode: string };
@@ -69,6 +69,22 @@ function text(form: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
+// Where a form asked to go back to, if it is an address on this site.
+async function backTo(
+  c: { req: { parseBody(): Promise<Record<string, unknown>> } },
+  fallback: string,
+) {
+  const back = text(await c.req.parseBody(), "back");
+  return back.startsWith("/") && !back.startsWith("//") ? back : fallback;
+}
+
+// Every word starting with a capital, as the old site's group picker shows names.
+function titleCase(words: string): string {
+  return words
+    .toLowerCase()
+    .replace(/(^|[\s_-])([a-z])/g, (_, gap: string, x: string) => gap + x.toUpperCase());
+}
+
 const JOIN_CHOICES = [
   { value: "open", label: "Anyone can join" },
   { value: "request", label: "People ask to join, the owner says yes or no" },
@@ -92,34 +108,157 @@ function GroupForm(props: { name: string; about: string; joinMode: string; probl
 export const room: Room = {
   key: "groups",
   mount(router, kit) {
+    // The Group List, as on the old site: a table of groups and their admins. Signed in, it
+    // shows the groups other people run (or My Groups), with join, leave and log in as the group.
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const rows = await kit.db.sql<{ id: string; name: string; about: string; n: string }[]>`
-        select g.id, g.name, g.about,
-          (select count(*) from groups_members m
-            where m.group_id = g.id and m.status = 'member')::text as n
-        from groups_groups g order by g.name limit 500
+      const me = actor.personId;
+      const mine = c.req.query("user") !== undefined && me !== null;
+      const rows = await kit.db.sql<
+        { id: string; name: string; owner_id: string; join_mode: string; status: string | null }[]
+      >`
+        select g.id, g.name, g.owner_id, g.join_mode,
+          (select m.status from groups_members m where m.group_id = g.id and m.person_id = ${me ?? ""})
+            as status
+        from groups_groups g
+        where not g.layer_only
+          and (${me === null} or ${mine} or g.owner_id <> ${me ?? ""})
+          and (not ${mine} or exists (select 1 from groups_members m
+            where m.group_id = g.id and m.person_id = ${me ?? ""} and m.status = 'member'))
+        order by g.created_at, g.id limit 1000
       `;
-      const body = (
-        <>
-          <h1>Groups</h1>
-          {allowed(actor, "groups.create") ? (
-            <LinkButton href="/groups/new" label="Start a group" />
-          ) : null}
-          {rows.length === 0 ? <p>No groups yet.</p> : null}
-          <ul class="post-list">
-            {rows.map((g) => (
-              <li>
-                <a href={`/groups/${g.id}`}>{g.name}</a>
-                <div class="meta">
-                  {g.n} members. {g.about.slice(0, 140)}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
+      const owners = new Map<string, string>();
+      for (const r of rows)
+        if (!owners.has(r.owner_id))
+          owners.set(r.owner_id, (await nameOf(kit.db, r.owner_id)) ?? "");
+      const myGroups = me === null ? [] : await groupsOf(kit.db, me);
+      const acting = me === null ? null : await actingGroup(kit.db, me);
+      const myName = me === null ? "" : ((await nameOf(kit.db, me)) ?? "");
+      const actAs = (group: string, label: string, confirmText?: string) => (
+        <form
+          class="inline"
+          method="post"
+          action="/groups/act-as"
+          onsubmit={confirmText === undefined ? undefined : `return confirm('${confirmText}')`}
+        >
+          <input type="hidden" name="back" value="/groups" />
+          <input type="hidden" name="group" value={group} />
+          <button class={group === "" ? "as-link text-danger" : "as-link"} type="submit">
+            {label}
+          </button>
+        </form>
       );
-      return screen(c, kit, "Groups", body);
+      const body = (
+        <div class="center">
+          <div class="list-head">
+            <h1>Group List</h1>
+            <div>
+              {me === null ? null : (
+                <form method="post" action="/groups/act-as">
+                  <input type="hidden" name="back" value="/groups" />
+                  <span>Select Group </span>
+                  <select name="group" aria-label="Select Group" onchange="this.form.submit()">
+                    <option value="" selected={acting === null}>
+                      {titleCase(myName)} (as individual)
+                    </option>
+                    {myGroups.map((g) => (
+                      <option value={g.id} selected={acting === g.id}>
+                        {titleCase(g.name)}
+                      </option>
+                    ))}
+                  </select>
+                  <noscript>
+                    <button class="button button-plain small" type="submit">
+                      Set
+                    </button>
+                  </noscript>
+                </form>
+              )}
+            </div>
+            <div class="list-head-end">
+              {me === null ? null : (
+                <>
+                  {mine ? (
+                    <a class="button button-main" href="/groups">
+                      All Groups
+                    </a>
+                  ) : (
+                    <a class="button button-main" href="/groups?user=me">
+                      My Groups
+                    </a>
+                  )}
+                  {allowed(actor, "groups.create") ? (
+                    <a class="button button-main" href="/groups/new">
+                      Add New Group
+                    </a>
+                  ) : null}
+                </>
+              )}
+            </div>
+          </div>
+          <table class="old-table">
+            <thead>
+              <tr>
+                <th>Group Name</th>
+                <th>Admin</th>
+                <th></th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((g) => {
+                const owner = owners.get(g.owner_id) ?? "";
+                const isOwner = me === g.owner_id;
+                const member = g.status === "member";
+                return (
+                  <tr>
+                    <td>
+                      <a href={`/groups/${g.id}`}>{g.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/posts/by/${owner}`}>{owner}</a>
+                    </td>
+                    <td>
+                      {me === null || isOwner || member || g.status !== null ? null : (
+                        <form class="inline" method="post" action={`/groups/${g.id}/join`}>
+                          <input type="hidden" name="back" value="/groups" />
+                          <button class="button button-main" type="submit">
+                            {g.join_mode === "open" ? "Join" : "Request to Join"}
+                          </button>
+                        </form>
+                      )}
+                      {g.status === "requested" ? "Request pending" : null}
+                      {member && !isOwner ? (
+                        <form
+                          class="inline"
+                          method="post"
+                          action={`/groups/${g.id}/leave`}
+                          onsubmit="return confirm('Once left, groups cannot be rejoined without insider permission')"
+                        >
+                          <input type="hidden" name="back" value="/groups" />
+                          <button class="as-link text-danger" type="submit">
+                            Leave Group
+                          </button>
+                        </form>
+                      ) : null}
+                    </td>
+                    <td></td>
+                    <td>
+                      {me !== null && (member || isOwner)
+                        ? acting === g.id
+                          ? actAs("", "Logout", "Are you sure you want to logout?")
+                          : actAs(g.id, "Login")
+                        : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      );
+      return screen(c, kit, "Group List", body, { bare: true });
     });
 
     router.get("/new", async (c) => {
@@ -265,7 +404,7 @@ export const room: Room = {
         insert into groups_members (group_id, person_id, status)
         values (${group.id}, ${actor.personId}, ${status}) on conflict do nothing
       `;
-      return c.redirect(`/groups/${group.id}`, 303);
+      return c.redirect(await backTo(c, `/groups/${group.id}`), 303);
     });
 
     router.post("/:id/leave", async (c) => {
@@ -277,7 +416,7 @@ export const room: Room = {
       await kit.db.sql`
         delete from groups_members where group_id = ${group.id} and person_id = ${actor.personId}
       `;
-      return c.redirect(`/groups/${group.id}`, 303);
+      return c.redirect(await backTo(c, `/groups/${group.id}`), 303);
     });
 
     router.post("/:id/answer/:personId/:yes", async (c) => {

@@ -116,14 +116,18 @@ const who = (oldUserId: unknown): string | null => person.get(num(oldUserId)) ??
 
 // Groups and who is in them.
 const groupIds = new Set<number>();
-for (const g of await rows("groups", () => old`select id, name, user_id, created_at from groups`)) {
+for (const g of await rows(
+  "groups",
+  () => old`select id, name, user_id, created_at, group_type from groups`,
+)) {
   const owner = who(g["user_id"]);
   if (owner === null) continue;
   await sql`
-    insert into groups_groups (id, name, about, owner_id, join_mode, created_at)
+    insert into groups_groups (id, name, about, owner_id, join_mode, created_at, layer_only)
     values (${idFor("group", num(g["id"]))}, ${str(g["name"]) || "Group"}, '', ${owner}, 'request',
-      ${g["created_at"] as Date})
-    on conflict (id) do update set name = excluded.name, owner_id = excluded.owner_id`;
+      ${g["created_at"] as Date}, ${str(g["group_type"]) === "layer"})
+    on conflict (id) do update set name = excluded.name, owner_id = excluded.owner_id,
+      layer_only = excluded.layer_only`;
   groupIds.add(num(g["id"]));
   add("groups");
 }

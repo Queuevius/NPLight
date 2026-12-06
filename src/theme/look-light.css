@@ -2355,3 +2355,64 @@ a.result-points:hover {
   text-align: center;
   margin-block-start: var(--space-3);
 }
+
+/* The old site's list pages (Group List): a heading row in three parts, then a striped table
+   with borders, as the old site's table-striped table-bordered table-hover. */
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.list-head > * {
+  flex: 1 1 0;
+  min-width: 12rem;
+}
+
+.list-head select {
+  margin-inline-start: var(--space-1);
+}
+
+.list-head-end {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.old-table {
+  width: 100%;
+  margin-block-end: var(--space-5);
+  border-collapse: collapse;
+  text-align: center;
+}
+
+.old-table th,
+.old-table td {
+  padding: 0.75rem;
+  border: 1px solid var(--color-card-line);
+  vertical-align: top;
+}
+
+.old-table thead th {
+  border-block-end-width: 2px;
+}
+
+.old-table tbody tr:nth-child(odd) {
+  background: rgb(0 0 0 / 5%);
+}
+
+.old-table tbody tr:hover {
+  background: rgb(0 0 0 / 7.5%);
+}
+
+form.inline {
+  display: inline;
+}
+
+.as-link.text-danger,
+.text-danger {
+  color: var(--color-danger);
+}
