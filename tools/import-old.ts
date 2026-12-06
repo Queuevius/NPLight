@@ -208,6 +208,39 @@ for (const n of await rows(
   add("group notices");
 }
 
+// Topics inside groups, and their replies. Their words are kept beside them as "body".
+const topicBodies = new Map<number, string>();
+for (const r of await rows(
+  "action_text_rich_texts",
+  () =>
+    old`select record_id, body from action_text_rich_texts where record_type = 'Topic' and name = 'body'`,
+)) {
+  topicBodies.set(num(r["record_id"]), str(r["body"]));
+}
+const oldTopics = await rows(
+  "topics",
+  () =>
+    old`select id, group_id, parent_id, user_id, created_at, updated_at from topics order by parent_id nulls first, id`,
+);
+const topicIds = new Set<number>();
+for (const t of oldTopics) {
+  const pid = who(t["user_id"]);
+  if (pid === null || !groupIds.has(num(t["group_id"]))) continue;
+  const parent =
+    t["parent_id"] !== null && topicIds.has(num(t["parent_id"]))
+      ? idFor("topic", num(t["parent_id"]))
+      : null;
+  if (t["parent_id"] !== null && parent === null) continue;
+  const body = htmlToText(topicBodies.get(num(t["id"])) ?? "", new Set());
+  await sql`
+    insert into topics_topics (id, group_id, person_id, parent_id, body, at)
+    values (${idFor("topic", num(t["id"]))}, ${idFor("group", num(t["group_id"]))}, ${pid}, ${parent}, ${body},
+      ${t["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
+  topicIds.add(num(t["id"]));
+  add("topics");
+}
+
 const tokenRows = await rows("post_tokens", () => old`select * from post_tokens order by id`);
 const tokenIds = new Set(tokenRows.map((t) => num(t["id"])));
 

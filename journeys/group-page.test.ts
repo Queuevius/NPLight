@@ -123,6 +123,34 @@ test("one group's page works like the old site's", async () => {
     assert.ok(!page.includes('id="request"'), "leaving then asking again does nothing");
     page = await open(base, ada, "/notifications");
     assert.ok(page.includes("bea left the River crew group"), "owner told about leaving");
+    // Topics: anyone signed in writes one; replies sit under it; only the writer edits or
+    // deletes. Five show at a time, newest first.
+    const gid = groupAt.split("/").pop() ?? "";
+    to = await send(base, cy, `/topics/${gid}/add`, { body: "First topic" });
+    assert.equal(to, `${groupAt}#topics`);
+    page = await open(base, bea, groupAt);
+    assert.ok(page.includes('id="topics" open') && page.includes("First topic"), "topic shown");
+    const tid =
+      /topics\/[0-9a-z]{26}\/([0-9a-z]{26})\/edit/.exec(await open(base, cy, groupAt))?.[1] ?? "";
+    await send(base, bea, `/topics/${gid}/add`, { body: "A reply", parent: tid });
+    page = await open(base, ada, groupAt);
+    assert.ok(page.includes('class="replies"') && page.includes("A reply"), "reply shown");
+    const notMine = await fetch(`${base}/topics/${gid}/${tid}/delete`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: cookie(bea) },
+    });
+    assert.equal(notMine.status, 404, "only the writer deletes");
+    to = await send(base, cy, `/topics/${gid}/${tid}/edit`, { body: "First topic, edited" });
+    assert.equal(noteOf(to.replace("#topics", "")), "Topic was successfully updated.");
+    for (const n of [2, 3, 4, 5, 6])
+      await send(base, cy, `/topics/${gid}/add`, { body: `Topic ${n}` });
+    page = await open(base, ada, groupAt);
+    assert.ok(page.includes("Topic 6") && !page.includes("First topic, edited"), "five newest");
+    page = await open(base, ada, `${groupAt}?page=2`);
+    assert.ok(page.includes("First topic, edited"), "older ones on page 2");
+    to = await send(base, cy, `/topics/${gid}/${tid}/delete`, {});
+    assert.equal(noteOf(to.replace("#topics", "")), "Topic successfully deleted.");
     // Others cannot answer requests or read the bell page.
     to = await send(base, cy, `${groupAt}/answer/${bid}/yes`, {});
     assert.equal(to, groupAt, "only the owner answers");
