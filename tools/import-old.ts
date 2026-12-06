@@ -377,6 +377,51 @@ for (const u of await rows("user_posts", () => old`select user_id, post_id from 
   await sql`insert into notifications_tracks (person_id, post_id) values (${by}, ${pid}) on conflict do nothing`;
   add("tracking");
 }
+// The User Survey: questions, their answers to pick from, and what people said.
+for (const q of await rows(
+  "feedback_questions",
+  () => old`select id, body, created_at from feedback_questions`,
+)) {
+  await sql`
+    insert into survey_questions (id, body, created_at)
+    values (${idFor("feedback-question", num(q["id"]))}, ${textOf(cleanHtml(str(q["body"])))}, ${q["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
+  add("survey questions");
+}
+for (const o of await rows(
+  "feedback_question_options",
+  () => old`select id, body, feedback_question_id, created_at from feedback_question_options`,
+)) {
+  await sql`
+    insert into survey_options (id, question_id, body, created_at)
+    values (${idFor("feedback-option", num(o["id"]))}, ${idFor("feedback-question", num(o["feedback_question_id"]))},
+      ${textOf(cleanHtml(str(o["body"])))}, ${o["created_at"] as Date})
+    on conflict (id) do update set body = excluded.body`;
+}
+for (const f of await rows("feedbacks", () => old`select id, user_id, created_at from feedbacks`)) {
+  const by = who(f["user_id"]);
+  if (by === null) continue;
+  await sql`
+    insert into survey_feedbacks (id, person_id, created_at)
+    values (${idFor("feedback", num(f["id"]))}, ${by}, ${f["created_at"] as Date}) on conflict (id) do nothing`;
+  add("survey answers");
+}
+for (const r of await rows(
+  "feedback_responses",
+  () => old`select r.id, r.feedback_id, r.feedback_question_id, r.feedback_question_option_id, r.comment, r.created_at
+    from feedback_responses r join feedbacks f on f.id = r.feedback_id`,
+)) {
+  if (r["feedback_question_id"] === null || r["feedback_id"] === null) continue;
+  const option = r["feedback_question_option_id"];
+  await sql`
+    insert into survey_answers (id, feedback_id, question_id, option_id, comment, created_at)
+    select ${idFor("feedback-response", num(r["id"]))}, ${idFor("feedback", num(r["feedback_id"]))},
+      ${idFor("feedback-question", num(r["feedback_question_id"]))},
+      ${option === null ? null : idFor("feedback-option", num(option))}, ${str(r["comment"])}, ${r["created_at"] as Date}
+    where exists (select 1 from survey_feedbacks where id = ${idFor("feedback", num(r["feedback_id"]))})
+      and exists (select 1 from survey_questions where id = ${idFor("feedback-question", num(r["feedback_question_id"]))})
+    on conflict (id) do nothing`;
+}
 const pics = await rows(
   "active_storage_attachments",
   () => old`select count(*)::int as n from active_storage_attachments where record_type = 'Post'`,
