@@ -616,7 +616,8 @@ for (const t of await rows(
 // knew visitors by their internet address, which this copy does not use.
 for (const p of await rows(
   "ai_prompts",
-  () => old`select id, ai_type, description, version, active, created_at from ai_prompts`,
+  () => old`select id, ai_type, description, version, active,
+    coalesce(created_at, now()) as created_at from ai_prompts`,
 )) {
   await sql`
     insert into assistants_prompts (id, helper, version, body, active, at)
@@ -628,7 +629,8 @@ for (const p of await rows(
 const chatIds = new Set<number>();
 for (const t of await rows(
   "chat_threads",
-  () => old`select t.id, t.title, t.last_message, t.user_id, t.assistant_name, t.created_at, t.updated_at,
+  () => old`select t.id, t.title, t.last_message, t.user_id, t.assistant_name,
+    coalesce(t.created_at, t.updated_at, now()) as created_at, coalesce(t.updated_at, t.created_at, now()) as updated_at,
     g.uuid as guest from chat_threads t left join guests g on g.id = t.guest_id`,
 )) {
   const pid = t["user_id"] === null ? null : who(t["user_id"]);
@@ -647,7 +649,8 @@ for (const t of await rows(
 for (const m of await rows(
   "chat_messages",
   () =>
-    old`select id, chat_thread_id, role, content, ip_address, created_at from chat_messages order by id`,
+    old`select id, chat_thread_id, role, content, ip_address,
+    coalesce(created_at, updated_at, now()) as created_at from chat_messages order by id`,
 )) {
   if (!chatIds.has(num(m["chat_thread_id"])) || str(m["content"]) === "") continue;
   await sql`
