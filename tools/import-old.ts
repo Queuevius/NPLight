@@ -241,6 +241,51 @@ for (const t of oldTopics) {
   add("topics");
 }
 
+// Tasks inside groups, and the comments on them. Their pictures come with the picture import.
+const PLACE = (v: unknown): string => str(v).slice(0, 100);
+const taskIds = new Set<number>();
+for (const t of await rows("tasks", () => old`select * from tasks order by id`)) {
+  const pid = who(t["user_id"]);
+  if (pid === null || !groupIds.has(num(t["group_id"]))) continue;
+  const status = ["Available Tasks", "Under Progress", "Completed Tasks"].includes(str(t["status"]))
+    ? str(t["status"])
+    : "Available Tasks";
+  const priority = ["Casual", "Pressing", "Urgent"].includes(str(t["priority"]))
+    ? str(t["priority"])
+    : "Casual";
+  const hours = Math.min(999.99, Math.max(0.1, Number(t["hours"] ?? 1) || 1));
+  const skills = Array.isArray(t["skills"])
+    ? (t["skills"] as unknown[]).map(str).filter((x) => x !== "")
+    : [];
+  const lat = t["lat"] === null || t["lat"] === undefined ? null : Number(t["lat"]);
+  const long = t["long"] === null || t["long"] === undefined ? null : Number(t["long"]);
+  await sql`
+    insert into task_cards_tasks (id, group_id, person_id, title, description, skills, city, region, country,
+      postal_code, lat, long, status, priority, hours, assignee_id, check_back_date, created_at)
+    values (${idFor("task", num(t["id"]))}, ${idFor("group", num(t["group_id"]))}, ${pid},
+      ${str(t["title"]) || "Task"}, ${str(t["description"])}, ${skills}, ${PLACE(t["city"])}, ${PLACE(t["region"])},
+      ${PLACE(t["country"])}, ${PLACE(t["postal_code"])}, ${lat}, ${long}, ${status}, ${priority}, ${hours},
+      ${who(t["assignee_id"])}, ${(t["check_back_date"] as Date | null) ?? null}, ${t["created_at"] as Date})
+    on conflict (id) do update set title = excluded.title, description = excluded.description,
+      status = excluded.status, assignee_id = excluded.assignee_id`;
+  taskIds.add(num(t["id"]));
+  add("tasks");
+}
+for (const m of await rows(
+  "comments",
+  () => old`select id, user_id, commentable_id, body, created_at, updated_at from comments
+    where commentable_type = 'Task' order by id`,
+)) {
+  const pid = who(m["user_id"]);
+  if (pid === null || !taskIds.has(num(m["commentable_id"]))) continue;
+  await sql`
+    insert into task_cards_comments (id, task_id, person_id, body, at)
+    values (${idFor("task-comment", num(m["id"]))}, ${idFor("task", num(m["commentable_id"]))}, ${pid},
+      ${str(m["body"])}, ${m["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("task comments");
+}
+
 const tokenRows = await rows("post_tokens", () => old`select * from post_tokens order by id`);
 const tokenIds = new Set(tokenRows.map((t) => num(t["id"])));
 

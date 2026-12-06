@@ -151,6 +151,63 @@ test("one group's page works like the old site's", async () => {
     assert.ok(page.includes("First topic, edited"), "older ones on page 2");
     to = await send(base, cy, `/topics/${gid}/${tid}/delete`, {});
     assert.equal(noteOf(to.replace("#topics", "")), "Topic successfully deleted.");
+    // Tasks: a new task lands under Available Tasks as a card; its pop-up shows the details;
+    // a member moves it along, its writer gives it to a member, people comment.
+    page = await open(base, cy, groupAt);
+    assert.ok(page.includes('href="#new-task"') && page.includes("Create New Task"), "Add New");
+    to = await send(base, cy, `/task-cards/new/${gid}`, {
+      title: "Pick up trash",
+      description: "Along the east bank",
+      priority: "Pressing",
+      hours: "2.5",
+      skills: "Walking, Bags, Gloves",
+      check_back_date: "2026-12-20",
+    });
+    assert.equal(noteOf(to.replace("#tasks", "")), "Task was successfully created.");
+    page = await open(base, ada, groupAt);
+    const task = /href="#task-([0-9a-z]{26})"/.exec(page)?.[1] ?? "";
+    assert.ok(task !== "", "card links to its pop-up");
+    assert.ok(page.includes('id="tasks" open') && page.includes("2.5 hrs"), "card");
+    assert.ok(
+      page.includes("Est. Finish: Dec 20, 2026") && page.includes("+1</span>"),
+      "card details",
+    );
+    assert.ok(
+      page.includes("Currently assigned to") === false && page.includes("Not assigned."),
+      "pop-up",
+    );
+    to = await send(base, ada, `/task-cards/${task}/status`, { status: "Under Progress" });
+    assert.equal(to, `${groupAt}?note=Task%20was%20successfully%20updated.#task-${task}`);
+    to = await send(base, bea, `/task-cards/${task}/status`, { status: "Completed Tasks" });
+    assert.match(noteOf(to.split("#")[0] ?? ""), /Only the group's members/);
+    const aid =
+      /<option value="([0-9a-z]{26})">ada<\/option>/.exec(await open(base, cy, groupAt))?.[1] ?? "";
+    await send(base, cy, `/task-cards/${task}/assign`, { assignee: aid });
+    await send(base, ada, `/task-cards/${task}/assign`, { assignee: "" });
+    page = await open(base, ada, groupAt);
+    assert.ok(
+      page.includes("Currently assigned to: <strong>ada</strong>"),
+      "assigned by its writer",
+    );
+    await send(base, ada, `/task-cards/${task}/comment`, { body: "On it" });
+    page = await open(base, cy, `/task-cards/${task}`);
+    assert.ok(page.includes("Back to Group") && page.includes("Posted by ada"), "details page");
+    page = await open(base, cy, `/task-cards/${task}/edit`);
+    assert.ok(page.includes("Update Task") && page.includes("Destroy"), "edit page");
+    to = await send(base, cy, `/task-cards/${task}/edit`, {
+      title: "Pick up more trash",
+      hours: "3",
+      priority: "Urgent",
+      status: "Completed Tasks",
+      city: "Portland",
+    });
+    assert.equal(noteOf(to.split("#")[0] ?? ""), "Task was successfully updated.");
+    page = await open(base, ada, `/task-cards/${task}`);
+    assert.ok(page.includes("Pick up more trash") && page.includes("Portland"), "edited");
+    to = await send(base, ada, `/task-cards/${task}/delete`, {});
+    assert.equal(to, `/task-cards/${task}`, "only the writer destroys");
+    to = await send(base, cy, `/task-cards/${task}/delete`, {});
+    assert.equal(noteOf(to.replace("#tasks", "")), "Task was successfully destroyed.");
     // Others cannot answer requests or read the bell page.
     to = await send(base, cy, `${groupAt}/answer/${bid}/yes`, {});
     assert.equal(to, groupAt, "only the owner answers");

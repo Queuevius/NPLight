@@ -127,6 +127,14 @@ export async function groupsOf(
   `;
 }
 
+// The people in a group (the owner too), by ID.
+export async function memberIdsOf(db: Database, groupId: string): Promise<string[]> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from groups_members where group_id = ${groupId} and status = 'member' order by joined_at
+  `;
+  return rows.map((r) => r.person_id);
+}
+
 // The names of groups by their IDs. Unknown IDs are left out.
 export async function groupNames(db: Database, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
