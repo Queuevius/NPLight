@@ -3260,3 +3260,21 @@ form.inline {
 .modal#new-task .modal-dialog {
   max-inline-size: 800px;
 }
+
+/* The old New group and Edit Group form. */
+.group-form {
+  max-inline-size: 1140px;
+  margin: 0 auto;
+  padding: var(--space-3);
+}
+
+.group-form-end {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.group-destroy {
+  margin-block-start: var(--space-3);
+  text-align: end;
+}

@@ -4,7 +4,7 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
+import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, screen } from "../accounts/offers.tsx";
 import { postsOfGroup } from "../posts/offers.tsx";
 import { topicsSection } from "../topics/offers.tsx";
@@ -184,19 +184,66 @@ const JOIN_CHOICES = [
   { value: "request", label: "People ask to join, the owner says yes or no" },
 ];
 
-function GroupForm(props: { name: string; about: string; joinMode: string; problem?: string }) {
+// The old site's New group and Edit Group form (groups/_form): Name, Body, Logo, then the
+// button, Cancel, and Destroy when editing. A layer's form carries the group it belongs to.
+function GroupForm(props: {
+  name: string;
+  about: string;
+  joinMode: string;
+  problem?: string | undefined;
+  editing?: string | undefined;
+  layerOf?: string | undefined;
+}) {
+  const editing = props.editing;
   return (
-    <>
-      <h1>Start a group</h1>
+    <div class="group-form">
+      <h1>{editing === undefined ? "New group" : "Edit Group"}</h1>
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
-      <form method="post" action="/groups/new">
-        <Field label="Group name" name="name" value={props.name} />
-        <TextArea label="What the group is about" name="about" value={props.about} />
-        <Select label="Joining" name="join" choices={JOIN_CHOICES} value={props.joinMode} />
-        <Button label="Start the group" />
+      <form
+        method="post"
+        action={editing === undefined ? "/groups/new" : `/groups/${editing}/edit`}
+        enctype="multipart/form-data"
+      >
+        {props.layerOf === undefined ? null : (
+          <input type="hidden" name="layer_of" value={props.layerOf} />
+        )}
+        <Field label="Name" name="name" value={props.name} />
+        <TextArea label="Body" name="about" value={props.about} quiet big />
+        <FileField label="Logo" name="logo" accept="image/jpeg, image/png" />
+        {props.layerOf === undefined ? (
+          <Select label="Joining" name="join" choices={JOIN_CHOICES} value={props.joinMode} />
+        ) : null}
+        <div class="group-form-end">
+          <button class="button button-main" type="submit">
+            {editing === undefined ? "Create Group" : "Update Group"}
+          </button>
+          <a class="as-link" href={editing === undefined ? "/groups" : `/groups/${editing}`}>
+            Cancel
+          </a>
+        </div>
       </form>
-    </>
+      {editing === undefined ? null : (
+        <form
+          class="group-destroy"
+          method="post"
+          action={`/groups/${editing}/delete`}
+          onsubmit="return confirm('Are you sure?')"
+        >
+          <button class="as-link text-danger" type="submit">
+            Destroy
+          </button>
+        </form>
+      )}
+    </div>
   );
+}
+
+// The kind of picture file, read from its first bytes, or null when it is not JPEG or PNG.
+function pictureType(bytes: Uint8Array): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+    return "image/png";
+  return null;
 }
 
 export const room: Room = {
@@ -356,10 +403,38 @@ export const room: Room = {
       return screen(c, kit, "Group List", body, { bare: true });
     });
 
+    // Keeps an uploaded logo, replacing the old one. Returns false when the file is not a
+    // JPEG or PNG picture of a sensible size.
+    const saveLogo = async (groupId: string, form: Record<string, unknown>): Promise<boolean> => {
+      const f = form["logo"];
+      if (!(f instanceof File) || f.size === 0) return true;
+      if (f.size > 3 * 1024 * 1024) return false;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const type = pictureType(bytes);
+      if (type === null) return false;
+      const key = `groups/${groupId}/logo-${newId()}`;
+      await kit.files.put(key, { bytes, type });
+      const before = await kit.db.sql<{ logo_key: string | null }[]>`
+        select logo_key from groups_groups where id = ${groupId}
+      `;
+      await kit.db
+        .sql`update groups_groups set logo_key = ${key}, logo_type = ${type} where id = ${groupId}`;
+      const old = before[0]?.logo_key;
+      if (old !== undefined && old !== null) await kit.files.remove(old);
+      return true;
+    };
+
+    // New group, or a new layer of a group (Add Layer sends layer_of).
     router.get("/new", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "groups.create")) return c.redirect("/accounts/sign-in", 303);
-      return screen(c, kit, "Start a group", <GroupForm name="" about="" joinMode="open" />);
+      const layerOf = await groupById(kit.db, c.req.query("layer_of") ?? "");
+      return screen(
+        c,
+        kit,
+        "New group",
+        <GroupForm name="" about="" joinMode="open" layerOf={layerOf?.id} />,
+      );
     });
 
     router.post("/new", async (c) => {
@@ -370,29 +445,132 @@ export const room: Room = {
       const name = text(form, "name");
       const about = text(form, "about");
       const joinMode = text(form, "join") === "request" ? "request" : "open";
+      const parent = await groupById(kit.db, text(form, "layer_of"));
+      const parentId = parent === null ? null : (parent.parentId ?? parent.id);
       const again = (problem: string) =>
         screen(
           c,
           kit,
-          "Start a group",
-          <GroupForm name={name} about={about} joinMode={joinMode} problem={problem} />,
+          "New group",
+          <GroupForm
+            name={name}
+            about={about}
+            joinMode={joinMode}
+            problem={problem}
+            layerOf={parentId ?? undefined}
+          />,
         );
       const n = await kit.doorIn.takeIn(name, "site");
       if (!n.ok || n.text.length > 100) return again("Please give the group a short name.");
       const a = await kit.doorIn.takeIn(about === "" ? n.text : about, "site");
-      if (!a.ok) return again("Something in the description is not allowed.");
+      if (!a.ok) return again("Something in the body is not allowed.");
       const id = newId();
       await kit.db.sql`
-        insert into groups_groups (id, name, about, owner_id, join_mode)
-        values (${id}, ${n.text}, ${a.text}, ${actor.personId}, ${joinMode})
+        insert into groups_groups (id, name, about, owner_id, join_mode, parent_id, layer_only)
+        values (${id}, ${n.text}, ${a.text}, ${actor.personId}, ${joinMode}, ${parentId}, ${parentId !== null})
       `;
       await kit.db.sql`
         insert into groups_members (group_id, person_id, status)
         values (${id}, ${actor.personId}, 'member')
       `;
+      if (!(await saveLogo(id, form)))
+        return c.redirect(
+          `/groups/${id}?note=${encodeURIComponent("The logo must be a JPEG or PNG picture.")}`,
+          303,
+        );
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("groups.created", by, null, { groupId: id, name: n.text });
-      return c.redirect(`/groups/${id}`, 303);
+      return c.redirect(
+        `/groups/${id}?note=${encodeURIComponent("Group was successfully created.")}`,
+        303,
+      );
+    });
+
+    router.get("/:id/edit", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "groups.manage", { ownerId: group.ownerId, members: [] }))
+        return c.redirect(`/groups/${group.id}`, 303);
+      return screen(
+        c,
+        kit,
+        "Edit Group",
+        <GroupForm
+          name={group.name}
+          about={group.about}
+          joinMode={group.joinMode}
+          editing={group.id}
+          layerOf={group.parentId ?? undefined}
+        />,
+      );
+    });
+
+    router.post("/:id/edit", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "groups.manage", { ownerId: group.ownerId, members: [] }))
+        return c.redirect(`/groups/${group.id}`, 303);
+      const form = await c.req.parseBody();
+      const name = text(form, "name");
+      const about = text(form, "about");
+      const joinMode =
+        group.parentId !== null
+          ? group.joinMode
+          : text(form, "join") === "request"
+            ? "request"
+            : "open";
+      const again = (problem: string) =>
+        screen(
+          c,
+          kit,
+          "Edit Group",
+          <GroupForm
+            name={name}
+            about={about}
+            joinMode={joinMode}
+            problem={problem}
+            editing={group.id}
+            layerOf={group.parentId ?? undefined}
+          />,
+        );
+      const n = await kit.doorIn.takeIn(name, "site");
+      if (!n.ok || n.text.length > 100) return again("Please give the group a short name.");
+      let body = "";
+      if (about !== "") {
+        const a = await kit.doorIn.takeIn(about, "site");
+        if (!a.ok) return again("Something in the body is not allowed.");
+        body = a.text;
+      }
+      await kit.db.sql`
+        update groups_groups set name = ${n.text}, about = ${body}, join_mode = ${joinMode} where id = ${group.id}
+      `;
+      if (!(await saveLogo(group.id, form)))
+        return again("The logo must be a JPEG or PNG picture.");
+      return c.redirect(
+        `/groups/${group.id}?note=${encodeURIComponent("Group was successfully updated.")}`,
+        303,
+      );
+    });
+
+    // Destroy: the group, its layers, members, invitations and bell lines go. Only its owner may.
+    router.post("/:id/delete", async (c) => {
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "groups.manage", { ownerId: group.ownerId, members: [] }))
+        return c.redirect(`/groups/${group.id}`, 303);
+      const keys = await kit.db.sql<{ logo_key: string | null }[]>`
+        select logo_key from groups_groups where id = ${group.id} or parent_id = ${group.id}
+      `;
+      await kit.db.sql`delete from groups_groups where id = ${group.id}`;
+      for (const k of keys) if (k.logo_key !== null) await kit.files.remove(k.logo_key);
+      const back = group.parentId === null ? "/groups" : `/groups/${group.parentId}`;
+      return c.redirect(
+        `${back}?note=${encodeURIComponent("Group was successfully destroyed.")}`,
+        303,
+      );
     });
 
     // Picks who this person speaks for: themselves, or one of their groups.

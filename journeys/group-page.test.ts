@@ -57,11 +57,12 @@ test("one group's page works like the old site's", async () => {
     const ada = await join(base, "ada");
     const bea = await join(base, "bea");
     const cy = await join(base, "cy");
-    const groupAt = await send(base, ada, "/groups/new", {
+    const made = await send(base, ada, "/groups/new", {
       name: "River crew",
       about: "Cleaning the river",
       join: "request",
     });
+    const groupAt = made.split("?")[0] ?? "";
     // Anyone sees the card and the top row.
     let page = await open(base, { jar: new Map() }, groupAt);
     assert.ok(page.includes("Show group") && page.includes("Back to Groups"), "heading and back");
@@ -208,11 +209,62 @@ test("one group's page works like the old site's", async () => {
     assert.equal(to, `/task-cards/${task}`, "only the writer destroys");
     to = await send(base, cy, `/task-cards/${task}/delete`, {});
     assert.equal(noteOf(to.replace("#tasks", "")), "Task was successfully destroyed.");
+    // Layers: Add Layer makes a group under this one; its page says Layer, goes Back, and the
+    // Layers menu offers Default Layer.
+    page = await open(base, bea, `/groups/new?layer_of=${gid}`);
+    assert.ok(page.includes(`name="layer_of" value="${gid}"`), "layer form");
+    const layerAt =
+      (
+        await send(base, bea, "/groups/new", { name: "Night shift", about: "", layer_of: gid })
+      ).split("?")[0] ?? "";
+    page = await open(base, ada, layerAt);
+    assert.ok(
+      page.includes('<h1 class="center">Layer</h1>') && page.includes(">Default Layer</a>"),
+      "layer page",
+    );
+    assert.ok(page.includes(`href="${groupAt}">`) && !page.includes("Back to Groups"), "Back");
+    page = await open(base, ada, groupAt);
+    assert.ok(page.includes(`href="${layerAt}">Night shift</a>`), "layer in the menu");
+    page = await open(base, ada, "/groups");
+    assert.ok(!page.includes("Night shift"), "layers stay off the Group List");
+    // Edit Group and Destroy: only the owner.
+    page = await open(base, ada, `${groupAt}/edit`);
+    assert.ok(
+      page.includes("Edit Group") && page.includes("Update Group") && page.includes("Destroy"),
+      "edit",
+    );
+    to = await send(base, cy, `${groupAt}/edit`, { name: "Taken over" });
+    assert.equal(to, groupAt, "only the owner edits");
+    to = await send(base, ada, `${groupAt}/edit`, {
+      name: "River crew",
+      about: "Cleaning the river, weekly",
+    });
+    assert.equal(noteOf(to), "Group was successfully updated.");
+    page = await open(base, ada, groupAt);
+    assert.ok(page.includes("<dd>Cleaning the river, weekly</dd>"), "edited");
+    // The first bytes of a PNG picture are all the site checks.
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const fd = new FormData();
+    fd.set("name", "River crew");
+    fd.set("about", "Cleaning the river, weekly");
+    fd.set("logo", new Blob([png], { type: "image/png" }), "logo.png");
+    await fetch(`${base}${groupAt}/edit`, {
+      method: "POST",
+      body: fd,
+      redirect: "manual",
+      headers: { cookie: cookie(ada) },
+    });
+    page = await open(base, ada, groupAt);
+    assert.ok(page.includes(`src="${groupAt}/logo"`), "logo shown");
+    assert.equal((await fetch(`${base}${groupAt}/logo`)).headers.get("content-type"), "image/png");
     // Others cannot answer requests or read the bell page.
     to = await send(base, cy, `${groupAt}/answer/${bid}/yes`, {});
     assert.equal(to, groupAt, "only the owner answers");
     const r = await fetch(`${base}${groupAt}/notifications`, { redirect: "manual" });
     assert.match(r.headers.get("location") ?? "", /not%20authorized/);
+    to = await send(base, ada, `${groupAt}/delete`, {});
+    assert.equal(to, "/groups?note=Group%20was%20successfully%20destroyed.");
+    assert.equal((await fetch(base + layerAt)).status, 404, "its layers go too");
   } finally {
     await rig.stop();
   }

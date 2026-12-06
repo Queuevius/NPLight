@@ -56,7 +56,8 @@ test("the Group List works like the old site's", async () => {
       about: "",
       join: "request",
     });
-    const groupAt = made;
+    const groupAt = made.split("?")[0] ?? "";
+    assert.ok(made.endsWith("?note=Group%20was%20successfully%20created."), "created note");
     assert.match(groupAt, /^\/groups\/[0-9a-z]{26}$/);
     // A visitor sees the table: group name and its admin.
     const seen = await open(base, { jar: new Map() }, "/groups");
