@@ -11,7 +11,6 @@ import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/of
 import {
   BlockedWord,
   Button,
-  Check,
   Field,
   Hidden,
   Icon,
@@ -739,12 +738,85 @@ function editorHtml(html: string, tokens: Token[]): string {
   );
 }
 
-// One row of the old form: a label on the left, the box on the right.
-function FormRow(props: { label: string; show?: string; children?: unknown }) {
+// One row of the old form: a label on the left (two of twelve parts), the box beside it (six).
+function FormRow(props: { label: string; show?: string; id?: string; children?: unknown }) {
   return (
-    <div class="form-row" data-show={props.show}>
+    <div class="form-row" data-show={props.show} id={props.id}>
       <span class="form-row-label">{props.label}</span>
       <div class="form-row-box">{props.children}</div>
+    </div>
+  );
+}
+
+// The old site's tick box: a small box with a dark frame, its words beside it.
+function FramedTick(props: { label: string; name: string; checked?: boolean | undefined }) {
+  const id = "field-" + props.name;
+  return (
+    <div class="framed-tick">
+      <span class="tick-frame">
+        <input id={id} type="checkbox" name={props.name} value="yes" checked={props.checked} />
+      </span>
+      <label for={id}>{props.label}</label>
+    </div>
+  );
+}
+
+// The old site's picture for someone with no picture of their own: a grey square, a white head.
+function Face() {
+  return (
+    <svg class="face" viewBox="0 0 400 400" role="presentation" aria-hidden="true">
+      <rect class="face-back" width="400" height="400" />
+      <ellipse class="face-front" cx="200" cy="540" rx="185" ry="240" />
+      <circle class="face-back" cx="200" cy="172" r="128" />
+      <circle class="face-front" cx="200" cy="172" r="116" />
+    </svg>
+  );
+}
+
+// Who can see or edit a post, as the old site's private_users_list: each person with their
+// picture, then Add User with a search box. The names travel in one box, separated by commas.
+function PeopleList(props: {
+  heading: string;
+  field: string;
+  names: string;
+  removable: boolean;
+  show?: string | undefined;
+  when?: string | undefined;
+}) {
+  const names = props.names
+    .split(",")
+    .map((n) => n.trim())
+    .filter((n) => n !== "");
+  return (
+    <div class="people-box" data-show={props.show} data-when={props.when}>
+      <h5>{props.heading}</h5>
+      <div class="people-list">
+        {names.map((n) => (
+          <div class="people-person" data-name={n}>
+            <Face />
+            <div>
+              <h6>{n}</h6>
+              {props.removable ? (
+                <button class="people-remove" type="button">
+                  Remove
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div class="people-add">
+        <span class="people-add-label">Add User:</span>
+        <input
+          class="form-box people-names"
+          type="text"
+          name={props.field}
+          value={names.join(", ")}
+          placeholder="Search"
+          aria-label={props.heading}
+          data-people
+        />
+      </div>
     </div>
   );
 }
@@ -759,6 +831,7 @@ function PostForm(props: {
   problem?: string | undefined;
   blocked?: string | undefined;
   owner?: boolean | undefined;
+  me?: string | undefined;
   postId?: string | undefined;
   tokens?: Token[] | undefined;
   subjects?: { id: string; title: string }[] | undefined;
@@ -771,6 +844,11 @@ function PostForm(props: {
   const isNew = props.postId === undefined;
   const subjectBox = type === "subject" && (isNew || (props.owner ?? false));
   const pickType = isNew && type !== "layer";
+  // On a new post the writer starts in both lists, as on the old site.
+  const withMe = (names: string | undefined) =>
+    isNew && (names ?? "").trim() === "" ? (props.me ?? "") : (names ?? "");
+  // Resources: on a new post only for Ideas and Quick Shares; when editing, every kind but Problems.
+  const resources = isNew ? pickType || type === "idea" || type === "quick" : type !== "problem";
   const option = (p: { id: string; title: string }, chosen: string | undefined) => (
     <option value={p.id} selected={p.id === chosen}>
       {p.title}
@@ -790,6 +868,7 @@ function PostForm(props: {
           value={v.title}
           placeholder="Title"
           aria-label="Title"
+          autofocus
         />
         {pickType ? (
           <>
@@ -803,13 +882,23 @@ function PostForm(props: {
               </select>
             </FormRow>
             <FormRow label="Problem:" show="idea">
-              <select class="form-box" name="problem_id" aria-label="Problem">
-                <option value="">Select Problem</option>
+              <select
+                class="form-box"
+                name="problem_id"
+                aria-label="Problem"
+                data-picker="Select Problem"
+              >
+                <option value="">Select Subject</option>
                 {(props.problems ?? []).map((p) => option(p, v.problemId))}
               </select>
             </FormRow>
             <FormRow label="Subject:" show="problem idea">
-              <select class="form-box" name="subject_id" aria-label="Subject">
+              <select
+                class="form-box"
+                name="subject_id"
+                aria-label="Subject"
+                data-picker="Select Subject"
+              >
                 <option value="">Select Subject</option>
                 {(props.subjects ?? []).map((p) => option(p, v.subjectId))}
               </select>
@@ -829,8 +918,8 @@ function PostForm(props: {
         >
           {editorHtml(v.body, props.tokens ?? [])}
         </textarea>
-        <div class="form-row form-row-wrap">
-          {type === "layer" ? null : (
+        <div class={pickType ? "form-row-wrap form-row-gap" : "form-row-wrap"}>
+          <div class="form-part-files">
             <input
               type="file"
               name="pictures"
@@ -838,14 +927,22 @@ function PostForm(props: {
               accept="image/jpeg, image/png"
               aria-label="Pictures"
             />
-          )}
-          {isNew && subjectBox ? (
+          </div>
+          {pickType ? (
             <>
-              <div class="form-row-part" data-show="subject">
-                <Check label="Make this subject private?" name="private" checked={v.isPrivate} />
+              <div class="form-part-tick" data-show="subject problem idea">
+                <FramedTick
+                  label="Make this subject private?"
+                  name="private"
+                  checked={v.isPrivate}
+                />
               </div>
-              <div class="form-row-part" data-show="subject">
-                <Check label="Make this subject curated?" name="curated" checked={v.isCurated} />
+              <div class="form-part-tick" data-show="subject problem idea">
+                <FramedTick
+                  label="Make this subject curated?"
+                  name="curated"
+                  checked={v.isCurated}
+                />
               </div>
             </>
           ) : null}
@@ -877,52 +974,45 @@ function PostForm(props: {
           placeholder="Tags (separated by commas)"
           aria-label="Tags"
         />
-        {type === "idea" || type === "quick" || pickType ? (
-          <details class="resources-box" data-show={pickType ? "idea quick" : undefined}>
+        {resources ? (
+          <details class="resources-box" data-show={isNew ? "idea quick" : undefined}>
             <summary>
-              <span class="res-caret">&#9656;</span> Resources:
+              <span class="res-caret">
+                <Icon name="caret-right" />
+              </span>{" "}
+              Resources:
             </summary>
-            <input
-              class="form-box"
-              type="text"
-              name="resource_tags"
-              value={v.resourceTags ?? ""}
-              placeholder="Resource Tags (separated by commas)"
-              aria-label="Resource Tags"
-            />
+            <div class="resources-body">
+              <input
+                class="form-box"
+                type="text"
+                name="resource_tags"
+                value={v.resourceTags ?? ""}
+                placeholder="Resource Tags (separated by commas)"
+                aria-label="Resource Tags"
+              />
+            </div>
           </details>
         ) : null}
         {subjectBox && (isNew || v.isPrivate === true) ? (
-          <div
-            class="people-box"
-            data-show={isNew ? "subject" : undefined}
-            data-when={isNew ? "private" : undefined}
-          >
-            <h5>Who can see this post:</h5>
-            <input
-              class="form-box"
-              type="text"
-              name="see"
-              value={v.seeNames ?? ""}
-              aria-label="Who can see this post"
-            />
-          </div>
+          <PeopleList
+            heading="Who can see this post:"
+            field="see"
+            names={withMe(v.seeNames)}
+            removable={!isNew}
+            show={isNew ? "subject" : undefined}
+            when={isNew ? "private" : undefined}
+          />
         ) : null}
         {subjectBox && (isNew || v.isCurated === true) ? (
-          <div
-            class="people-box"
-            data-show={isNew ? "subject" : undefined}
-            data-when={isNew ? "curated" : undefined}
-          >
-            <h5>Who can edit this curated post:</h5>
-            <input
-              class="form-box"
-              type="text"
-              name="editors"
-              value={v.editNames ?? ""}
-              aria-label="Who can edit this curated post"
-            />
-          </div>
+          <PeopleList
+            heading="Who can edit this curated post:"
+            field="editors"
+            names={withMe(v.editNames)}
+            removable={!isNew}
+            show={isNew ? "subject" : undefined}
+            when={isNew ? "curated" : undefined}
+          />
         ) : null}
         <div class="form-buttons">
           <button class="button button-main" type="submit">
@@ -930,6 +1020,7 @@ function PostForm(props: {
           </button>
           <a
             class="button-link"
+            data-back
             href={
               isNew
                 ? parent === null
@@ -942,14 +1033,14 @@ function PostForm(props: {
           </a>
           {!isNew && props.owner === true ? (
             <button
-              class="button button-plain trash"
+              class="trash-plain"
               type="submit"
               title="Delete this post"
               formaction={`/posts/${props.postId}/delete`}
               formnovalidate
               onclick="return confirm('All comments and other activity related to this post will be deleted')"
             >
-              <Icon name="trash" />
+              <Icon name="trash-alt" />
             </button>
           ) : null}
         </div>
@@ -1739,6 +1830,9 @@ export const room: Room = {
       blocked?: string,
     ) => {
       const choices = await wikiChoices(kit.db);
+      const actor = await actorOf(kit.db, c);
+      const me =
+        actor.personId === null ? undefined : ((await nameOf(kit.db, actor.personId)) ?? undefined);
       const heading = "Create Wiki Post";
       return screen(
         c,
@@ -1747,6 +1841,7 @@ export const room: Room = {
         <PostForm
           action="/posts/new"
           heading={heading}
+          me={me}
           values={values}
           type={type}
           parent={parent}
@@ -1757,6 +1852,22 @@ export const room: Room = {
         />,
       );
     };
+
+    // Names for the Add User search on the post form (the old site's get_users): people whose
+    // name starts with the letters typed, for signed-in people only.
+    router.get("/people-names", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.json([], 403);
+      const term = (c.req.query("term") ?? "").trim().toLowerCase();
+      if (term.length < 2) return c.json([]);
+      const found = await peopleMatching(kit.db, term);
+      return c.json(
+        found
+          .filter((p) => p.name.toLowerCase().startsWith(term))
+          .slice(0, 20)
+          .map((p) => ({ name: p.name })),
+      );
+    });
 
     router.get("/new", async (c) => {
       const actor = await actorOf(kit.db, c);
@@ -1821,6 +1932,11 @@ export const room: Room = {
       await saveVersion(kit.db, id, checked.title, checked.body, actor.personId);
       if (type === "subject")
         await keepPeople({ id }, form, values.isPrivate ?? false, values.isCurated ?? false);
+      else if (type === "problem" || type === "idea")
+        await kit.db.sql`
+          update posts_posts set private = ${values.isPrivate ?? false},
+            curated = ${values.isCurated ?? false} where id = ${id}
+        `;
       const pictureProblem = type === "layer" ? null : await keepPictures(id, form);
       await kit.events.emit("posts.created", by(actor), ref, { title: checked.title, type });
       if (parent !== null && parentId !== null) {

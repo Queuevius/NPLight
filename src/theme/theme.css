@@ -31,7 +31,7 @@
   --shadow-menu: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
 
   /* Text sizes, fonts and line spacing. */
-  --font-body: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-body: Arial, sans-serif;
   --font-heading: "Poppins", Arial, sans-serif;
   --font-label: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --line-height: 1.5;
@@ -60,6 +60,7 @@
 
   /* How wide a page may grow, and the gap between top bar icons. */
   --width-page: 1140px;
+  --width-card: 1110px;
   --nav-gap: 55px;
   --icon-nav: 24px;
   --ring-size: 18rem;
@@ -68,9 +69,43 @@
 
   /* Pictures on a post. */
   --picture-height: 11rem;
+
+  /* The post form: Bootstrap 4 boxes, the Summernote editor and the select2 pickers. */
+  --color-box-line: #ced4da;
+  --color-box-text: #495057;
+  --color-ring: rgba(0, 123, 255, 0.25);
+  --color-tool: rgba(128, 128, 128, 0.114);
+  --color-tool-line: rgba(0, 0, 0, 0.2);
+  --color-tool-button: #f8f9fa;
+  --color-tool-hover: #e2e6ea;
+  --color-tool-text: #212529;
+  --color-menu-line: rgba(0, 0, 0, 0.15);
+  --color-check: #00bfff;
+  --color-tick-frame: #101010;
+  --color-picker-line: #aaaaaa;
+  --color-picker-text: #444444;
+  --color-picker-hint: #999999;
+  --color-picker-lit: #5897fb;
+  --color-chip: #e4e4e4;
+  --color-face: #c5c5c5;
+  --color-face-front: #ffffff;
+  --line-height-old: 1.128571429;
+  --face-size: 55px;
+  --editor-height: 150px;
 }
 
 :root[data-mode="dark"] {
+  --color-box-line: #334155;
+  --color-box-text: #e5e7eb;
+  --color-tool: #1e293b;
+  --color-tool-line: #334155;
+  --color-tool-button: #172033;
+  --color-tool-hover: #23324a;
+  --color-tool-text: #e5e7eb;
+  --color-tick-frame: #e5e7eb;
+  --color-picker-line: #334155;
+  --color-picker-text: #e5e7eb;
+  --color-chip: #23324a;
   /* Dark mode: the same names with dark values. */
   --color-page: #0f172a;
   --color-card: #172033;

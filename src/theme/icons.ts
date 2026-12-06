@@ -125,6 +125,17 @@ export const ICONS: Record<string, { box: string; d: string[] }> = {
       "0 0 0 47.9 45 h 245.8 a 48 48 0 0 0 47.9 -45 L 416 128 H 32 z",
     ],
   },
+  // The old edit form's delete button (Font Awesome 5 trash-alt): a bin with three lines.
+  "trash-alt": {
+    box: "0 0 448 512",
+    d: [
+      "M 32 464 a 48 48 0 0 0 48 48 h 288 a 48 48 0 0 0 48 -48 V 128 H 32 z m 272 -256 a 16 16 0 0 1 32 0",
+      "v 224 a 16 16 0 0 1 -32 0 z m -96 0 a 16 16 0 0 1 32 0 v 224 a 16 16 0 0 1 -32 0 z m -96 0 a 16 16 0 0 1 32 0",
+      "v 224 a 16 16 0 0 1 -32 0 z M 432 32 H 312 l -9.4 -18.7 A 24 24 0 0 0 281.1 0 H 166.8 a 23.72 23.72 0 0 0",
+      "-21.4 13.3 L 136 32 H 16 A 16 16 0 0 0 0 48 v 32 a 16 16 0 0 0 16 16 h 416 a 16 16 0 0 0 16 -16 V 48",
+      "a 16 16 0 0 0 -16 -16 z",
+    ],
+  },
   undo: {
     box: "0 0 512 512",
     d: [

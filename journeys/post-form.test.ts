@@ -169,6 +169,69 @@ test("the new and edit post form works like the old site's", async () => {
     page = await open(base, ada, `/posts/${subject}/edit`);
     assert.ok(page.includes("data-token="), "the editor shows the token as its letter");
     assert.ok(page.includes('value="water"'), "tags saved from the Tags box");
+
+    // The look of the old form: search pickers, framed tick boxes, people lists with pictures.
+    page = await open(base, ada, "/posts/new");
+    for (const want of [
+      'data-picker="Select Problem"',
+      'data-picker="Select Subject"',
+      'class="tick-frame"',
+      'data-show="subject problem idea"',
+      "Who can see this post:",
+      "Who can edit this curated post:",
+      "Add User:",
+      'class="face"',
+      'data-name="ada"',
+      "autofocus",
+    ])
+      assert.ok(page.includes(want), `new form shows ${want}`);
+    const code = await (await fetch(`${base}/browser/editor.js`)).text();
+    for (const want of ["note-icon-", "Insert Link", "Open in new window", "note-resizebar"])
+      assert.ok(code.includes(want), `the editor's code has ${want}`);
+
+    // Add User searches names starting with the letters typed, for signed-in people only.
+    await join(base, "adam");
+    const names = await fetch(`${base}/posts/people-names?term=ad`, {
+      headers: { cookie: cookie(ada) },
+    });
+    const found = ((await names.json()) as { name: string }[]).map((n) => n.name).sort();
+    assert.deepEqual(found, ["ada", "adam"], "names starting with ad");
+    const one = await fetch(`${base}/posts/people-names?term=a`, {
+      headers: { cookie: cookie(ada) },
+    });
+    assert.deepEqual(await one.json(), [], "one letter is not enough");
+    const away = await fetch(`${base}/posts/people-names?term=ad`);
+    assert.equal(away.status, 403, "signed-out people get no names");
+
+    // A private Subject keeps who can see it; the edit form lists them with Remove.
+    const secret = idOf(
+      await send(base, ada, "/posts/new", {
+        type: "subject",
+        title: "Quiet plans",
+        body: "Hidden",
+        private: "yes",
+        see: "ada, adam",
+      }),
+    );
+    page = await open(base, ada, `/posts/${secret}/edit`);
+    assert.ok(page.includes("Edit Subject Post (Private)"), "private in the heading");
+    assert.ok(page.includes('data-name="adam"') && page.includes("Remove"), "people listed");
+    assert.ok(page.includes("Resources:"), "Resources shows when editing a Subject");
+    assert.ok(page.includes('class="trash-plain"'), "the plain trash button");
+
+    // As on the old site, Problems and Ideas can be made private too.
+    const hush = idOf(
+      await send(base, ada, "/posts/new", {
+        type: "problem",
+        title: "Quiet problem",
+        body: "Hidden",
+        subject_id: subject,
+        private: "yes",
+      }),
+    );
+    page = await open(base, ada, `/posts/${hush}/edit`);
+    assert.ok(page.includes("Edit Problem Post (Private)"), "a private problem");
+    assert.ok(!page.includes("Resources:"), "no Resources when editing a Problem");
   } finally {
     await rig.stop();
   }

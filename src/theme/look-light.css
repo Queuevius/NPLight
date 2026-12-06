@@ -43,7 +43,7 @@ header > a.brand {
 
 main {
   inline-size: 100%;
-  max-inline-size: var(--width-page);
+  max-inline-size: var(--width-card);
   margin-inline: auto;
   margin-block: var(--space-5) var(--space-4);
   padding: var(--card-pad);
@@ -51,7 +51,7 @@ main {
   border: 1px solid var(--color-card-line);
   border-radius: var(--round-card);
   box-shadow: var(--shadow-card);
-  flex: 1 0 auto;
+  flex: 0 0 auto;
 }
 
 /* A page made of several cards sets its own boxes. */
@@ -1561,50 +1561,104 @@ a.result-points:hover {
   color: var(--color-accent);
 }
 
-/* The new and edit post form (posts/_form on the old site). */
+/* The new and edit post form (posts/_form on the old site): Bootstrap 4 boxes in a grid of
+   twelve parts, the Summernote editor and the select2 pickers, measured from the old page. */
+.post-form-card {
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  line-height: var(--line-height-old);
+}
 .post-form-card h1 {
-  margin-block: 0 var(--space-3);
+  margin-block: 0 var(--space-2);
+  line-height: 1.5;
 }
 .post-form .form-box {
   display: block;
   inline-size: 100%;
+  block-size: calc(1.5em + 0.75rem + 2px);
   margin-block: 0 var(--space-3);
   padding: 0.375rem 0.75rem;
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-box-line);
   border-radius: var(--round);
   background: var(--color-card);
-  color: var(--color-text);
+  color: var(--color-box-text);
   font-family: var(--font-body);
   font-size: var(--text-button);
   line-height: 1.5;
 }
+.post-form .form-box:focus {
+  border-color: var(--color-focus);
+  outline: 0;
+  box-shadow: 0 0 0 0.2rem var(--color-ring);
+}
 .post-form textarea.form-box {
+  block-size: auto;
   min-block-size: 16rem;
   resize: vertical;
 }
 .form-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 30px;
+  align-items: start;
   margin-block: 0 var(--space-3);
 }
 .form-row[hidden] {
   display: none;
 }
 .form-row-label {
-  flex: 0 0 16%;
+  grid-column: span 2;
+  padding-block-start: var(--space-2);
 }
 .form-row-box {
-  flex: 0 1 50%;
+  grid-column: span 6;
 }
 .form-row-box .form-box {
   margin-block-end: 0;
 }
 .form-row-wrap {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: 30px;
 }
-.form-row-wrap .check {
-  margin-block: 0;
+/* The old new-post form keeps an empty row here for its map box: the same gap. */
+.form-row-gap {
+  margin-block-end: var(--space-3);
+}
+.form-part-files {
+  grid-column: span 6;
+  margin-block-end: var(--space-3);
+}
+.form-part-tick {
+  grid-column: span 3;
+  margin-block-end: var(--space-3);
+}
+.form-part-tick[hidden],
+.post-form [hidden] {
+  display: none;
+}
+.framed-tick {
+  display: flex;
+  align-items: flex-start;
+}
+.tick-frame {
+  display: flex;
+  align-items: center;
+  padding: 0.375rem 0.75rem;
+  border: 2px solid var(--color-tick-frame);
+}
+.tick-frame input {
+  margin: 0;
+}
+.framed-tick label {
+  padding-inline-start: var(--space-2);
+  padding-block-start: var(--space-1);
+}
+@media (max-width: 575.98px) {
+  .form-part-files,
+  .form-part-tick {
+    grid-column: span 12;
+  }
 }
 .post-form .pictures {
   margin-block: 0 var(--space-3);
@@ -1625,129 +1679,607 @@ a.result-points:hover {
   line-height: 1.2;
   cursor: pointer;
 }
+
+/* Resources: a big bold heading with a caret that opens the resource tags box. */
 .resources-box {
-  margin-block: 0 var(--space-3);
+  margin-block: var(--space-3) 0;
 }
 .resources-box summary {
-  padding: var(--space-3) 1.25rem;
-  border-block-end: 1px solid var(--color-line);
-  background: var(--color-page);
+  padding: 1.25rem 1.25rem;
+  border-block-end: 1px solid var(--color-menu-line);
+  background: var(--color-card);
+  cursor: pointer;
+  list-style: none;
   font-family: var(--font-heading);
   font-size: var(--text-title);
   font-weight: 700;
+  line-height: 1.5;
   color: var(--color-heading);
-  cursor: pointer;
-  list-style: none;
 }
-.resources-box .form-box {
+.resources-box summary::-webkit-details-marker {
+  display: none;
+}
+.res-caret {
+  display: inline-block;
+}
+.res-caret .icon {
+  inline-size: 0.375em;
+  block-size: 1em;
+  vertical-align: -0.125em;
+}
+.resources-box[open] .res-caret {
+  transform: rotate(90deg);
+}
+.resources-body {
   margin-block: var(--space-3);
+  padding: 1.25rem;
+  border: 1px solid var(--color-menu-line);
+  border-radius: var(--round);
+}
+.resources-body .form-box {
+  margin-block-end: 0;
+}
+.resources-box + * {
+  margin-block-start: var(--space-3);
+}
+
+/* Who can see or edit: people with their pictures in rows of three, then Add User. */
+.people-box {
+  padding-block-end: var(--space-4);
+}
+.people-box[hidden] {
+  display: none;
 }
 .people-box h5 {
   margin-block: 0 var(--space-2);
+  font-family: var(--font-heading);
   font-size: var(--text-large);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-heading);
 }
+.people-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 30px;
+  padding-block-end: var(--space-4);
+}
+.people-person {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 30px;
+}
+.people-person .face {
+  justify-self: end;
+}
+.people-person > div {
+  margin-inline-start: -15px;
+  padding-block-start: var(--space-2);
+}
+.people-person h6 {
+  margin-block: 0 var(--space-2);
+  font-size: var(--text-button);
+  font-weight: 500;
+  line-height: 1.2;
+}
+.people-remove {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-danger);
+  font-size: 80%;
+  cursor: pointer;
+}
+.face {
+  inline-size: var(--face-size);
+  block-size: var(--face-size);
+}
+.face-back {
+  fill: var(--color-face);
+}
+.face-front {
+  fill: var(--color-face-front);
+}
+.people-add {
+  display: flex;
+  margin-block-end: var(--space-3);
+  align-items: flex-start;
+  inline-size: calc(50% + 15px);
+}
+.people-add-label {
+  flex: 0 0 calc(25% - 15px);
+  padding-block-start: var(--space-2);
+}
+.people-add > .form-box,
+.people-add > .picker {
+  flex: 0 0 calc(66.6667% - 15px);
+}
+@media (max-width: 767.98px) {
+  .people-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 575.98px) {
+  .people-list,
+  .people-person {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .people-add {
+    inline-size: calc(100% + 30px);
+  }
+}
+
 .form-buttons {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1);
+  margin-block-end: var(--space-3);
 }
-.button-link {
+.form-buttons .button-link {
   padding: 0.375rem 0.75rem;
   color: var(--color-accent);
+  font-size: var(--text-button);
+  line-height: 1.5;
+  text-decoration: none;
 }
-.form-buttons .trash {
-  color: var(--color-text);
+.form-buttons .button-link:hover {
+  text-decoration: underline;
+}
+.trash-plain {
+  padding: 0.375rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-tool-text);
+  cursor: pointer;
+}
+.trash-plain .icon {
+  inline-size: 18px;
+  block-size: 18px;
 }
 
-/* The text editor over the post text box (Summernote on the old site). */
+/* The text editor over the post text box (Summernote 0.8.18 on the old site). */
+@font-face {
+  font-family: "Summernote Icons";
+  font-style: normal;
+  font-weight: 400;
+  src: url("/theme/fonts/summernote-icons.woff2") format("woff2");
+}
+[class^="note-icon-"]::before {
+  display: inline-block;
+  font-family: "Summernote Icons";
+  font-style: normal;
+  vertical-align: middle;
+  -webkit-font-smoothing: antialiased;
+}
+.note-icon-align-left::before {
+  content: "\ea05";
+}
+.note-icon-align-center::before {
+  content: "\ea02";
+}
+.note-icon-align-right::before {
+  content: "\ea07";
+}
+.note-icon-align-justify::before {
+  content: "\ea04";
+}
+.note-icon-align-outdent::before {
+  content: "\ea06";
+}
+.note-icon-align-indent::before {
+  content: "\ea03";
+}
+.note-icon-bold::before {
+  content: "\ea0f";
+}
+.note-icon-italic::before {
+  content: "\ea1e";
+}
+.note-icon-underline::before {
+  content: "\ea35";
+}
+.note-icon-link::before {
+  content: "\ea1f";
+}
+.note-icon-strikethrough::before {
+  content: "\ea2e";
+}
+.note-icon-unorderedlist::before {
+  content: "\ea37";
+}
+.note-icon-orderedlist::before {
+  content: "\ea23";
+}
+.note-icon-undo::before {
+  content: "\ea36";
+}
+.note-icon-redo::before {
+  content: "\ea27";
+}
+.note-icon-picture::before {
+  content: "\ea25";
+}
+.note-icon-menu-check::before {
+  content: "\ea21";
+}
 .note-editor {
+  position: relative;
   margin-block: 0 var(--space-3);
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-tool-line);
   border-radius: var(--round);
+  background: var(--color-card);
 }
 .note-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
-  padding: 0 0.5rem 0.3125rem;
-  border-block-end: 1px solid var(--color-line);
-  background: var(--color-page);
+  padding: 0 0 5px 5px;
+  border-block-end: 1px solid var(--color-tool-line);
+  background: var(--color-tool);
   border-radius: var(--round) var(--round) 0 0;
 }
 .note-btn-group {
-  display: flex;
-  margin-block-start: 0.3125rem;
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+  margin: 5px 5px 0 0;
+}
+.note-btn-group .note-btn-group {
+  margin: 0;
 }
 .note-btn {
-  min-inline-size: 2rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--color-line);
-  margin-inline-start: -1px;
-  background: var(--color-card);
-  color: var(--color-text);
-  font-size: var(--text-small);
+  display: block;
+  padding: 0.28rem 0.65rem;
+  border: 1px solid var(--color-tool-line);
+  border-radius: 0;
+  background: var(--color-tool-button);
+  color: var(--color-tool-text);
+  font-family: var(--font-body);
+  font-size: 13px;
   line-height: 1.5;
   cursor: pointer;
 }
+.note-btn-group > .note-btn + .note-btn,
+.note-btn-group > * + .note-btn-group > .note-btn,
+.note-btn-group > .note-btn + .note-btn-group > .note-btn {
+  margin-inline-start: -1px;
+}
+.note-toolbar > .note-btn-group > :first-child,
+.note-toolbar > .note-btn-group > :first-child > .note-btn {
+  border-start-start-radius: 0.2rem;
+  border-end-start-radius: 0.2rem;
+}
+.note-toolbar > .note-btn-group > :last-child,
+.note-toolbar > .note-btn-group > .note-drop:last-child > .note-btn {
+  border-start-end-radius: 0.2rem;
+  border-end-end-radius: 0.2rem;
+}
+.note-toolbar > .note-btn-group > input[hidden] {
+  display: none;
+}
 .note-btn:hover {
-  background: var(--color-line);
+  background: var(--color-tool-hover);
 }
 .note-btn .letter {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
-  font-size: 0.75rem;
+  inline-size: 20px;
+  block-size: 20px;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
-.note-btn-main {
-  background: var(--color-accent);
-  color: var(--color-accent-text);
-}
-.note-drop {
-  position: relative;
+.note-toggle::after {
+  content: "";
+  display: inline-block;
+  margin-inline-start: 0.255em;
+  vertical-align: 0.255em;
+  border-block-start: 0.3em solid;
+  border-inline: 0.3em solid transparent;
 }
 .note-drop-menu {
   position: absolute;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 8rem;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  z-index: 30;
+  margin-block-start: 0.125rem;
+  padding: 0.5rem 0;
+  border: 1px solid var(--color-menu-line);
+  border-radius: var(--round);
   background: var(--color-card);
-  box-shadow: var(--shadow-menu);
 }
 .note-drop-menu[hidden] {
   display: none;
 }
-.note-drop-menu .note-btn {
+.note-size-menu {
+  min-inline-size: 10rem;
+}
+.note-drop-item {
+  display: block;
+  inline-size: 100%;
+  padding: 0.25rem 1.5rem;
   border: 0;
+  background: none;
+  color: var(--color-tool-text);
+  font-family: var(--font-body);
+  font-size: var(--text-button);
+  line-height: 1.5;
   text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
 }
-.note-link-box {
+.note-drop-item:hover {
+  background: var(--color-tool-button);
+}
+.note-drop-item .note-icon-menu-check {
+  visibility: hidden;
+  color: var(--color-check);
+  font-size: var(--text-base);
+}
+.note-drop-item.checked .note-icon-menu-check {
+  visibility: visible;
+}
+.note-para-menu {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-block-end: 1px solid var(--color-line);
+  gap: 5px;
+  padding: 5px;
+  white-space: nowrap;
 }
-.note-link-box[hidden] {
-  display: none;
+.note-para-menu .note-btn-group {
+  margin: 0;
 }
-.note-link-box input {
-  flex: 1 1 14rem;
-  padding: 0.25rem 0.5rem;
-  border: 1px solid var(--color-line);
-  border-radius: var(--round);
+.note-para-menu .note-btn-group > :first-child {
+  border-start-start-radius: 0.2rem;
+  border-end-start-radius: 0.2rem;
+}
+.note-para-menu .note-btn-group > :last-child {
+  border-start-end-radius: 0.2rem;
+  border-end-end-radius: 0.2rem;
 }
 .note-editable {
-  min-block-size: 150px;
+  block-size: var(--editor-height);
   padding: 10px;
   outline: 0;
   overflow: auto;
   background: var(--color-card);
   color: var(--color-text);
+  line-height: var(--line-height-old);
 }
 .note-editable .letter {
   display: inline-flex;
   margin-inline: 0.1rem;
   cursor: default;
+}
+.note-statusbar {
+  border-block-start: 1px solid var(--color-tool-line);
+  background: var(--color-tool);
+  border-radius: 0 0 var(--round) var(--round);
+}
+.note-resizebar {
+  block-size: 9px;
+  padding-block-start: 1px;
+  cursor: ns-resize;
+}
+.note-icon-bar {
+  inline-size: 20px;
+  margin: 1px auto;
+  border-block-start: 1px solid var(--color-tool-line);
+}
+
+/* The Insert Link pop-up. */
+.note-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1050;
+  overflow-y: auto;
+  background: var(--color-overlay);
+}
+.note-modal[hidden] {
+  display: none;
+}
+.note-modal-box {
+  max-inline-size: 500px;
+  margin: 1.75rem auto;
+  border: 1px solid var(--color-tool-line);
+  border-radius: 0.3rem;
+  background: var(--color-card);
+  box-shadow: var(--shadow-menu);
+}
+.note-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+}
+.note-modal-head h4 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-heading);
+}
+.note-modal-close {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-heading);
+  opacity: 0.5;
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+}
+.note-modal-body {
+  padding: var(--space-3);
+}
+.note-modal-field {
+  display: block;
+  margin-block-end: var(--space-3);
+}
+.note-modal-field span {
+  display: block;
+  margin-block-end: var(--space-2);
+}
+.note-modal-input {
+  display: block;
+  inline-size: 100%;
+  block-size: calc(1.5em + 0.75rem + 2px);
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--color-box-line);
+  border-radius: var(--round);
+  color: var(--color-box-text);
+  font-size: var(--text-button);
+}
+.note-modal-input:focus {
+  border-color: var(--color-focus);
+  outline: 0;
+  box-shadow: 0 0 0 0.2rem var(--color-ring);
+}
+.note-modal-tick {
+  display: block;
+}
+.note-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem;
+  border-block-start: 1px solid var(--color-line);
+}
+.note-modal-foot .button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* The search pickers (select2 4 on the old site). */
+.post-form .picker-hidden {
+  display: none;
+}
+.picker-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+.picker {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  inline-size: 100%;
+  color: var(--color-picker-text);
+  font-size: var(--text-base);
+  line-height: var(--line-height-old);
+}
+.picker-box {
+  position: relative;
+  display: block;
+  min-block-size: 28px;
+  border: 1px solid var(--color-picker-line);
+  border-radius: var(--round);
+  background: var(--color-card);
+  cursor: pointer;
+}
+.picker-shown {
+  display: block;
+  padding-inline: 8px 20px;
+  overflow: hidden;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-placeholder {
+  color: var(--color-picker-hint);
+}
+.picker-arrow {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 6px;
+  margin-block-start: -2px;
+  border-color: var(--color-picker-hint) transparent transparent;
+  border-style: solid;
+  border-width: 5px 4px 0;
+}
+.picker-open .picker-arrow {
+  border-color: transparent transparent var(--color-picker-hint);
+  border-width: 0 4px 5px;
+}
+.picker-open .picker-box {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.picker-drop {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  z-index: 30;
+  display: block;
+  border: 1px solid var(--color-picker-line);
+  border-block-start: 0;
+  border-radius: 0 0 var(--round) var(--round);
+  background: var(--color-card);
+}
+.picker-drop[hidden] {
+  display: none;
+}
+.picker-drop > .picker-search {
+  display: block;
+  inline-size: calc(100% - 8px);
+  margin: 4px;
+  padding: 4px;
+  border: 1px solid var(--color-picker-line);
+  font-size: var(--text-base);
+}
+.picker-results {
+  max-block-size: 200px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.picker-results li {
+  padding: 6px;
+}
+.picker-option {
+  cursor: pointer;
+}
+.picker-option.lit {
+  background: var(--color-picker-lit);
+  color: var(--color-accent-text);
+}
+.picker-multi .picker-box {
+  min-block-size: 32px;
+  padding-block-end: 5px;
+  cursor: text;
+}
+.picker-multi.picker-open .picker-box {
+  border-color: var(--color-heading);
+}
+.picker-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0 5px;
+  list-style: none;
+}
+.picker-chip {
+  margin: 5px 5px 0 0;
+  padding: 0 5px;
+  border: 1px solid var(--color-picker-line);
+  border-radius: var(--round);
+  background: var(--color-chip);
+  cursor: default;
+}
+.picker-chip-x {
+  margin-inline-end: 2px;
+  color: var(--color-picker-hint);
+  font-weight: 700;
+  cursor: pointer;
+}
+.picker-inline-holder {
+  flex: 1 1 auto;
+}
+.picker-inline {
+  inline-size: 100%;
+  margin-block-start: 5px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-picker-text);
+  font-family: var(--font-body);
+  font-size: 100%;
+  -webkit-appearance: textfield;
 }
 
 /* Formatted post text. */
@@ -1759,14 +2291,4 @@ a.result-points:hover {
   margin-inline: var(--space-3) 0;
   padding-inline-start: var(--space-3);
   border-inline-start: 3px solid var(--color-line);
-}
-.post-form [hidden] {
-  display: none;
-}
-.res-caret {
-  display: inline-block;
-  margin-inline-end: var(--space-2);
-}
-.resources-box[open] .res-caret {
-  transform: rotate(90deg);
 }
