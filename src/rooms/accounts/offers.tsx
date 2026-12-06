@@ -6,7 +6,7 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { whoIs } from "../../core/auth/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
-import { Button, Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
+import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
 
@@ -210,32 +210,50 @@ function text(form: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
+// The old site's Sign Up box (devise/registrations/new): a centered card, boxes named only by
+// their grey placeholder words, a full-width Sign up button, then the Log in link.
 function SignUpForm(props: { name: string; email: string; problem?: string }) {
   return (
-    <>
-      <h1>Sign up</h1>
+    <div class="card auth-card">
+      <h1 class="center">Sign Up</h1>
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
       <form method="post" action="/accounts/sign-up">
-        <Field label="Name" name="name" value={props.name} />
-        <Field label="Email" name="email" type="email" value={props.email} />
-        <Field label="Password (8 or more letters)" name="password" type="password" />
-        <Button label="Sign up" />
+        <Field label="User Name" name="name" value={props.name} quiet />
+        <Field label="Email Address" name="email" type="email" value={props.email} quiet />
+        <Field label="Password" name="password" type="password" quiet />
+        <p class="meta auth-rule">Password must have at least 8 letters, numbers or signs.</p>
+        <Field label="Confirm Password" name="password_confirmation" type="password" quiet />
+        <button class="button button-main auth-submit" type="submit">
+          Sign up
+        </button>
       </form>
-    </>
+      <div class="auth-links">
+        <a href="/accounts/sign-in">Log in</a>
+      </div>
+    </div>
   );
 }
 
+// The old site's Log in box (devise/sessions/new), with the links NP Light has under OR.
 function SignInForm(props: { email: string; problem?: string }) {
   return (
-    <>
-      <h1>Sign in</h1>
+    <div class="card auth-card">
+      <h1 class="center">Log in</h1>
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
       <form method="post" action="/accounts/sign-in">
-        <Field label="Email" name="email" type="email" value={props.email} />
-        <Field label="Password" name="password" type="password" />
-        <Button label="Sign in" />
+        <Field label="Email Address" name="email" type="email" value={props.email} quiet />
+        <Field label="Password" name="password" type="password" quiet />
+        <button class="button button-main auth-submit" type="submit">
+          Log in
+        </button>
       </form>
-    </>
+      <div class="auth-divider">
+        <span>OR</span>
+      </div>
+      <div class="auth-links">
+        <a href="/accounts/sign-up">Sign up</a>
+      </div>
+    </div>
   );
 }
 
@@ -261,7 +279,9 @@ export const room: Room = {
       return screen(c, kit, "Accounts", body);
     });
 
-    router.get("/sign-up", (c) => screen(c, kit, "Sign up", <SignUpForm name="" email="" />));
+    router.get("/sign-up", (c) =>
+      screen(c, kit, "Sign up", <SignUpForm name="" email="" />, { bare: true }),
+    );
 
     router.post("/sign-up", async (c) => {
       const actor = await actorOf(kit.db, c);
@@ -270,7 +290,9 @@ export const room: Room = {
       const email = text(form, "email").trim();
       const password = text(form, "password");
       const again = (problem: string) =>
-        screen(c, kit, "Sign up", <SignUpForm name={name} email={email} problem={problem} />);
+        screen(c, kit, "Sign up", <SignUpForm name={name} email={email} problem={problem} />, {
+          bare: true,
+        });
       if (!allowed(actor, "accounts.sign-up")) return again("Signing up is closed.");
       if (actor.personId !== null) return again("You are already signed in.");
       if (!NAME_SHAPE.test(name)) return again("Names use only a to z, 0 to 9 and _ (30 at most).");
@@ -279,6 +301,10 @@ export const room: Room = {
       if ((await personNamed(kit.db, name)) !== null) return again("That name is taken.");
       if (password.length < 8 || password.length > 1024)
         return again("Passwords need 8 or more letters.");
+      // As on the old site, a confirmation that was sent must match; one not sent is not checked.
+      const confirm = form["password_confirmation"];
+      if (typeof confirm === "string" && confirm !== password)
+        return again("Password confirmation doesn't match Password");
       let personId: string | null;
       try {
         personId = await kit.auth.addLogin(email, password);
@@ -300,7 +326,9 @@ export const room: Room = {
       return c.redirect("/posts", 303);
     });
 
-    router.get("/sign-in", (c) => screen(c, kit, "Sign in", <SignInForm email="" />));
+    router.get("/sign-in", (c) =>
+      screen(c, kit, "Log in", <SignInForm email="" />, { bare: true }),
+    );
 
     router.post("/sign-in", async (c) => {
       const form = await c.req.parseBody();
@@ -308,11 +336,15 @@ export const room: Room = {
       const password = text(form, "password");
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "accounts.sign-in"))
-        return screen(c, kit, "Sign in", <SignInForm email={email} problem="Closed." />);
+        return screen(c, kit, "Log in", <SignInForm email={email} problem="Closed." />, {
+          bare: true,
+        });
       const personId = await kit.auth.signIn(c, email, password);
       if (personId === null) {
         const problem = "That email and password do not match an account.";
-        return screen(c, kit, "Sign in", <SignInForm email={email} problem={problem} />);
+        return screen(c, kit, "Log in", <SignInForm email={email} problem={problem} />, {
+          bare: true,
+        });
       }
       return c.redirect("/posts", 303);
     });

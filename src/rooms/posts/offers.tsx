@@ -15,7 +15,6 @@ import {
   Hidden,
   Icon,
   Letter,
-  LinkButton,
   NoPicture,
   STAMP,
 } from "../../theme/offers.tsx";
@@ -1568,46 +1567,12 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
               Global
             </div>
           ) : null}
-          {shown.map((p) => {
-            const picture = firstPictures.get(p.id);
-            const summary = summaries.get(p.id);
-            const words = withoutTokens(p.body).replace(/\s+/g, " ").trim();
-            return (
-              <div class="card result">
-                {signedIn ? (
-                  <a class="result-points" href={`#rate-${p.id}`}>
-                    {points.get(p.id) ?? 0}
-                  </a>
-                ) : (
-                  <span class="result-points">{points.get(p.id) ?? 0}</span>
-                )}
-                <a class="result-link" href={`/posts/${p.id}`}>
-                  <span class="result-picture">
-                    {picture === undefined ? (
-                      <NoPicture />
-                    ) : (
-                      <img src={`/posts/picture/${picture}`} alt="" loading="lazy" />
-                    )}
-                  </span>
-                  <span class="result-words">
-                    <b>{kindName(p.type)}:</b>
-                    <h6>{p.title}</h6>
-                    <p>{cut(words, 150)}</p>
-                  </span>
-                </a>
-                {summary === undefined ? null : (
-                  <RatingModal
-                    postId={p.id}
-                    title={p.title}
-                    summary={summary}
-                    counts={counts.get(p.id) ?? new Map()}
-                    id={`rate-${p.id}`}
-                    back={back}
-                  />
-                )}
-              </div>
-            );
-          })}
+          <ResultCards
+            posts={shown}
+            cards={{ points, firstPictures, summaries, counts }}
+            signedIn={signedIn}
+            back={back}
+          />
           {pages <= 1 ? null : (
             <nav class="pager">
               {page > 1 ? <a href={withSetting("posts", "1")}>&laquo; First</a> : null}
@@ -1656,6 +1621,86 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
   return screen(c, kit, "Search", body, { bare: true });
 }
 
+// What a list of result cards needs besides the posts: points, first pictures, ratings.
+type CardData = {
+  points: Map<string, number>;
+  firstPictures: Map<string, string>;
+  summaries: Map<string, Summary>;
+  counts: Map<string, Map<number, number>>;
+};
+
+async function cardDataFor(db: Database, posts: Post[], signedIn: boolean, me: string | null) {
+  const points = await pointsOf(
+    db,
+    posts.map((p) => p.id),
+  );
+  const firstPictures = new Map<string, string>();
+  const summaries = new Map<string, Summary>();
+  const counts = new Map<string, Map<number, number>>();
+  for (const p of posts) {
+    const pics = await picturesOf(db, p.id);
+    if (pics[0] !== undefined) firstPictures.set(p.id, pics[0].id);
+    if (signedIn) {
+      summaries.set(p.id, await summaryOf(db, p.id, me));
+      counts.set(p.id, (await scoreCounts(db, p.id)).counts);
+    }
+  }
+  const data: CardData = { points, firstPictures, summaries, counts };
+  return data;
+}
+
+// The old site's result cards (posts/_posts_list): points, first picture or the grey bars,
+// "Kind:" with the title and the start of the text, and the rating box when signed in.
+function ResultCards(props: { posts: Post[]; cards: CardData; signedIn: boolean; back: string }) {
+  const { points, firstPictures, summaries, counts } = props.cards;
+  const signedIn = props.signedIn;
+  const back = props.back;
+  return (
+    <>
+      {props.posts.map((p) => {
+        const picture = firstPictures.get(p.id);
+        const summary = summaries.get(p.id);
+        const words = withoutTokens(p.body).replace(/\s+/g, " ").trim();
+        return (
+          <div class="card result">
+            {signedIn ? (
+              <a class="result-points" href={`#rate-${p.id}`}>
+                {points.get(p.id) ?? 0}
+              </a>
+            ) : (
+              <span class="result-points">{points.get(p.id) ?? 0}</span>
+            )}
+            <a class="result-link" href={`/posts/${p.id}`}>
+              <span class="result-picture">
+                {picture === undefined ? (
+                  <NoPicture />
+                ) : (
+                  <img src={`/posts/picture/${picture}`} alt="" loading="lazy" />
+                )}
+              </span>
+              <span class="result-words">
+                <b>{kindName(p.type)}:</b>
+                <h6>{p.title}</h6>
+                <p>{cut(words, 150)}</p>
+              </span>
+            </a>
+            {summary === undefined ? null : (
+              <RatingModal
+                postId={p.id}
+                title={p.title}
+                summary={summary}
+                counts={counts.get(p.id) ?? new Map()}
+                id={`rate-${p.id}`}
+                back={back}
+              />
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
@@ -1678,33 +1723,30 @@ export const room: Room = {
         heading = `#${tag}`;
         posts = await postsTagged(kit.db, v, tag);
       }
-      const canWrite = allowed(actor, "posts.create");
+      // The old site's tag page (posts/index): it always says "Subjects" and offers a new
+      // Subject, whatever the tag, then one result card per post.
+      const signedIn = actor.personId !== null;
+      const cards = await cardDataFor(kit.db, posts, signedIn, actor.personId);
+      const here = new URL(c.req.url);
       const body = (
-        <>
-          <h1>{heading}</h1>
-          <div class="row">
-            <a href="/posts">All</a>
-            <a href="/posts?type=subject">Subjects</a>
-            <a href="/posts?type=problem">Problems</a>
-            <a href="/posts?type=idea">Ideas</a>
-            <a href="/posts?type=quick">Quick shares</a>
-            {canWrite ? <LinkButton href="/posts/new" label="Write a post" /> : null}
+        <div class="search-page">
+          <h1 class="center">
+            <b>Subjects</b>
+          </h1>
+          <div class="tag-page-top">
+            <a class="button button-main" href="/posts/new?type=subject">
+              Add New subject
+            </a>
           </div>
-          {canWrite ? null : (
-            <p>
-              <a href="/accounts/sign-in">Sign in</a> to write a post.
-            </p>
-          )}
-          <PostList
+          <ResultCards
             posts={posts}
-            names={await namesFor(
-              kit.db,
-              posts.map((p) => p.ownerId),
-            )}
+            cards={cards}
+            signedIn={signedIn}
+            back={`${here.pathname}${here.search}`}
           />
-        </>
+        </div>
       );
-      return screen(c, kit, heading, body);
+      return screen(c, kit, heading, body, { bare: true });
     });
 
     router.get("/by/:name", async (c) => {
