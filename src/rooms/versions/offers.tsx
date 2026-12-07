@@ -62,7 +62,7 @@ export async function versionsOf(db: Database, postId: string): Promise<Version[
   if (!isId(postId)) return [];
   const rows = await db.sql<Row[]>`
     select id, post_id, title, body, by_id, at, restored_from from versions_versions
-    where post_id = ${postId} order by at desc
+    where post_id = ${postId} and removed_at is null order by at desc
   `;
   return rows.map(fromRow);
 }
@@ -71,7 +71,8 @@ export async function versionsOf(db: Database, postId: string): Promise<Version[
 export async function versionById(db: Database, id: string): Promise<Version | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<Row[]>`
-    select id, post_id, title, body, by_id, at, restored_from from versions_versions where id = ${id}
+    select id, post_id, title, body, by_id, at, restored_from from versions_versions
+    where id = ${id} and removed_at is null
   `;
   const row = rows[0];
   return row === undefined ? null : fromRow(row);
@@ -90,6 +91,51 @@ export async function myDeleteAsks(db: Database, postId: string, personId: strin
     where v.post_id = ${postId} and a.person_id = ${personId}
   `;
   return new Set(rows.map((r) => r.version_id));
+}
+
+// Hides an old version for good, as the old admin Destroy did, and gives back the post's
+// newest version left (the old site then showed that one on the post), or null if none is left.
+export async function removeVersion(
+  db: Database,
+  id: string,
+): Promise<{ postId: string; newest: Version | null } | null> {
+  const v = await versionById(db, id);
+  if (v === null) return null;
+  await db.sql`update versions_versions set removed_at = now() where id = ${v.id}`;
+  await db.sql`update versions_delete_asks set open = false where version_id = ${v.id}`;
+  return { postId: v.postId, newest: (await versionsOf(db, v.postId))[0] ?? null };
+}
+
+export type DeleteAsk = {
+  id: string;
+  personId: string;
+  reason: string;
+  at: Date;
+  version: Version;
+};
+
+// The asks to delete an old version that are still waiting, oldest first, for the admins.
+export async function deleteAsks(db: Database): Promise<DeleteAsk[]> {
+  const rows = await db.sql<
+    { id: string; version_id: string; person_id: string; reason: string; at: Date }[]
+  >`
+    select a.id, a.version_id, a.person_id, a.reason, a.at from versions_delete_asks a
+    join versions_versions v on v.id = a.version_id
+    where a.open and v.removed_at is null order by a.at, a.id
+  `;
+  const out: DeleteAsk[] = [];
+  for (const r of rows) {
+    const version = await versionById(db, r.version_id);
+    if (version === null) continue;
+    out.push({ id: r.id, personId: r.person_id, reason: r.reason, at: r.at, version });
+  }
+  return out;
+}
+
+// One waiting ask by its ID, or null.
+export async function deleteAskById(db: Database, id: string): Promise<DeleteAsk | null> {
+  if (!isId(id)) return null;
+  return (await deleteAsks(db)).find((a) => a.id === id) ?? null;
 }
 
 // The "Revert to Previous Editions" drop-down on a post, as on the old site: each version

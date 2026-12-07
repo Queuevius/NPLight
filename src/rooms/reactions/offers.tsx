@@ -104,6 +104,48 @@ export async function openFlags(
   }));
 }
 
+export type AnyFlag = {
+  id: string;
+  // What was flagged: a post, or a comment or old version inside one.
+  kind: "post" | "comment" | "version";
+  itemId: string;
+  postId: string;
+  personId: string;
+  reason: string;
+  at: Date;
+};
+
+// Every open flag, on posts and on things inside them, newest first, for the admins' Flags page.
+export async function allOpenFlags(db: Database): Promise<AnyFlag[]> {
+  const rows = await db.sql<
+    {
+      id: string;
+      kind: string;
+      item_id: string;
+      post_id: string;
+      person_id: string;
+      reason: string;
+      at: Date;
+    }[]
+  >`
+    select id, 'post' as kind, post_id as item_id, post_id, person_id, reason, at
+    from reactions_flags where open
+    union all
+    select id, item_kind as kind, item_id, post_id, person_id, reason, at
+    from reactions_item_flags where open
+    order by at desc, id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind === "comment" ? "comment" : r.kind === "version" ? "version" : "post",
+    itemId: r.item_id,
+    postId: r.post_id,
+    personId: r.person_id,
+    reason: r.reason,
+    at: r.at,
+  }));
+}
+
 // The open flags on one post, oldest first, for its admin page.
 export async function flagsOnPost(
   db: Database,

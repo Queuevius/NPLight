@@ -2360,6 +2360,38 @@ export async function destroyTree(db: Database, post: Post): Promise<void> {
   `;
 }
 
+// One comment that is still there, for the admins' Flags page, or null.
+export async function commentById(
+  db: Database,
+  id: string,
+): Promise<{ id: string; postId: string; personId: string; body: string } | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<{ id: string; post_id: string; person_id: string; body: string }[]>`
+    select c.id, c.post_id, c.person_id, c.body from posts_comments c
+    where c.id = ${id} and c.deleted_at is null
+      and (c.parent_id is null or exists (
+        select 1 from posts_comments t where t.id = c.parent_id and t.deleted_at is null))
+  `;
+  const r = rows[0];
+  return r === undefined
+    ? null
+    : { id: r.id, postId: r.post_id, personId: r.person_id, body: r.body };
+}
+
+// Deletes a comment and its replies, as the old admin Destroy on a flagged comment.
+export async function removeComment(db: Database, id: string): Promise<void> {
+  await db.sql`
+    update posts_comments set deleted_at = now()
+    where (id = ${id} or parent_id = ${id}) and deleted_at is null
+  `;
+}
+
+// Puts an older text back on a post after an admin destroyed its newest version, as the old
+// site did. No new version is saved.
+export async function showOlderText(db: Database, postId: string, body: string): Promise<void> {
+  await db.sql`update posts_posts set body = ${body} where id = ${postId}`;
+}
+
 export type AdminValues = {
   title: string;
   body: string;

@@ -1,7 +1,8 @@
 // Room 20: Admin areas. As on needpedia.org's Admin Area: the Posts list (search with its
 // private:, public:, curated:, quick_share: and all: words, columns to sort by, Deleted Posts,
 // Upload of a CSV file), one post's page with Edit, Destroy and Restore, the New and Edit
-// forms, and a link to the banned terms.
+// forms, a link to the banned terms, Flags (each with a look at what was flagged and a Destroy
+// that removes it) and Deletion Requests (asks to delete an old version, with a Destroy).
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
@@ -17,18 +18,46 @@ import {
   adminPost,
   adminPosts,
   adminSave,
+  commentById,
+  deleteTree,
   deletionsOf,
   destroyTree,
   oldTypeOf,
+  postById,
   postTitled,
+  removeComment,
   restoreTree,
+  showOlderText,
   setSwitches,
   typeFromOld,
   type AdminPost,
   type Linked,
   type PostType,
 } from "../posts/offers.tsx";
-import { flagsOnPost } from "../reactions/offers.tsx";
+import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
+import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+
+// The old admin pages showed each record's number; records here have long IDs, so the first
+// eight letters stand in for it.
+function short(id: string): string {
+  return id.slice(0, 8);
+}
+
+// The first words of a longer text, as the old admin lists cut it.
+function cut(text: string, most = 50): string {
+  const plain = text
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > most ? `${plain.slice(0, most - 3)}...` : plain;
+}
+
+// What a flag is on, as the old admin pages named it: the post's title, or Comment # and
+// PostVersion # with the number.
+function flaggedName(kind: AnyFlag["kind"], itemId: string, title: string): string {
+  if (kind === "post") return title;
+  return `${kind === "comment" ? "Comment" : "PostVersion"} #${short(itemId)}`;
+}
 
 // Up and down arrows beside the sorted heading, and the Prev and Next marks.
 const ARROWS = [9650, 9660, 8249, 8250].map((n, i) => (i < 2 ? " " : "") + String.fromCharCode(n));
@@ -170,6 +199,14 @@ export const room: Room = {
             <li>
               <a href="/admin/posts">Posts</a>
               <div class="meta">Find a post and turn it off, or turn off editing or layers.</div>
+            </li>
+            <li>
+              <a href="/admin/flags">Flags</a>
+              <div class="meta">What people flagged, with a look at it and a Destroy button.</div>
+            </li>
+            <li>
+              <a href="/admin/deletion_requests">Deletion Requests</a>
+              <div class="meta">Asks to delete an old version of a post.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -741,6 +778,329 @@ export const room: Room = {
       await restoreTree(kit.db, post);
       await record(actor, "post-restore", post);
       return c.redirect("/admin/posts", 303);
+    });
+
+    // A flag with what it is on, while that thing is still there; null once it is gone (the
+    // old site removed a flag with the thing it was on).
+    type Flagged = AnyFlag & { title: string; text: string; number: string; address: string };
+    const flagged = async (f: AnyFlag): Promise<Flagged | null> => {
+      const post = await postById(kit.db, f.postId);
+      if (post === null) return null;
+      const base = { ...f, title: post.title, number: post.number };
+      if (f.kind === "post")
+        return { ...base, text: post.body, address: `/admin/posts/${post.number}` };
+      if (f.kind === "comment") {
+        const cm = await commentById(kit.db, f.itemId);
+        if (cm === null || cm.postId !== post.id) return null;
+        return { ...base, text: cm.body, address: `/posts/${post.number}#comments` };
+      }
+      const v = await versionById(kit.db, f.itemId);
+      if (v === null || v.postId !== post.id) return null;
+      return { ...base, text: v.body, address: `/versions/${v.id}` };
+    };
+    const liveFlags = async (): Promise<Flagged[]> => {
+      const out: Flagged[] = [];
+      for (const f of await allOpenFlags(kit.db)) {
+        const g = await flagged(f);
+        if (g !== null) out.push(g);
+      }
+      return out;
+    };
+    const pageOf = (c: Context) => Math.max(1, Math.min(100000, Number(c.req.query("page")) || 1));
+    const Pages = (props: { page: number; more: boolean; path: string }) => (
+      <p class="row">
+        {props.page > 1 ? (
+          <a href={`${props.path}?page=${props.page - 1}`}>{ARROWS[2]} Prev</a>
+        ) : null}
+        {props.page > 1 || props.more ? <span>{props.page}</span> : null}
+        {props.more ? <a href={`${props.path}?page=${props.page + 1}`}>Next {ARROWS[3]}</a> : null}
+      </p>
+    );
+    const field = (label: string, value: unknown) => (
+      <>
+        <dt class="attribute-label">{label}</dt>
+        <dd class="attribute-data">{value}</dd>
+      </>
+    );
+    // The eye button and its pop-up showing what a row is about.
+    const Peek = (props: { id: string; title: string; html: string; plain?: boolean }) => (
+      <>
+        <a class="button button-plain admin-peek" href={`#peek-${props.id}`} title="Pereview">
+          <Icon name="eye" label="Pereview" />
+        </a>
+        <Modal id={`peek-${props.id}`} title={props.title}>
+          {props.plain === true ? <p>{props.html}</p> : <PostText html={props.html} />}
+          <p>
+            <a class="button button-plain" href="#close">
+              Close
+            </a>
+          </p>
+        </Modal>
+      </>
+    );
+
+    // Flags, as the old admin Flags list: Id, Reason, User, a look at what was flagged, and a
+    // Destroy that removes the flagged thing (and so the flag). Newest first, 20 a page.
+    router.get("/flags", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await liveFlags();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Flags</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Reason</th>
+                  <th>User</th>
+                  <th class="center">Pereview</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/flags/${f.id}`}>{short(f.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/flags/${f.id}`}>{cut(f.reason)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/flags/${f.id}`}>{who.get(f.personId) ?? ""}</a>
+                    </td>
+                    <td class="center">
+                      <Peek
+                        id={f.id}
+                        title={
+                          f.kind === "post"
+                            ? "Post"
+                            : f.kind === "comment"
+                              ? "Comment"
+                              : "PostVersion"
+                        }
+                        html={f.text}
+                        plain={f.kind === "comment"}
+                      />
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/flags/${f.id}/delete_flag`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/flags" />
+        </>
+      );
+      return screen(c, kit, "Flags", body);
+    });
+
+    router.get("/flags/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const found = (await liveFlags()).find((f) => f.id === c.req.param("id"));
+      if (found === undefined) return c.notFound();
+      const who = await names([found.personId]);
+      const title = `Flag #${short(found.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/flags">Flags</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field(
+              "Flagable",
+              <a href={found.address}>{flaggedName(found.kind, found.itemId, found.title)}</a>,
+            )}
+            {field("User", who.get(found.personId) ?? "")}
+            {field("Id", short(found.id))}
+            {field("Reason", found.reason)}
+            {field("Created at", adminTime(found.at))}
+            {field("Updated at", adminTime(found.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a flag removes the thing that was flagged: a post with everything
+    // under it, a comment with its replies, or an old version.
+    router.post("/flags/:id/delete_flag", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const found = (await liveFlags()).find((f) => f.id === c.req.param("id"));
+      if (found === undefined) return c.notFound();
+      const post = await adminPost(kit.db, found.postId);
+      if (post === null) return c.notFound();
+      let kind = "Post";
+      if (found.kind === "post") {
+        await destroyTree(kit.db, post);
+      } else if (found.kind === "comment") {
+        kind = "Comment";
+        await removeComment(kit.db, found.itemId);
+      } else {
+        kind = "PostVersion";
+        await dropVersion(found.itemId, actor.personId);
+      }
+      await record(actor, `flag-destroy-${found.kind}`, post, found.itemId);
+      return c.redirect(withNote("/admin/flags", `${kind} was destroyed successfully`), 303);
+    });
+
+    // Destroys an old version. As on the old site, the post then shows its newest version left,
+    // and a post with no versions left is deleted by its writer.
+    const dropVersion = async (versionId: string, by: string): Promise<boolean> => {
+      const gone = await removeVersion(kit.db, versionId);
+      if (gone === null) return false;
+      const post = await postById(kit.db, gone.postId);
+      if (post === null) return true;
+      if (gone.newest !== null) await showOlderText(kit.db, post.id, gone.newest.body);
+      else await deleteTree(kit.db, post, post.ownerId === "" ? by : post.ownerId);
+      return true;
+    };
+
+    // Deletion Requests, as the old admin list: Id, Post Version, Reason, Version Author (the
+    // old heading; it shows who asked), a look at the version, and a Destroy that deletes it.
+    router.get("/deletion_requests", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await deleteAsks(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.personId));
+      const canDelete = allowed(actor, "versions.delete");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Deletion Requests</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Post Version</th>
+                  <th>Reason</th>
+                  <th>Version Author</th>
+                  <th class="center">Pereview</th>
+                  {canDelete ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/deletion_requests/${a.id}`}>{short(a.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/versions/${a.version.id}`}>PostVersion #{short(a.version.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/deletion_requests/${a.id}`}>{cut(a.reason)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/deletion_requests/${a.id}`}>{who.get(a.personId) ?? ""}</a>
+                    </td>
+                    <td class="center">
+                      <Peek id={a.id} title="Post version" html={a.version.body} />
+                    </td>
+                    {canDelete ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/deletion_requests/${a.id}/delete_post_version/${a.version.id}`}
+                          onsubmit="return confirm('Are you sure you want to delete this post version?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/deletion_requests" />
+        </>
+      );
+      return screen(c, kit, "Deletion Requests", body);
+    });
+
+    router.get("/deletion_requests/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const a = await deleteAskById(kit.db, c.req.param("id"));
+      if (a === null) return c.notFound();
+      const who = await names([a.personId]);
+      const title = `DeletionRequest #${short(a.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/deletion_requests">Deletion Requests</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(a.id))}
+            {field(
+              "Post version",
+              <a href={`/versions/${a.version.id}`}>PostVersion #{short(a.version.id)}</a>,
+            )}
+            {field("Reason", a.reason)}
+            {field("User", who.get(a.personId) ?? "")}
+            {field("Created at", adminTime(a.at))}
+            {field("Updated at", adminTime(a.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.post("/deletion_requests/:id/delete_post_version/:versionId", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "versions.delete") || actor.personId === null) return c.notFound();
+      const a = await deleteAskById(kit.db, c.req.param("id"));
+      if (a === null || a.version.id !== c.req.param("versionId")) return c.notFound();
+      const post = await adminPost(kit.db, a.version.postId);
+      await dropVersion(a.version.id, actor.personId);
+      await record(actor, "version-destroy", post, a.version.id);
+      return c.redirect(
+        withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
     });
   },
 };
