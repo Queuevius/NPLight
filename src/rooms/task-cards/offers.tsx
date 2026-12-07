@@ -8,7 +8,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Icon, Modal } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { groupNames, memberIdsOf } from "../groups/offers.tsx";
+import { groupNames, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { ago } from "../sections/offers.tsx";
 
 export type GroupInfo = { id: string; name: string; ownerId: string };
@@ -175,6 +175,8 @@ type View = {
   comments: Comment[];
   me: string | null;
   members: string[];
+  // True for the group's owner and admins, who run its tasks as their writer does.
+  runs: boolean;
 };
 
 // What a task shows inside its pop-up and on its own page.
@@ -183,7 +185,7 @@ function Details(props: View) {
   const name = (id: string) => props.names.get(id) ?? "?";
   const base = `/task-cards/${t.id}`;
   const canStatus = props.me !== null;
-  const isWriter = props.me === t.person_id;
+  const isWriter = props.me === t.person_id || props.runs;
   return (
     <div class="task-details">
       <div class="task-left">
@@ -363,13 +365,58 @@ async function namesFor(db: Database, ids: Iterable<string>): Promise<Map<string
   return out;
 }
 
-async function viewOf(db: Database, t: Task, me: string | null): Promise<View> {
+async function viewOf(db: Database, t: Task, me: string | null, runs = false): Promise<View> {
   const comments = await commentsOf(db, t.id);
   const members = await memberIdsOf(db, t.group_id);
   const ids = [t.person_id, ...members, ...comments.map((c) => c.person_id)];
   if (t.assignee_id !== null) ids.push(t.assignee_id);
   const names = await namesFor(db, ids);
-  return { t, names, pictures: await picturesOf(db, t.id), comments, me, members };
+  return { t, names, pictures: await picturesOf(db, t.id), comments, me, members, runs };
+}
+
+// A group's tasks in short, newest first, for its Overview, the Group List and its AI helper.
+export async function groupTasks(
+  db: Database,
+  groupId: string,
+): Promise<
+  {
+    id: string;
+    personId: string;
+    title: string;
+    status: string;
+    priority: string;
+    hours: string;
+    skills: string[];
+    assigneeId: string | null;
+    at: Date;
+  }[]
+> {
+  const rows = await db.sql<Task[]>`
+    select * from task_cards_tasks where group_id = ${groupId} order by created_at desc, id limit 200
+  `;
+  return rows.map((t) => ({
+    id: t.id,
+    personId: t.person_id,
+    title: t.title,
+    status: t.status,
+    priority: t.priority,
+    hours: t.hours,
+    skills: t.skills,
+    assigneeId: t.assignee_id,
+    at: t.created_at,
+  }));
+}
+
+// How many tasks each group has not finished yet, by group ID.
+export async function openTaskCounts(db: Database, ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (ids.length === 0) return out;
+  const rows = await db.sql<{ group_id: string; n: number }[]>`
+    select group_id, count(*)::int as n from task_cards_tasks
+    where group_id in ${db.sql(ids)} and status <> 'Completed Tasks' group by group_id
+  `;
+  for (const r of rows) out.set(r.group_id, r.n);
+  return out;
 }
 
 // The boxes for a new task, as the old Create New Task pop-up has them.
@@ -563,8 +610,9 @@ export async function tasksSection(_c: Context, kit: Kit, actor: Actor, group: G
   const tasks = await kit.db.sql<Task[]>`
     select * from task_cards_tasks where group_id = ${group.id} order by created_at desc, id
   `;
+  const runs = await runsGroup(kit.db, actor, group.id);
   const views: View[] = [];
-  for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId));
+  for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId, runs));
   const canAdd = actor.personId !== null && allowed(actor, "task-cards.create");
   const list = (status: string, title: string, open: boolean) => {
     const these = views.filter((v) => v.t.status === status);
@@ -599,7 +647,7 @@ export async function tasksSection(_c: Context, kit: Kit, actor: Actor, group: G
       </div>
       {views.map((v) => (
         <Modal id={`task-${v.t.id}`} title={v.t.title}>
-          {actor.personId === v.t.person_id ? (
+          {actor.personId === v.t.person_id || runs ? (
             <a class="button button-plain small task-edit" href={`/task-cards/${v.t.id}/edit`}>
               <Icon name="pen" /> Edit
             </a>
@@ -666,6 +714,17 @@ async function readFields(kit: Kit, form: Record<string, unknown>): Promise<Fiel
   return { title: title.text, description, skills, priority, hours, checkBack };
 }
 
+// The task's writer may change, destroy or assign it; so may the group's owner and admins.
+async function mayRun(
+  db: Database,
+  actor: Actor,
+  t: Task,
+  action = "task-cards.edit-own",
+): Promise<boolean> {
+  if (allowed(actor, action, { ownerId: t.person_id, members: [] })) return true;
+  return !actor.throughAssistant && (await runsGroup(db, actor, t.group_id));
+}
+
 export const room: Room = {
   key: "task-cards",
   mount(router, kit) {
@@ -719,7 +778,7 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      const v = await viewOf(kit.db, t, actor.personId);
+      const v = await viewOf(kit.db, t, actor.personId, await runsGroup(kit.db, actor, t.group_id));
       const body = (
         <div class="task-page">
           <div class="task-page-top">
@@ -745,8 +804,7 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "task-cards.edit-own", { ownerId: t.person_id, members: [] }))
-        return c.redirect(`/task-cards/${t.id}`, 303);
+      if (!(await mayRun(kit.db, actor, t))) return c.redirect(`/task-cards/${t.id}`, 303);
       const body = (
         <div class="card task-edit-page">
           <h1 class="center">Edit</h1>
@@ -769,8 +827,7 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "task-cards.edit-own", { ownerId: t.person_id, members: [] }))
-        return c.redirect(`/task-cards/${t.id}`, 303);
+      if (!(await mayRun(kit.db, actor, t))) return c.redirect(`/task-cards/${t.id}`, 303);
       const form = await c.req.parseBody({ all: true });
       const f = await readFields(kit, form);
       if (typeof f === "string") return screen(c, kit, "Edit", <EditForm t={t} problem={f} />);
@@ -794,8 +851,7 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "task-cards.edit-own", { ownerId: t.person_id, members: [] }))
-        return c.redirect(`/task-cards/${t.id}`, 303);
+      if (!(await mayRun(kit.db, actor, t))) return c.redirect(`/task-cards/${t.id}`, 303);
       for (const p of await kit.db.sql<{ file_key: string }[]>`
         select file_key from task_cards_pictures where task_id = ${t.id}
       `)
@@ -831,7 +887,7 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "task-cards.assign", { ownerId: t.person_id, members: [] }))
+      if (!(await mayRun(kit.db, actor, t, "task-cards.assign")))
         return c.redirect(toGroup(t.group_id, undefined, t.id), 303);
       const who = text(await c.req.parseBody(), "assignee");
       const members = await memberIdsOf(kit.db, t.group_id);

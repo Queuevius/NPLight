@@ -14,6 +14,7 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, screen } from "../accounts/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
+import { groupBrief } from "../groups/offers.tsx";
 import {
   makeTour,
   tourContext,
@@ -149,13 +150,14 @@ function when(d: Date): string {
 }
 
 // The address a chat page goes back to, keeping where it was opened from.
-type Where = { inBar: boolean; post: string };
+type Where = { inBar: boolean; post: string; group: string };
 
 function whereOf(get: (k: string) => string | undefined): Where {
   const post = get("post") ?? "";
   return {
     inBar: get("sidebar") === "false",
     post: /^[0-9a-z]{1,30}$/.test(post) ? post : "",
+    group: /^[0-9a-z]{26}$/.test(get("group") ?? "") ? (get("group") ?? "") : "",
   };
 }
 
@@ -163,6 +165,7 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
   const q = new URLSearchParams();
   if (w.inBar) q.set("sidebar", "false");
   if (w.post !== "") q.set("post", w.post);
+  if (w.group !== "") q.set("group", w.group);
   if (threadId !== null) q.set("thread", threadId);
   const s = q.toString();
   const base = w.inBar ? "/assistants/chat" : "/assistants";
@@ -219,6 +222,7 @@ function Chat(props: {
           <Hidden name="thread" value={props.thread?.id ?? ""} />
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
+          <Hidden name="group" value={props.where.group} />
           <TextArea label="Message" name="body" quiet />
           <Button label="Send" />
         </form>
@@ -371,7 +375,7 @@ export const room: Room = {
         );
         return screen(c, kit, "AI helper", body, { bare: true });
       }
-      const where: Where = { inBar: false, post: "" };
+      const where = whereOf((k) => (k === "group" ? c.req.query(k) : undefined));
       const { threads, thread, chat } = await chatParts(c, kit, where);
       const body = (
         <div class="chatbot chat-page">
@@ -434,6 +438,7 @@ export const room: Room = {
       const system =
         (await instructionsFor(kit.db, kind.helper)) +
         (await postContext(kit, c, where.post)) +
+        (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
         (h.personId === null ? "" : tourHow() + tourContext(onTour));
       let answer = "";
       let written = 0;

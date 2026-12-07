@@ -3069,6 +3069,257 @@ form.inline {
   font-size: var(--text-section);
 }
 
+/* The group page's header: picture, name, how big and busy it is, and the join button. */
+.group-top-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline-start: auto;
+}
+
+.group-hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-4);
+  margin-block: var(--space-2);
+}
+
+.group-hero .group-logo,
+.group-initial {
+  inline-size: 7rem;
+  block-size: 7rem;
+  border-radius: 1rem;
+  object-fit: cover;
+  flex: none;
+}
+
+.group-initial {
+  display: grid;
+  place-items: center;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 3rem;
+  font-weight: 700;
+}
+
+.group-row .group-initial,
+.group-row .group-logo {
+  inline-size: 4rem;
+  block-size: 4rem;
+  font-size: 1.75rem;
+  border-radius: 0.75rem;
+}
+
+.group-hero-text {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+}
+
+.group-kind {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.group-name {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-title);
+  overflow-wrap: anywhere;
+}
+
+.group-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-2);
+}
+
+.group-run {
+  margin: 0 0 var(--space-3);
+  color: var(--color-muted);
+}
+
+.group-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.group-act form.inline {
+  margin: 0;
+}
+
+.button-big {
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--text-large);
+}
+
+.group-badge {
+  display: inline-block;
+  padding: 0.15rem var(--space-2);
+  border-radius: 1rem;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+/* Tabs: each opens by its address (#topics and so on); with none chosen, Overview shows. */
+.group-tabs {
+  display: flex;
+  overflow-x: auto;
+  white-space: nowrap;
+  gap: var(--space-1);
+  border-block-end: 2px solid var(--color-line);
+  margin-block: var(--space-3) var(--space-3);
+}
+
+.group-tabs a {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text);
+  border-block-end: 3px solid transparent;
+  margin-block-end: -2px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.group-tabs a:hover {
+  color: var(--color-accent);
+}
+
+.tab-new {
+  display: inline-block;
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: 1rem;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.tab-panel {
+  display: none;
+}
+
+.tab-panel:target,
+.tab-panel:has(:target),
+.group-page:not(:has(.tab-panel:target, .tab-panel :target)) #overview {
+  display: block;
+}
+
+.group-page:not(:has(.tab-panel:target, .tab-panel :target)) .group-tabs a[href="#overview"],
+.group-page:has(#overview:target, #overview :target) .group-tabs a[href="#overview"],
+.group-page:has(#talk:target, #talk :target) .group-tabs a[href="#topics"],
+.group-page:has(#work:target, #work :target) .group-tabs a[href="#tasks"],
+.group-page:has(#members:target, #members :target) .group-tabs a[href="#members"],
+.group-page:has(#posts:target, #posts :target) .group-tabs a[href="#posts"] {
+  color: var(--color-accent);
+  border-block-end-color: var(--color-accent);
+}
+
+/* The boxes inside a tab. */
+.group-box {
+  padding: var(--space-4);
+  margin-block-end: var(--space-3);
+}
+
+.group-box h2 {
+  font-size: var(--text-large);
+  margin: 0 0 var(--space-3);
+}
+
+.group-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.group-about {
+  white-space: pre-line;
+  margin: 0;
+}
+
+.group-asks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.group-asks form.inline {
+  margin: 0;
+}
+
+.group-news {
+  list-style: none;
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+
+.group-news li {
+  padding: var(--space-2) var(--space-2);
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+.group-news li.is-new {
+  background: var(--color-accent-soft);
+  border-inline-start: 3px solid var(--color-accent);
+}
+
+/* The Group List: a search box, then one card per group to browse. */
+.group-search {
+  display: flex;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.group-search input {
+  flex: 1;
+  padding: var(--space-2);
+  border: 1px solid var(--color-box-line);
+  border-radius: 0.25rem;
+}
+
+.group-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-start;
+  padding: var(--space-3);
+  margin-block-end: var(--space-2);
+}
+
+.group-row-text {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  text-align: start;
+}
+
+.group-row-text h2 {
+  font-size: var(--text-large);
+  margin: 0 0 var(--space-1);
+}
+
+.group-row-text p {
+  margin: 0 0 var(--space-1);
+}
+
+.group-row-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.group-row-end form.inline {
+  margin: 0;
+}
+
 .people-list {
   display: block;
   list-style: none;

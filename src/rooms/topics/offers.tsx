@@ -49,6 +49,35 @@ async function topicsOf(db: Database, groupId: string, page: number): Promise<En
   return [...top, ...replies].map(toEntry);
 }
 
+// The newest topics and replies of a group, newest first, for its Overview and its AI helper.
+export async function latestTopics(
+  db: Database,
+  groupId: string,
+  n: number,
+): Promise<{ id: string; personId: string; reply: boolean; body: string; at: Date }[]> {
+  const rows = await db.sql<
+    { id: string; person_id: string; parent_id: string | null; body: string; at: Date }[]
+  >`
+    select id, person_id, parent_id, body, at from topics_topics
+    where group_id = ${groupId} order by at desc, id desc limit ${n}
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    reply: r.parent_id !== null,
+    body: r.body,
+    at: r.at,
+  }));
+}
+
+// How many topics (not replies) a group has.
+export async function topicCount(db: Database, groupId: string): Promise<number> {
+  const rows = await db.sql<{ n: number }[]>`
+    select count(*)::int as n from topics_topics where group_id = ${groupId} and parent_id is null
+  `;
+  return rows[0]?.n ?? 0;
+}
+
 function pageOf(c: Context): number {
   const n = Number(c.req.query("page") ?? "1");
   return Number.isInteger(n) && n > 0 && n < 100000 ? n : 1;

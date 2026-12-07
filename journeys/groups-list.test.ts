@@ -45,7 +45,7 @@ async function join(base: string, name: string): Promise<Person> {
   return p;
 }
 
-test("the Group List works like the old site's", async () => {
+test("the Group List: browse, search, join and act as a group", async () => {
   const rig = await startRig();
   const base = rig.a.url;
   try {
@@ -59,10 +59,25 @@ test("the Group List works like the old site's", async () => {
     const groupAt = made.split("?")[0] ?? "";
     assert.ok(made.endsWith("?note=Group%20was%20successfully%20created."), "created note");
     assert.match(groupAt, /^\/groups\/[0-9a-z]{26}$/);
-    // A visitor sees the table: group name and its admin.
+    await send(base, bea, "/groups/new", {
+      name: "Seed library",
+      about: "Swapping seeds",
+      join: "open",
+    });
+    // A visitor sees a card for each group: name, size, admin and what it is about.
     const seen = await open(base, { jar: new Map() }, "/groups");
     assert.ok(seen.includes("<h1>Group List</h1>"), "heading");
-    assert.ok(seen.includes("<th>Group Name</th>"), "table");
+    assert.ok(
+      seen.includes('class="card group-row"') && seen.includes("1 member - 0 open tasks"),
+      "cards",
+    );
+    assert.ok(seen.includes("<p>Swapping seeds</p>"), "about shown");
+    let found = await open(base, { jar: new Map() }, "/groups?q=seed");
+    assert.ok(found.includes("Seed library") && !found.includes("River crew"), "search by name");
+    found = await open(base, { jar: new Map() }, "/groups?q=swapping");
+    assert.ok(found.includes("Seed library"), "search by what it is about");
+    found = await open(base, { jar: new Map() }, "/groups?q=nothing-like-it");
+    assert.ok(found.includes("No groups match"), "nothing found");
     assert.ok(seen.includes(`href="${groupAt}">River crew</a>`), "group link");
     assert.ok(seen.includes('href="/posts/by/ada">ada</a>'), "admin link");
     assert.ok(!seen.includes("Request to Join"), "no buttons for visitors");

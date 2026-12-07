@@ -1,6 +1,7 @@
-// Uses one group's page the way people would, as on the old site: asking to join, the owner's
-// Request List, Members and Invite Users pop-ups, Join Group from an invitation, leaving, the
-// bell's Group Notifications, and the notices each person gets.
+// Uses one group's page the way people would: the header with its join button, the tabs
+// (Overview, Talk, Tasks, Members, Posts), asking to join, the Request List and Invite Users,
+// admins, what's new since the last visit, the AI helper's buttons, Join Group from an
+// invitation, leaving, the bell's Group Notifications, and the notices each person gets.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -46,11 +47,15 @@ async function join(base: string, name: string): Promise<Person> {
   return p;
 }
 
+function gidEarly(groupAt: string): string {
+  return groupAt.split("/").pop() ?? "";
+}
+
 function noteOf(to: string): string {
   return decodeURIComponent(to.split("note=")[1] ?? "");
 }
 
-test("one group's page works like the old site's", async () => {
+test("one group's page: tabs, joining, admins, what's new and the helper", async () => {
   const rig = await startRig();
   const base = rig.a.url;
   try {
@@ -63,26 +68,34 @@ test("one group's page works like the old site's", async () => {
       join: "request",
     });
     const groupAt = made.split("?")[0] ?? "";
-    // Anyone sees the card and the top row.
+    // Anyone sees the header, the tabs and the About box; visitors are asked to sign in to join.
     let page = await open(base, { jar: new Map() }, groupAt);
-    assert.ok(page.includes("Show group") && page.includes("Back to Groups"), "heading and back");
-    assert.ok(page.includes("<dd>River crew</dd>") && page.includes("<dd>ada</dd>"), "card");
-    assert.ok(page.includes("<dd>Cleaning the river</dd>"), "content");
+    assert.ok(page.includes('<h1 class="group-name">River crew</h1>'), "name");
+    assert.ok(page.includes("Back to Groups") && page.includes("Run by"), "back and owner");
+    assert.ok(page.includes('class="group-about">Cleaning the river</p>'), "about");
+    for (const tab of ["#overview", "#topics", "#tasks", "#members", "#posts"])
+      assert.ok(page.includes(`href="${tab}"`), `tab ${tab}`);
     assert.ok(page.includes("Topics:") && page.includes("Tasks:"), "sections");
+    assert.ok(page.includes("<b>1</b> member<"), "member count");
     assert.ok(page.includes("Add Layer") && !page.includes("Request to Join"), "visitor row");
+    assert.ok(page.includes("Sign in to join") && page.includes("Sign in to see who"), "visitor");
+    assert.ok(!page.includes("Ask the AI helper"), "no helper for visitors");
     // Bea asks to join; the owner hears about it and finds her in the Request List.
     page = await open(base, bea, groupAt);
     assert.ok(page.includes("Request to Join"), "join button");
+    assert.ok(page.includes("Is this group for me?"), "helper buttons for people outside");
     let to = await send(base, bea, `${groupAt}/join`, {});
     assert.equal(noteOf(to), "Request has been sent successfully.");
     page = await open(base, bea, groupAt);
-    assert.ok(!page.includes("Request to Join"), "asked once");
+    assert.ok(!page.includes("Request to Join") && page.includes("Request pending"), "asked once");
     page = await open(base, ada, "/notifications");
     assert.ok(page.includes("bea requested to join River crew group"), "owner told");
     page = await open(base, ada, groupAt);
-    assert.ok(page.includes('href="#request"') && page.includes('id="request"'), "Request List");
+    assert.ok(page.includes('id="request"') && page.includes("Requests List"), "Request List");
+    assert.ok(page.includes('class="tab-new">1</span>'), "Members tab counts the request");
     assert.ok(page.includes('href="#invite"') && page.includes("Invite Users"), "Invite Users");
-    assert.ok(page.includes(">Edit</a>"), "owner edits");
+    assert.ok(page.includes(">Edit</a>") && page.includes("You run this group"), "owner");
+    assert.ok(page.includes("Catch me up"), "helper buttons for members");
     assert.ok(page.includes("See all members (1)"), "Request List links to members");
     const bid = /answer\/([0-9a-z]{26})\/yes/.exec(page)?.[1] ?? "";
     // The owner says yes right inside the notice, as on the old site, and the buttons go.
@@ -98,9 +111,37 @@ test("one group's page works like the old site's", async () => {
     page = await open(base, bea, "/notifications");
     assert.ok(page.includes("ada accepted your request to join River crew group"), "bea told");
     page = await open(base, ada, groupAt);
-    assert.ok(page.includes('id="members"'), "Members pop-up");
+    assert.ok(page.includes('id="members"'), "Members tab");
     assert.ok(page.includes('href="/posts/by/bea">bea</a>'), "member listed");
+    assert.ok(page.includes("<b>bea</b> joined the group"), "what's new shows the join");
+    // The owner makes Bea an admin: she answers requests, invites and edits, but cannot destroy.
+    const bidNow = /admin\/([0-9a-z]{26})"/.exec(page)?.[1] ?? "";
+    to = await send(base, ada, `${groupAt}/admin/${bidNow}`, { make: "yes" });
+    assert.equal(noteOf(to.split("#")[0] ?? ""), "bea is now an admin.");
+    page = await open(base, bea, groupAt);
+    assert.ok(page.includes("You&#39;re an admin") || page.includes("You're an admin"), "badge");
+    assert.ok(page.includes("Invite Users") && page.includes(">Edit</a>"), "admin runs it");
+    assert.ok(page.includes("with bea"), "header names the admin");
+    page = await open(base, bea, `${groupAt}/edit`);
+    assert.ok(page.includes("Update Group") && !page.includes("Destroy"), "admins don't destroy");
+    to = await send(base, bea, `${groupAt}/admin/${bidNow}`, { make: "no" });
+    assert.equal(to, groupAt, "only the owner makes admins");
+    to = await send(base, ada, `${groupAt}/admin/${bidNow}`, { make: "no" });
+    assert.equal(noteOf(to.split("#")[0] ?? ""), "bea is no longer an admin.");
+    page = await open(base, bea, groupAt);
+    assert.ok(!page.includes("Invite Users"), "admin taken back");
+    // The helper's buttons open the usual chat, which knows which group it was asked from.
+    to = await send(base, bea, "/assistants/send", {
+      thread: "",
+      group: gidEarly(groupAt),
+      body: "Catch me up on River crew",
+    });
+    assert.match(to, /^\/assistants\?group=[0-9a-z]{26}&thread=/);
+    page = await open(base, bea, to);
+    assert.ok(page.includes("Stand-in reply to: Catch me up on River crew"), "helper answered");
+    assert.ok(page.includes(`name="group" value="${gidEarly(groupAt)}"`), "chat keeps the group");
     // The owner invites Cy, who joins from the group's page.
+    page = await open(base, ada, groupAt);
     assert.ok(page.includes(">cy</h5>"), "cy can be invited");
     page = await open(base, ada, `${groupAt}?q=zz`);
     assert.ok(!page.includes(">cy</h5>"), "search narrows the list");
@@ -161,10 +202,14 @@ test("one group's page works like the old site's", async () => {
     assert.equal(noteOf(to.replace("#topics", "")), "Topic was successfully updated.");
     for (const n of [2, 3, 4, 5, 6])
       await send(base, cy, `/topics/${gid}/add`, { body: `Topic ${n}` });
+    // The Talk tab shows five at a time; Overview's What's new lists the newest of all kinds.
+    const talkOf = (html: string) => html.split('id="talk"')[1]?.split('id="work"')[0] ?? "";
     page = await open(base, ada, groupAt);
-    assert.ok(page.includes("Topic 6") && !page.includes("First topic, edited"), "five newest");
+    const talk = talkOf(page);
+    assert.ok(talk.includes("Topic 6") && !talk.includes("First topic, edited"), "five newest");
+    assert.ok(page.includes("<b>cy</b> started a topic: "), "what's new lists topics");
     page = await open(base, ada, `${groupAt}?page=2`);
-    assert.ok(page.includes("First topic, edited"), "older ones on page 2");
+    assert.ok(talkOf(page).includes("First topic, edited"), "older ones on page 2");
     to = await send(base, cy, `/topics/${gid}/${tid}/delete`, {});
     assert.equal(noteOf(to.replace("#topics", "")), "Topic successfully deleted.");
     // Tasks: a new task lands under Available Tasks as a card; its pop-up shows the details;
@@ -199,12 +244,14 @@ test("one group's page works like the old site's", async () => {
     const aid =
       /<option value="([0-9a-z]{26})">ada<\/option>/.exec(await open(base, cy, groupAt))?.[1] ?? "";
     await send(base, cy, `/task-cards/${task}/assign`, { assignee: aid });
-    await send(base, ada, `/task-cards/${task}/assign`, { assignee: "" });
+    await send(base, bea, `/task-cards/${task}/assign`, { assignee: "" });
     page = await open(base, ada, groupAt);
     assert.ok(
       page.includes("Currently assigned to: <strong>ada</strong>"),
-      "assigned by its writer",
+      "assigned by its writer; others can't change it",
     );
+    // The group's owner runs its tasks too, as its admins do.
+    assert.ok(page.includes(`href="/task-cards/${task}/edit"`), "owner sees Edit");
     await send(base, ada, `/task-cards/${task}/comment`, { body: "On it" });
     page = await open(base, cy, `/task-cards/${task}`);
     assert.ok(page.includes("Back to Group") && page.includes("Posted by ada"), "details page");
@@ -220,8 +267,8 @@ test("one group's page works like the old site's", async () => {
     assert.equal(noteOf(to.split("#")[0] ?? ""), "Task was successfully updated.");
     page = await open(base, ada, `/task-cards/${task}`);
     assert.ok(page.includes("Pick up more trash") && page.includes("Portland"), "edited");
-    to = await send(base, ada, `/task-cards/${task}/delete`, {});
-    assert.equal(to, `/task-cards/${task}`, "only the writer destroys");
+    to = await send(base, bea, `/task-cards/${task}/delete`, {});
+    assert.equal(to, `/task-cards/${task}`, "only the writer, owner and admins destroy");
     to = await send(base, cy, `/task-cards/${task}/delete`, {});
     assert.equal(noteOf(to.replace("#tasks", "")), "Task was successfully destroyed.");
     // Layers: Add Layer makes a group under this one; its page says Layer, goes Back, and the
@@ -234,7 +281,7 @@ test("one group's page works like the old site's", async () => {
       ).split("?")[0] ?? "";
     page = await open(base, ada, layerAt);
     assert.ok(
-      page.includes('<h1 class="center">Layer</h1>') && page.includes(">Default Layer</a>"),
+      page.includes("Layer of River crew") && page.includes(">Default Layer</a>"),
       "layer page",
     );
     assert.ok(page.includes(`href="${groupAt}">`) && !page.includes("Back to Groups"), "Back");
@@ -256,7 +303,7 @@ test("one group's page works like the old site's", async () => {
     });
     assert.equal(noteOf(to), "Group was successfully updated.");
     page = await open(base, ada, groupAt);
-    assert.ok(page.includes("<dd>Cleaning the river, weekly</dd>"), "edited");
+    assert.ok(page.includes(">Cleaning the river, weekly</p>"), "edited");
     // The first bytes of a PNG picture are all the site checks.
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
     const fd = new FormData();

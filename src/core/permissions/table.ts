@@ -52,6 +52,8 @@ export const TABLE: Readonly<Record<string, Rule>> = Object.freeze({
   "groups.create": row("person", "anyone", true),
   "groups.ask-to-join": row("person", "anyone", false),
   "groups.manage": row("person", "owner", false),
+  // The owner and the admins they chose: answer join requests, invite, edit details, run tasks.
+  "groups.run": row("person", "members", false),
   "groups.answer-invite": row("person", "owner", false),
   "groups.leave": row("person", "members", false),
   "groups.read-notices": row("person", "members", true),
