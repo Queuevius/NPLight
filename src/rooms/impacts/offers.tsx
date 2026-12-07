@@ -13,6 +13,13 @@ function capitalized(text: string): string {
 export const room: Room = {
   key: "impacts",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from impacts_items where person_id = ${p}`;
+    });
+
     router.get("/", (c) =>
       personScreen(c, kit, "Impacts", "/impacts", async (p) => {
         const items = await kit.db.sql<

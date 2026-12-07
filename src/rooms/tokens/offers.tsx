@@ -121,6 +121,22 @@ const SIDES: { side: string; title: string; add: string }[] = [
 export const room: Room = {
   key: "tokens",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from tokens_votes where person_id = ${p}`;
+      await kit.db.sql`
+        delete from tokens_votes
+        where reply_id in (select id from tokens_replies where person_id = ${p})
+      `;
+      await kit.db.sql`delete from tokens_replies where person_id = ${p}`;
+      await kit.db.sql`
+        update tokens_tokens set quote = '', body = '', deleted_at = coalesce(deleted_at, now())
+        where person_id = ${p}
+      `;
+    });
+
     // The old Debate, Question and Note Tokens pages (profile/debate_tokens and the others):
     // the posts where a person dropped that kind of token, each with when they first did.
     // Their old addresses are /debate_tokens, /question_tokens and /note_tokens.

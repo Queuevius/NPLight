@@ -659,6 +659,17 @@ function pageOf(c: Context): number {
 export const room: Room = {
   key: "messages",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from messages_requests where asker_id = ${p} or target_id = ${p}`;
+      await kit.db.sql`delete from messages_friends where person_id = ${p} or friend_id = ${p}`;
+      await kit.db.sql`delete from messages_blocks where person_id = ${p} or blocked_id = ${p}`;
+      await kit.db.sql`delete from messages_items where person_id = ${p}`;
+      await kit.db.sql`delete from messages_members where person_id = ${p}`;
+    });
+
     const signIn = (c: Context) => c.redirect("/accounts/sign-in", 303);
     const named = async (id: string) => (isId(id) ? await nameOf(kit.db, id) : null);
 

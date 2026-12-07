@@ -40,6 +40,11 @@ function fromRow(r: Row): Version {
   };
 }
 
+// Delete account: a post that goes takes its old versions with it.
+export async function forgetVersions(db: Database, postId: string): Promise<void> {
+  await db.sql`delete from versions_versions where post_id = ${postId}`;
+}
+
 // Keeps one saved state of a post.
 export async function saveVersion(
   db: Database,
@@ -234,6 +239,13 @@ export function PreviousEditions(props: {
 export const room: Room = {
   key: "versions",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from versions_delete_asks where person_id = ${p}`;
+    });
+
     router.get("/of/:postId", async (c) => {
       const actor = await actorOf(kit.db, c);
       const post = await openPost(kit.db, actor, c.req.param("postId"), false);

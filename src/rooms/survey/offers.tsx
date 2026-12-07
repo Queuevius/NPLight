@@ -20,6 +20,17 @@ function local(address: string): string {
 export const room: Room = {
   key: "survey",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`
+        delete from survey_answers
+        where feedback_id in (select id from survey_feedbacks where person_id = ${p})
+      `;
+      await kit.db.sql`delete from survey_feedbacks where person_id = ${p}`;
+    });
+
     const questions = async (): Promise<Question[]> => {
       const qs = await kit.db.sql<{ id: string; body: string }[]>`
         select id, body from survey_questions order by created_at, id

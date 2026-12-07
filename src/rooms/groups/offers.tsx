@@ -279,6 +279,29 @@ function pictureType(bytes: Uint8Array): string | null {
 export const room: Room = {
   key: "groups",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      // Groups they own go to the member who joined first; with no other member, the group goes.
+      for (const g of await kit.db.sql<{ id: string }[]>`
+        select id from groups_groups where owner_id = ${p}
+      `) {
+        const next = await kit.db.sql<{ person_id: string }[]>`
+          select person_id from groups_members
+          where group_id = ${g.id} and person_id <> ${p} and status = 'member'
+          order by joined_at limit 1
+        `;
+        const heir = next[0]?.person_id;
+        if (heir === undefined) await kit.db.sql`delete from groups_groups where id = ${g.id}`;
+        else await kit.db.sql`update groups_groups set owner_id = ${heir} where id = ${g.id}`;
+      }
+      await kit.db.sql`delete from groups_members where person_id = ${p}`;
+      await kit.db.sql`delete from groups_invites where person_id = ${p}`;
+      await kit.db.sql`delete from groups_acting where person_id = ${p}`;
+      await kit.db.sql`delete from groups_notices where person_id = ${p}`;
+    });
+
     // The Group List, as on the old site: a table of groups and their admins. Signed in, it
     // shows the groups other people run (or My Groups), with join, leave and log in as the group.
     router.get("/", async (c) => {

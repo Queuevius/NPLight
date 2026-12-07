@@ -310,6 +310,13 @@ export function blockedAt(postId: string, word: string | undefined, anchor: stri
 export const room: Room = {
   key: "sections",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from sections_entries where person_id = ${p} and kind = 'interest'`;
+    });
+
     const by = (personId: string) => ({ personId, throughAssistant: false });
 
     router.post("/:postId/:kind/add", async (c) => {

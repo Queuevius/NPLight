@@ -118,6 +118,7 @@ export type Auth = {
   signOutDevice(c: Context, deviceId: string): Promise<boolean>;
   signOutOnClose(c: Context): Promise<boolean | null>;
   setSignOutOnClose(c: Context, on: boolean): Promise<boolean>;
+  deleteLogin(c: Context): Promise<string | null>;
 };
 
 // Cleans an email once, so every caller treats addresses the same way.
@@ -410,7 +411,23 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return true;
   };
 
+  // Delete account: removes the signed-in person's email, password, devices and sessions,
+  // and signs them out here. Returns who it was, or null when nobody is signed in.
+  const deleteLogin = async (c: Context): Promise<string | null> => {
+    const who = whoIs(c);
+    if (who === null) return null;
+    await db.sql`delete from auth_sessions where person_id = ${who.personId}`;
+    await db.sql`delete from auth_devices where person_id = ${who.personId}`;
+    await db.sql`delete from auth_link_codes where person_id = ${who.personId}`;
+    await db.sql`delete from auth_logins where person_id = ${who.personId}`;
+    clearSession(c, options);
+    clearDevice(c, options);
+    signedIn.delete(c.req.raw);
+    return who.personId;
+  };
+
   return {
+    deleteLogin,
     middleware,
     addLogin,
     signIn,

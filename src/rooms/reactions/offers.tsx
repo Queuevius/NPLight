@@ -346,6 +346,16 @@ export async function itemFlagCounts(db: Database, postId: string): Promise<Map<
 export const room: Room = {
   key: "reactions",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from reactions_given where person_id = ${p}`;
+      await kit.db.sql`delete from reactions_shares where person_id = ${p}`;
+      await kit.db.sql`delete from reactions_flags where person_id = ${p}`;
+      await kit.db.sql`delete from reactions_item_flags where person_id = ${p}`;
+    });
+
     const save = async (postId: string, personId: string, change: string, score?: number) => {
       await kit.db.sql`
         insert into reactions_given (post_id, person_id) values (${postId}, ${personId})

@@ -125,6 +125,27 @@ function GigText(props: { html: string }) {
 export const room: Room = {
   key: "bartering",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      const gigs = await kit.db.sql<{ id: string }[]>`
+        select id from bartering_gigs where person_id = ${p}
+      `;
+      for (const g of gigs) {
+        for (const f of await kit.db.sql<{ file_key: string }[]>`
+          select file_key from bartering_pictures where gig_id = ${g.id}
+        `)
+          await kit.files.remove(f.file_key);
+        await kit.db.sql`delete from bartering_pictures where gig_id = ${g.id}`;
+        await kit.db.sql`delete from bartering_workers where gig_id = ${g.id}`;
+      }
+      await kit.db.sql`delete from bartering_workers where person_id = ${p}`;
+      await kit.db.sql`
+        update bartering_gigs set title = '', body = '', disabled = true where person_id = ${p}
+      `;
+    });
+
     // The signed-in person, or null for a visitor (sent to Log in).
     const me = async (c: Context): Promise<string | null> => {
       const actor = await actorOf(kit.db, c);

@@ -286,6 +286,18 @@ async function postContext(kit: Kit, c: Context, number: string): Promise<string
 export const room: Room = {
   key: "assistants",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`
+        delete from assistants_messages
+        where thread_id in (select id from assistants_threads where person_id = ${p})
+      `;
+      await kit.db.sql`delete from assistants_threads where person_id = ${p}`;
+      await kit.db.sql`delete from assistants_credits where holder = ${`p${p}`}`;
+    });
+
     const outside = (signedIn: boolean) =>
       (signedIn ? kit.chatbot.member : kit.chatbot.guest) !== "";
 

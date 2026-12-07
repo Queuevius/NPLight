@@ -26,6 +26,7 @@ import { blockedIds, profileSidebar } from "../messages/offers.tsx";
 import {
   PreviousEditions,
   myDeleteAsks,
+  forgetVersions,
   saveVersion,
   versionById,
   versionsOf,
@@ -2467,6 +2468,36 @@ export async function postTitled(
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      // Wall, Have and Want posts go (emptied and taken down); wiki posts stay.
+      const gone = ["social", "have", "want"];
+      const mine = await kit.db.sql<{ id: string }[]>`
+        select id from posts_posts where owner_id = ${p} and post_type in ${kit.db.sql(gone)}
+      `;
+      for (const post of mine) {
+        for (const f of await kit.db.sql<{ file_key: string }[]>`
+          select file_key from posts_pictures where post_id = ${post.id}
+        `)
+          await kit.files.remove(f.file_key);
+        await kit.db.sql`delete from posts_pictures where post_id = ${post.id}`;
+        await forgetVersions(kit.db, post.id);
+        await kit.db.sql`
+          update posts_posts set title = '', body = '', deleted_at = coalesce(deleted_at, now())
+          where id = ${post.id}
+        `;
+      }
+      await kit.db.sql`
+        update posts_comments set body = '', deleted_at = coalesce(deleted_at, now())
+        where person_id = ${p}
+          and post_id in (select id from posts_posts where post_type in ${kit.db.sql(gone)})
+      `;
+      await kit.db.sql`delete from posts_people where person_id = ${p}`;
+      await kit.db.sql`delete from posts_access_asks where person_id = ${p}`;
+    });
+
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);
       const v = viewerOf(actor);

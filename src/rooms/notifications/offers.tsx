@@ -301,6 +301,16 @@ function noticeTime(d: Date): string {
 export const room: Room = {
   key: "notifications",
   mount(router, kit) {
+    // Delete account: this room's share of what the person made goes.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      await kit.db.sql`delete from notifications_tracks where person_id = ${p}`;
+      await kit.db.sql`delete from notifications_items where person_id = ${p}`;
+      await kit.db.sql`delete from notifications_choices where person_id = ${p}`;
+      await kit.db.sql`delete from notifications_daily where person_id = ${p}`;
+    });
+
     const tell = async (event: HubEvent): Promise<void> => {
       const postId = event.ref?.id;
       if (postId === undefined) return;
@@ -401,9 +411,9 @@ export const room: Room = {
       `;
       const words = (row: Row): Record<How, string> => ({
         off: "Off",
-        bell: row.noOff === true ? "Message icon only" : "Bell only",
-        instant: row.noOff === true ? "Icon + email right away" : "Bell + email right away",
-        daily: row.noOff === true ? "Icon + daily email" : "Bell + daily email",
+        bell: row.noOff === true ? "Message icon only" : "Notification only",
+        instant: row.noOff === true ? "Icon + email right away" : "Notification + email right away",
+        daily: row.noOff === true ? "Icon + daily email" : "Notification + daily email",
       });
       const groups = [...new Set(NOTICE_ROWS.map((r) => r.group))];
       const note = c.req.query("note");
@@ -412,7 +422,7 @@ export const room: Room = {
           <h1 class="center">Settings</h1>
           {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
           <div class="card settings-card">
-            <h2>Notifications</h2>
+            <h2>Your Updates</h2>
             <p class="meta">
               Choose how you hear about each thing. Emails start once NP Light sends emails; your
               choices are kept until then.
@@ -420,9 +430,9 @@ export const room: Room = {
             <form class="settings-all" method="post" action="/notifications/settings">
               <label for="field-all">Set every row to</label>
               <select id="field-all" name="all">
-                <option value="bell">Bell only</option>
-                <option value="instant">Bell + email right away</option>
-                <option value="daily">Bell + daily email</option>
+                <option value="bell">Notification only</option>
+                <option value="instant">Notification + email right away</option>
+                <option value="daily">Notification + daily email</option>
                 <option value="off">Off</option>
               </select>
               <button class="button button-plain" type="submit">

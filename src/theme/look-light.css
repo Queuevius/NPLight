@@ -4469,3 +4469,7 @@ a.side-item.active {
     max-inline-size: 100%;
   }
 }
+
+.danger-link {
+  color: var(--color-danger);
+}

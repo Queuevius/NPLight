@@ -63,7 +63,8 @@ test("the Settings page keeps each person's notice choices", async () => {
     let page = await open(base, ben, "/wall");
     assert.match(page, /href="\/users\/edit"/);
     page = await open(base, ben, "/users/edit");
-    assert.match(page, /Notifications/);
+    assert.match(page, /Your Updates/);
+    assert.match(page, /Notification only/);
     assert.match(page, /Someone sends you a friend request/);
     assert.match(page, /Posts you track/);
     assert.match(page, /Someone awards you time credit/);

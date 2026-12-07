@@ -88,10 +88,12 @@ function pictureType(bytes: Uint8Array): string | null {
 
 // The public name of a person, or null when they have none.
 export async function nameOf(db: Database, personId: string): Promise<string | null> {
-  const rows = await db.sql<{ name: string }[]>`
-    select name from accounts_people where person_id = ${personId}
+  const rows = await db.sql<{ name: string; gone: boolean }[]>`
+    select name, deleted_at is not null as gone from accounts_people where person_id = ${personId}
   `;
-  return rows[0]?.name ?? null;
+  const row = rows[0];
+  if (row === undefined) return null;
+  return row.gone ? "Deleted account" : row.name;
 }
 
 // The person an address's ?uuid= means: their ID here, or the ID they had on needpedia.org.
@@ -394,8 +396,10 @@ export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
         <a class="button button-main auth-submit" href="/survey">
           Provide Feedback
         </a>
-        <p class="center side-soon" title="Not on NP Light yet">
-          Deactivate my account
+        <p class="center">
+          <a class="danger-link" href="/accounts/delete">
+            Delete my account
+          </a>
         </p>
       </div>
       <div class="card settings-card">
@@ -712,6 +716,59 @@ export const room: Room = {
         "content-type": file.type,
         "cache-control": "public, max-age=86400",
       });
+    });
+
+    // Delete account: what goes and what stays, then the button. Tony (7 Dec 2026) chose "Keep
+    // wiki posts, delete the rest" over the old site's deleting everything.
+    router.get("/delete", async (c) => {
+      if (whoIs(c) === null) return c.redirect("/accounts/sign-in", 303);
+      const body = (
+        <div class="card settings-card settings-page">
+          <h1>Delete your account?</h1>
+          <p>
+            <b>Deleted for good:</b> your sign-in, Wall posts, Have and Want posts, messages,
+            friends, pictures, About, tokens and their replies, ratings, flags, gigs, tracking and
+            your Settings.
+          </p>
+          <p>
+            <b>Kept, shown as by "Deleted account":</b> your Subject, Problem, Idea and other wiki
+            posts, your comments on them, objectives and related content you added, and your past
+            edits, so nobody else's work loses its place. Group task cards and group talk stay with
+            the group; groups you own pass to their longest-standing member.
+          </p>
+          <form method="post" action="/accounts/delete" onsubmit="return confirm('Are you sure?')">
+            <button class="button button-danger" type="submit">
+              Yes, delete my account
+            </button>
+          </form>
+          <p>
+            <a href="/users/edit">No, back to Settings</a>
+          </p>
+        </div>
+      );
+      return screen(c, kit, "Delete account", body);
+    });
+
+    router.post("/delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      await kit.events.emit("accounts.deleted", { personId: me, throughAssistant: false }, null, {
+        person: me,
+      });
+      for (const f of await kit.db.sql<{ file_key: string }[]>`
+        select file_key from accounts_album where person_id = ${me}
+        union all select file_key from accounts_pictures where person_id = ${me}
+      `)
+        await kit.files.remove(f.file_key);
+      await kit.db.sql`delete from accounts_album where person_id = ${me}`;
+      await kit.db.sql`delete from accounts_pictures where person_id = ${me}`;
+      await kit.db.sql`
+        update accounts_people set about = '', location = '', deleted_at = now()
+        where person_id = ${me}
+      `;
+      await kit.auth.deleteLogin(c);
+      return c.redirect("/accounts/sign-in", 303);
     });
 
     // Settings: sign out one of your devices. Signing out this one signs you out here.
