@@ -15,6 +15,7 @@ import { mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
 import { aiFor, filesFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
+import { answerOldAddresses } from "./old-addresses.ts";
 
 const THEME_DIR = join(process.cwd(), "src", "theme");
 const ASSET_DIR = join(process.cwd(), "assets");
@@ -44,6 +45,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
   const app = new Hono();
   const secure = new URL(settings.publicUrl).protocol === "https:";
   const auth = createAuth(db, { secure });
+  answerOldAddresses(app, db);
   app.use("*", auth.middleware);
   const events = createEvents(db);
   const adminRecord = createAdminRecord(db, events);

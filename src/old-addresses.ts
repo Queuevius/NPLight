@@ -1,0 +1,80 @@
+// needpedia.org's own addresses, answered on this copy too: put l. in front of needpedia.org in
+// any address and the same page opens here, with the address left as it was typed. Records
+// copied by the import keep an ID worked out from their old number, and people keep their
+// old ?uuid=, so old addresses with numbers or people in them find the copies.
+import type { Hono } from "hono";
+import type { Database } from "./core/db/offers.ts";
+import { oldSiteId } from "./core/ids/offers.ts";
+import { personIdFor } from "./rooms/accounts/offers.tsx";
+
+type Swap = [RegExp, (m: RegExpExecArray) => string];
+
+const one = (kind: string, to: (id: string) => string) => (m: RegExpExecArray) =>
+  to(oldSiteId(kind, m[1] ?? ""));
+
+// Old address on the left, this copy's page on the right. Only pages this copy has.
+export const OLD_ADDRESSES: Swap[] = [
+  [/^\/about$/, () => "/accounts/about"],
+  [/^\/wall$/, () => "/posts/wall"],
+  [/^\/feed$/, () => "/posts/feed"],
+  [/^\/friends$/, () => "/messages/friends"],
+  [/^\/friend_request$/, () => "/messages/requests"],
+  [/^\/conversations$/, () => "/messages"],
+  [/^\/conversations\/(\d+)$/, one("conversation", (id) => `/messages/c/${id}`)],
+  [/^\/users\/sign_in$/, () => "/accounts/sign-in"],
+  [/^\/users\/sign_up$/, () => "/accounts/sign-up"],
+  [/^\/ai$/, () => "/assistants"],
+  [/^\/time_bank$/, () => "/bartering"],
+  [/^\/gigs$/, () => "/bartering/gigs"],
+  [/^\/gigs\/new$/, () => "/bartering/gigs/new"],
+  [/^\/gigs\/search$/, () => "/bartering/search"],
+  [/^\/gigs\/search_result$/, () => "/bartering/search-results"],
+  [/^\/gigs\/(\d+)$/, one("gig", (id) => `/bartering/gigs/${id}`)],
+  [/^\/gigs\/(\d+)\/edit$/, one("gig", (id) => `/bartering/gigs/${id}/edit`)],
+  [/^\/tasks\/(\d+)$/, one("task", (id) => `/task-cards/${id}`)],
+  [/^\/tasks\/(\d+)\/edit$/, one("task", (id) => `/task-cards/${id}/edit`)],
+  [/^\/groups\/(\d+)$/, one("group", (id) => `/groups/${id}`)],
+  [/^\/groups\/(\d+)\/edit$/, one("group", (id) => `/groups/${id}/edit`)],
+  [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
+  [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
+  [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
+  [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],
+];
+
+// This copy's page for an old address, or null when the address is not an old one.
+export function pageFor(path: string): string | null {
+  for (const [from, to] of OLD_ADDRESSES) {
+    const m = from.exec(path);
+    if (m !== null) return to(m);
+  }
+  return null;
+}
+
+// An old ID looks like 8-4-4-4-12 letters and numbers; this copy's IDs have no dashes.
+const OLD_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Answers old addresses in place, and swaps an old ?uuid= for the person's ID here.
+export function answerOldAddresses(app: Hono, db: Database): void {
+  app.use("*", async (c, next) => {
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
+    const url = new URL(c.req.url);
+    let changed = false;
+    const page = pageFor(url.pathname);
+    if (page !== null) {
+      const [path, query] = page.split("?");
+      url.pathname = path ?? "/";
+      for (const [k, v] of new URLSearchParams(query ?? "")) url.searchParams.set(k, v);
+      changed = true;
+    }
+    const uuid = url.searchParams.get("uuid") ?? "";
+    if (OLD_UUID.test(uuid)) {
+      const id = await personIdFor(db, uuid.toLowerCase());
+      if (id !== null) {
+        url.searchParams.set("uuid", id);
+        changed = true;
+      }
+    }
+    if (!changed) return next();
+    return app.fetch(new Request(url, c.req.raw), c.env);
+  });
+}

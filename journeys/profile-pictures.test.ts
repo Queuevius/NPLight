@@ -117,7 +117,7 @@ test("profile pictures work like the old site's", async () => {
 
     // Submit a picture: back to the Wall with the old notice, and the picture is hers now.
     to = await upload(base, ada, DOT, "image/png");
-    assert.match(to, /^\/posts\/wall\?note=/);
+    assert.match(to, /^\/wall\?note=/);
     page = await open(base, ada, to);
     assert.match(page, /Your profile image has been changed/);
     r = await fetch(`${base}/accounts/picture/${adaId}?wall=1`);

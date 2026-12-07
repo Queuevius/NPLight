@@ -73,11 +73,11 @@ test("friends, Block and messages work like the old site's", async () => {
     );
     assert.match(page, /action="\/messages\/start"[\s\S]*?Message/);
     assert.match(page, /action="\/messages\/block"[\s\S]*?Block/);
-    assert.match(page, /href="\/messages\/friends\?uuid=[^"]+"[^>]*>[\s\S]*?All Friends/);
+    assert.match(page, /href="\/friends\?uuid=[^"]+"[^>]*>[\s\S]*?All Friends/);
     // On your own Wall: no buttons, and Requests with its count.
     page = await open(base, ada, "/posts/wall");
     assert.doesNotMatch(page, /action="\/messages\/block"/);
-    assert.match(page, /href="\/messages\/requests"[^>]*>[\s\S]*?Requests[\s\S]*?side-count">0</);
+    assert.match(page, /href="\/friend_request"[^>]*>[\s\S]*?Requests[\s\S]*?side-count">0</);
 
     // Add Friend: the form, then Send.
     page = await open(base, ada, `/messages/add?uuid=${benId}`);

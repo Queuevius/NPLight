@@ -14,7 +14,6 @@ export const PROTECTED = [
   ".gitignore",
   ".npmrc",
   "rooms.json",
-  "src/app.ts",
   "src/main.ts",
   "src/rooms.ts",
   "src/core/**",

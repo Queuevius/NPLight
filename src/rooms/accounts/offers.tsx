@@ -90,6 +90,14 @@ export async function nameOf(db: Database, personId: string): Promise<string | n
   return rows[0]?.name ?? null;
 }
 
+// The person an address's ?uuid= means: their ID here, or the ID they had on needpedia.org.
+export async function personIdFor(db: Database, uuid: string): Promise<string | null> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from accounts_people where person_id = ${uuid} or old_uuid = ${uuid} limit 1
+  `;
+  return rows[0]?.person_id ?? null;
+}
+
 // Every person's ID and name, by name, for the admin pages' User pickers.
 export async function everyone(db: Database): Promise<{ personId: string; name: string }[]> {
   const rows = await db.sql<{ person_id: string; name: string }[]>`
@@ -586,7 +594,7 @@ export const room: Room = {
           <div class="about-head">
             <h4>About:</h4>
             {mine ? (
-              <a class="button about-edit" href="/accounts/about?edit=1">
+              <a class="button about-edit" href="/about?edit=1">
                 Edit
               </a>
             ) : null}
@@ -625,8 +633,7 @@ export const room: Room = {
         return c.redirect("/accounts/about", 303);
       }
       const form = await c.req.parseBody();
-      const back = (why: string) =>
-        c.redirect(`/accounts/about?note=${encodeURIComponent(why)}`, 303);
+      const back = (why: string) => c.redirect(`/about?note=${encodeURIComponent(why)}`, 303);
       const rawAbout = toPostHtml(text(form, "about").slice(0, MAX_ABOUT));
       const rawPlace = text(form, "location").trim().slice(0, 255);
       const about = rawAbout === "" ? null : await kit.doorIn.takeIn(rawAbout, "profile");
@@ -673,7 +680,7 @@ export const room: Room = {
       const type = pictureType(bytes);
       if (f.size > MAX_PICTURE_BYTES || type === null) {
         const why = "Profile image must be a JPEG or PNG picture of 5 MB or less";
-        return c.redirect(`/posts/wall?note=${encodeURIComponent(why)}`, 303);
+        return c.redirect(`/wall?note=${encodeURIComponent(why)}`, 303);
       }
       const old = await kit.db.sql<{ file_key: string }[]>`
         select file_key from accounts_pictures where person_id = ${me}
@@ -686,7 +693,7 @@ export const room: Room = {
       `;
       for (const o of old) await kit.files.remove(o.file_key);
       const done = encodeURIComponent("Your profile image has been changed");
-      return c.redirect(`/posts/wall?note=${done}`, 303);
+      return c.redirect(`/wall?note=${done}`, 303);
     });
   },
 };

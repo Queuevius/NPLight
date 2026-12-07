@@ -1,5 +1,5 @@
 // Record IDs and home copy. Every record gets a random global ID plus its home copy (rule 15).
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 // The ID alphabet leaves out letters that look like numbers or each other.
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
@@ -13,6 +13,15 @@ export function newId(): string {
   let id = "";
   for (let i = 0; i < ID_LENGTH; i += 1) id += ALPHABET[randomInt(ALPHABET.length)] ?? "";
   return id;
+}
+
+// The ID a record copied from needpedia.org gets: always the same for the same kind and old
+// number, so the import can run again and old addresses can find the copy.
+export function oldSiteId(kind: string, oldId: number | string): string {
+  const bytes = createHash("sha256").update(`needpedia-old:${kind}:${oldId}`).digest();
+  let out = "";
+  for (let i = 0; i < ID_LENGTH; i += 1) out += ALPHABET[(bytes[i] ?? 0) & 31];
+  return out;
 }
 
 // True only for exactly 26 characters from the shared alphabet.

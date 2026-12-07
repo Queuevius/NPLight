@@ -61,7 +61,7 @@ test("the About page works like the old site's", async () => {
 
     // The sidebar's About opens the page: About, Location, Create Date (today) and Edit.
     let page = await open(base, ada, "/posts/wall");
-    assert.match(page, /href="\/accounts\/about"/);
+    assert.match(page, /href="\/about"/);
     page = await open(base, ada, "/accounts/about");
     assert.match(page, /About:/);
     assert.match(page, /Location:/);
@@ -71,7 +71,7 @@ test("the About page works like the old site's", async () => {
     assert.ok(
       page.includes(`${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`),
     );
-    assert.match(page, /href="\/accounts\/about\?edit=1"/);
+    assert.match(page, /href="\/about\?edit=1"/);
 
     // Edit: the Add Details form.
     page = await open(base, ada, "/accounts/about?edit=1");

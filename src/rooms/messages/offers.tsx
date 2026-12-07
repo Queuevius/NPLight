@@ -276,12 +276,12 @@ export async function profileSidebar(
               </span>
               <Icon name="bi-chevron-down" />
             </summary>
-            {item("bi-person-check", "All Friends", `/messages/friends${u}`, friends)}
-            {mine ? item("bi-person-plus", "Requests", `/messages/requests${u}`, asks) : null}
+            {item("bi-person-check", "All Friends", `/friends${u}`, friends)}
+            {mine ? item("bi-person-plus", "Requests", `/friend_request${u}`, asks) : null}
           </details>
           {item("bi-award", "Impacts")}
           {item("bi-images", "Pictures")}
-          {item("bi-info-circle", "About", `/accounts/about${u}`)}
+          {item("bi-info-circle", "About", `/about${u}`)}
           {item("bi-box-seam", "Have", `/posts/have${u}`)}
           {item("bi-cart", "Want", `/posts/want${u}`)}
           {item("bi-pin-map", "Tracking")}

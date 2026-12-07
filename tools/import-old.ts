@@ -7,9 +7,9 @@
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
 // Use: OLD_DATABASE_URL=... NP_DATABASE_URL=... NP_PUBLIC_URL=... node tools/import-old.ts
-import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { openDatabase } from "../src/core/db/offers.ts";
+import { oldSiteId } from "../src/core/ids/offers.ts";
 import { cleanHtml, textOf, toPostHtml } from "../src/core/post-text/offers.ts";
 
 const oldUrl = process.env["OLD_DATABASE_URL"] ?? "";
@@ -21,13 +21,9 @@ if (oldUrl === "" || newUrl === "" || home === "") {
   );
 }
 
-const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 // The same old record always gets the same 26-letter ID here.
 function idFor(kind: string, oldId: number | string): string {
-  const bytes = createHash("sha256").update(`needpedia-old:${kind}:${oldId}`).digest();
-  let out = "";
-  for (let i = 0; i < 26; i += 1) out += ALPHABET[(bytes[i] ?? 0) & 31];
-  return out;
+  return oldSiteId(kind, oldId);
 }
 
 // Old token icons (a link to /post_tokens/KIND?id=NUMBER) become this copy's token marks.
@@ -97,7 +93,7 @@ for (const r of await rows(
   aboutOf.set(num(r["record_id"]), str(r["body"]));
 }
 for (const u of await old`
-  select id, email, first_name, last_name, admin, master_admin, location, about, created_at
+  select id, uuid, email, first_name, last_name, admin, master_admin, location, about, created_at
   from users order by id`) {
   const email = str(u["email"]).trim().toLowerCase();
   if (email === "") continue;
@@ -134,6 +130,9 @@ for (const u of await old`
     update accounts_people set about = ${about}, location = ${str(u["location"]).slice(0, 255)},
       joined_at = ${u["created_at"] as Date}
     where person_id = ${pid} and joined_at is null`;
+  if (str(u["uuid"]) !== "") {
+    await sql`update accounts_people set old_uuid = ${str(u["uuid"])} where person_id = ${pid} and old_uuid is null`;
+  }
   const level = u["master_admin"] === true ? "master_admin" : u["admin"] === true ? "admin" : null;
   if (level !== null) {
     await sql`insert into core_levels (person_id, level) values (${pid}, ${level}) on conflict do nothing`;
