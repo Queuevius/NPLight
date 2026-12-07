@@ -61,7 +61,46 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
       >`select person_id from accounts_people where name = 'ada'`
     )[0]?.person_id;
     assert.ok(await setLevel(db, adaId ?? "", "master_admin"));
-    assert.ok((await open(base, ada, "/admin")).includes('href="/onboarding/tours/admin">Tours<'));
+    assert.ok((await open(base, ada, "/admin")).includes('href="/admin/tutorials">Tutorials<'));
+    assert.ok(
+      (await open(base, ada, "/admin/tutorials")).includes("Make one with AI"),
+      "admin page",
+    );
+
+    // The AI drafts one: not on /tutorials until posted, but admins can try it.
+    let to = await send(base, ada, "/onboarding/tours/admin/ai", {
+      ask: "[[TOUR Draft tour]]\n/groups | Draft step words.\n[[/TOUR]]",
+    });
+    const draft = /^\/admin\/tutorials\/([0-9a-z]{26})\/edit\?note=Draft/.exec(to);
+    assert.ok(draft !== null, "AI draft opens for editing");
+    let page = await open(base, ada, to);
+    assert.ok(page.includes("Draft step words.") && page.includes("Try it"), "draft shown");
+    assert.ok(!(await open(base, bea, "/tutorials")).includes("Draft tour"), "draft not posted");
+    assert.equal(
+      (
+        await fetch(base + `/onboarding/tours/${draft?.[1] ?? ""}/start`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { cookie: cookie(bea) },
+        })
+      ).status,
+      404,
+      "others can't start a draft",
+    );
+    assert.equal(
+      await send(base, ada, `/onboarding/tours/${draft?.[1] ?? ""}/start`, {}),
+      "/groups",
+    );
+    await send(base, ada, "/onboarding/tour/end", {});
+    await send(base, ada, `/onboarding/tours/admin/${draft?.[1] ?? ""}`, {
+      title: "Draft tour",
+      steps: "/groups | Changed words.",
+      listed: "yes",
+    });
+    page = await open(base, bea, "/tutorials");
+    assert.ok(page.includes("Draft tour") && page.includes("Changed words."), "posted");
+    await send(base, ada, `/onboarding/tours/admin/${draft?.[1] ?? ""}/destroy`, {});
+
     const made = await send(base, ada, "/onboarding/tours/admin", {
       title: "Getting started",
       steps:
@@ -71,12 +110,12 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     assert.match(made, /successfully%20created/);
 
     // Bea finds it, searches, and starts it.
-    let page = await open(base, bea, "/tutorials");
+    page = await open(base, bea, "/tutorials");
     assert.ok(page.includes("Getting started") && page.includes("(2 steps)"), "listed");
     assert.ok((await open(base, bea, "/tutorials?q=groups")).includes("Getting started"), "found");
     assert.ok(!(await open(base, bea, "/tutorials?q=zzzz")).includes("Getting started"), "search");
     const [t] = await db.sql<{ id: string }[]>`select id from onboarding_tours`;
-    let to = await send(base, bea, `/onboarding/tours/${t?.id ?? ""}/start`, {});
+    to = await send(base, bea, `/onboarding/tours/${t?.id ?? ""}/start`, {});
     assert.equal(to, "/groups", "starts on step 1's page");
     page = await open(base, bea, "/groups");
     assert.ok(
@@ -121,7 +160,10 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     const start = /action="\/onboarding\/tours\/([0-9a-z]{26})\/start" target="_top"/.exec(page);
     assert.ok(start !== null, "Start tour button in the answer");
     assert.ok(page.includes("Start tour"), "Start tour words");
-    assert.ok((await open(base, bea, "/tutorials")).includes("Made for you"), "listed for Bea");
+    assert.ok(
+      !(await open(base, bea, "/tutorials")).includes("Your Wall"),
+      "chat tours stay in chat",
+    );
     assert.ok(!(await open(base, cid, "/tutorials")).includes("Your Wall"), "not for Cid");
     assert.equal(
       (
@@ -160,8 +202,8 @@ test("tutorials pop up once on their page, as on the old site", async () => {
       (await fetch(base + "/onboarding/admin", { headers: { cookie: cookie(bea) } })).status,
       404,
     );
-    assert.ok((await open(base, ada, "/admin")).includes('href="/onboarding/admin">Tutorials<'));
-    assert.ok((await open(base, ada, "/master_admin/tutorials/new")).includes("Create Tutorial"));
+    assert.ok((await open(base, ada, "/admin")).includes('href="/admin/pop-ups">Pop-ups<'));
+    assert.ok((await open(base, ada, "/master_admin/tutorials/new")).includes("Create Pop-up"));
 
     let to = await send(base, ada, "/onboarding/admin", {
       body: "Welcome to your Wall.",
@@ -169,7 +211,7 @@ test("tutorials pop up once on their page, as on the old site", async () => {
       show: "yes",
     });
     assert.match(to, /successfully%20created/);
-    let list = await open(base, ada, "/onboarding/admin");
+    let list = await open(base, ada, "/admin/pop-ups");
     assert.ok(list.includes("Welcome to your Wall."), "listed");
     const [t] = await db.sql<{ id: string }[]>`select id from onboarding_tutorials`;
     const id = t?.id ?? "";
@@ -205,7 +247,7 @@ test("tutorials pop up once on their page, as on the old site", async () => {
     // Destroy.
     to = await send(base, ada, `/onboarding/admin/${id}/destroy`, {});
     assert.match(to, /successfully%20destroyed/);
-    list = await open(base, ada, "/onboarding/admin");
+    list = await open(base, ada, "/admin/pop-ups");
     assert.ok(!list.includes("Hidden now."), "gone");
   } finally {
     await db.close();

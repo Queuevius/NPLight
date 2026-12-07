@@ -223,13 +223,16 @@ export const room: Room = {
                   <div class="meta">Every chat with the AI helper.</div>
                 </li>
                 <li>
-                  <a href="/onboarding/admin">Tutorials</a>
-                  <div class="meta">Pop-ups shown once on a page, and the Tutorials list.</div>
+                  <a href="/admin/tutorials">Tutorials</a>
+                  <div class="meta">
+                    Tutorials on /tutorials: a series of pages with the AI helper explaining each.
+                    Write them or have the AI draft them.
+                  </div>
                 </li>
                 <li>
-                  <a href="/onboarding/tours/admin">Tours</a>
+                  <a href="/admin/pop-ups">Pop-ups</a>
                   <div class="meta">
-                    Tutorials as a series of pages, with the AI helper explaining each one.
+                    The old site's tutorials: a message that pops up once on one page.
                   </div>
                 </li>
                 <li>
