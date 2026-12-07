@@ -8,7 +8,8 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, Icon, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
-import { openPost, postAddress } from "../posts/offers.tsx";
+import { openPost, postLines, postAddress } from "../posts/offers.tsx";
+import { personScreen } from "../messages/offers.tsx";
 
 export const TOKEN_KINDS = ["note", "question", "debate"] as const;
 export type TokenKind = (typeof TOKEN_KINDS)[number];
@@ -120,6 +121,34 @@ const SIDES: { side: string; title: string; add: string }[] = [
 export const room: Room = {
   key: "tokens",
   mount(router, kit) {
+    // The old Debate, Question and Note Tokens pages (profile/debate_tokens and the others):
+    // the posts where a person dropped that kind of token, each with when they first did.
+    // Their old addresses are /debate_tokens, /question_tokens and /note_tokens.
+    router.get("/dropped/:kind", (c) => {
+      const kind = TOKEN_KINDS.find((k) => k === c.req.param("kind"));
+      if (kind === undefined) return c.notFound();
+      const title = `${TOKEN_NAMES[kind]} Tokens`;
+      return personScreen(c, kit, title, `/${kind}_tokens`, async (p) => {
+        const items = await kit.db.sql<{ post_id: string; at: Date }[]>`
+          select post_id, min(at) as at from tokens_tokens
+          where person_id = ${p.personId} and kind = ${kind} and deleted_at is null
+          group by post_id order by min(at), post_id limit 1000
+        `;
+        return (
+          <div id="about_location">
+            <h4>{title}:</h4>
+            {await postLines({
+              db: kit.db,
+              actor: p.actor,
+              items: items.map((i) => ({ postId: i.post_id, at: i.at })),
+              gap: " ",
+              empty: "Not dropped any Token yet",
+            })}
+          </div>
+        );
+      });
+    });
+
     // Writes or changes the words of a token, by the person who placed it.
     router.post("/:id/write", async (c) => {
       const actor = await actorOf(kit.db, c);

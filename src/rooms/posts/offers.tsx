@@ -3,6 +3,7 @@
 // signed-in people can edit any public post; every saved state is kept by the versions room.
 // Subjects can be private (only chosen people see them) or curated (only chosen people edit).
 import type { Context } from "hono";
+import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
@@ -2398,6 +2399,53 @@ export function PostTextBox(props: { html: string; postId?: string }) {
       </textarea>
       <script src={`/browser/editor.js?v=${STAMP}`} defer></script>
     </>
+  );
+}
+
+// A time as the old site's lists write it (strftime %m/%d/%Y, then %l:%M %p), in UTC as the
+// old site kept it. Gap is what the old page put between the day and the hour.
+export function oldStamp(d: Date, gap: string): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = d.getUTCHours();
+  const day = `${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())}/${d.getUTCFullYear()}`;
+  const hour = String(h % 12 === 0 ? 12 : h % 12).padStart(2, " ");
+  return `${day}${gap}${hour}:${two(d.getUTCMinutes())} ${h < 12 ? "AM" : "PM"}`;
+}
+
+// The colors the old site gives post titles in lists (post_type_color).
+const TITLE_COLORS: Partial<Record<PostType, string>> = {
+  idea: "text-success",
+  problem: "text-danger",
+};
+
+// The old Tracking and token lists (profile/tracking, _tracking_list): one line a post, the
+// time, then its title in its type's color. Posts this person may not see are left out.
+export async function postLines(props: {
+  db: Database;
+  actor: Actor;
+  items: { postId: string; at: Date }[];
+  gap: string;
+  empty: string;
+}): Promise<Child> {
+  const lines = [];
+  for (const item of props.items) {
+    const post = await openPost(props.db, props.actor, item.postId, false);
+    if (post === null) continue;
+    lines.push(
+      <div class="post-line">
+        <h5>
+          <span>{oldStamp(item.at, props.gap)}:</span>{" "}
+          <a href={`/posts/${post.number}`}>
+            <span class={TITLE_COLORS[post.type] ?? post.type}>{post.title}</span>
+          </a>
+        </h5>
+      </div>,
+    );
+  }
+  return (
+    <div class="post-lines">
+      {lines.length === 0 ? <div class="alert-warning center">{props.empty}</div> : lines}
+    </div>
   );
 }
 

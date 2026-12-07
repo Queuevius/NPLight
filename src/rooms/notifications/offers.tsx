@@ -8,7 +8,8 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { postAddress, postIdFor } from "../posts/offers.tsx";
+import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
+import { personScreen } from "../messages/offers.tsx";
 
 // True when this person tracks this post.
 export async function isTracking(db: Database, personId: string, postId: string): Promise<boolean> {
@@ -301,6 +302,29 @@ export const room: Room = {
         on conflict do nothing
       `;
     });
+
+    // The old Tracking page (profile/tracking): the posts a person tracks, oldest first, each
+    // with the time they began tracking it. Its old address is /tracking.
+    router.get("/tracking", (c) =>
+      personScreen(c, kit, "Tracking", "/tracking", async (p) => {
+        const items = await kit.db.sql<{ post_id: string; at: Date }[]>`
+          select post_id, at from notifications_tracks where person_id = ${p.personId}
+          order by at, post_id limit 1000
+        `;
+        return (
+          <div id="about_location">
+            <h4>Tracking:</h4>
+            {await postLines({
+              db: kit.db,
+              actor: p.actor,
+              items: items.map((i) => ({ postId: i.post_id, at: i.at })),
+              gap: "",
+              empty: "Not tracking any post yet",
+            })}
+          </div>
+        );
+      }),
+    );
 
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);

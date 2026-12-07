@@ -212,6 +212,7 @@ export async function profileSidebar(
   personId: string,
   uuid: string,
   name: string,
+  here = "",
 ): Promise<Child> {
   const mine = viewerId === personId;
   const u = uuid === "" ? "" : `?uuid=${uuid}`;
@@ -224,7 +225,7 @@ export async function profileSidebar(
         <Icon name={icon} /> {label}
       </span>
     ) : (
-      <a class="side-item" href={href}>
+      <a class={href.split("?")[0] === here ? "side-item active" : "side-item"} href={href}>
         <Icon name={icon} /> {label}
         {count === undefined ? null : <span class="side-count">{count}</span>}
       </a>
@@ -279,18 +280,18 @@ export async function profileSidebar(
             {item("bi-person-check", "All Friends", `/friends${u}`, friends)}
             {mine ? item("bi-person-plus", "Requests", `/friend_request${u}`, asks) : null}
           </details>
-          {item("bi-award", "Impacts")}
-          {item("bi-images", "Pictures")}
+          {item("bi-award", "Impacts", `/impacts${u}`)}
+          {item("bi-images", "Pictures", `/pictures${u}`)}
           {item("bi-info-circle", "About", `/about${u}`)}
           {item("bi-box-seam", "Have", `/posts/have${u}`)}
           {item("bi-cart", "Want", `/posts/want${u}`)}
-          {item("bi-pin-map", "Tracking")}
-          {item("bi-chat-dots", "Debate Tokens")}
-          {item("bi-question-circle", "Question Tokens")}
-          {item("bi-journal", "Note Tokens")}
+          {item("bi-pin-map", "Tracking", `/tracking${u}`)}
+          {item("bi-chat-dots", "Debate Tokens", `/debate_tokens${u}`)}
+          {item("bi-question-circle", "Question Tokens", `/question_tokens${u}`)}
+          {item("bi-journal", "Note Tokens", `/note_tokens${u}`)}
           {item("bi-gear", "Settings")}
           {item("bi-shield-lock", "2FA Settings")}
-          {item("bi-book", "Tutorials")}
+          {item("bi-book", "Tutorials", `/user_tutorials${u}`)}
           {mine ? (
             <span class="side-item side-soon side-danger" title={soon}>
               <Icon name="bi-trash" /> Deactivate Account
@@ -300,6 +301,40 @@ export async function profileSidebar(
       </div>
     </div>
   );
+}
+
+// One of the old profile pages (profile/pictures, tracking and the like): the sidebar, then
+// the page's own card. ?uuid= picks the person; without it, whoever is signed in. Here is the
+// page's old address, which the sidebar marks as the page being shown.
+export async function personScreen(
+  c: Context,
+  kit: Kit,
+  title: string,
+  here: string,
+  main: (p: { personId: string; name: string; mine: boolean; actor: Actor }) => Promise<Child>,
+) {
+  const actor = await actorOf(kit.db, c);
+  const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+  const personId = uuid === "" ? actor.personId : uuid;
+  if (personId === null) return c.redirect("/accounts/sign-in", 303);
+  const name = await nameOf(kit.db, personId);
+  if (name === null) return c.notFound();
+  const note = c.req.query("note");
+  const shown = await main({ personId, name, mine: actor.personId === personId, actor });
+  const body = (
+    <div class="social-page">
+      {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
+      <div class="social-box">
+        <div class="wall-row">
+          {await profileSidebar(kit.db, actor.personId, personId, uuid, name, here)}
+          <div class="wall-main">
+            <div class="card about-card">{shown}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+  return screen(c, kit, title, body);
 }
 
 type Chat = {

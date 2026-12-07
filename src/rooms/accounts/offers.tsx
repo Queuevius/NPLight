@@ -10,7 +10,7 @@ import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
-import { chatMenu, profileSidebar } from "../messages/offers.tsx";
+import { chatMenu, personScreen, profileSidebar } from "../messages/offers.tsx";
 import { toPostHtml } from "../../core/post-text/offers.ts";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
@@ -61,6 +61,10 @@ export function PersonPicture(props: { personId: string; cls?: string; onWall?: 
     />
   );
 }
+
+// The most pictures one person's album keeps, and the most added in one go.
+const MAX_ALBUM = 500;
+const MAX_ADDED = 20;
 
 // The longest About text kept.
 const MAX_ABOUT = 20000;
@@ -536,6 +540,127 @@ export const room: Room = {
       return c.redirect("/posts", 303);
     });
 
+    // The old Pictures page (profile/pictures): a person's album, two pictures a row; pressing
+    // one shows it big. On your own page, Edit swaps in the old Add Pictures form. Old
+    // addresses: /pictures, and /add_pictures for the form.
+    router.get("/pictures", (c) =>
+      personScreen(c, kit, "Pictures", "/pictures", async (p) => {
+        const pics = await kit.db.sql<{ id: string }[]>`
+          select id from accounts_album where person_id = ${p.personId} order by at, id
+        `;
+        if (p.mine && c.req.query("edit") === "1") {
+          return (
+            <div class="add-details" id="user_picture">
+              <h1 class="center">Add Pictures</h1>
+              <form method="post" action="/accounts/pictures" enctype="multipart/form-data">
+                <div class="form-group">
+                  <input
+                    id="field-pictures"
+                    name="pictures"
+                    type="file"
+                    multiple
+                    accept="image/jpeg, image/png"
+                    aria-label="Pictures"
+                  />
+                </div>
+                <div class="album album-small">
+                  {pics.map((x) => (
+                    <img src={`/accounts/album/${x.id}`} alt="Nature" loading="lazy" />
+                  ))}
+                </div>
+                <div class="form-group">
+                  <button class="button button-main" type="submit">
+                    Update User
+                  </button>
+                </div>
+              </form>
+            </div>
+          );
+        }
+        return (
+          <div id="user_picture">
+            <div class="about-head">
+              <h4>Pictures:</h4>
+              {p.mine ? (
+                <a class="button about-edit" href="/pictures?edit=1">
+                  Edit
+                </a>
+              ) : null}
+            </div>
+            <div class="album">
+              {pics.map((x) => (
+                <>
+                  <a class="album-picture" href={`#album-${x.id}`}>
+                    <img src={`/accounts/album/${x.id}`} alt="Nature" loading="lazy" />
+                  </a>
+                  <a class="lightbox" id={`album-${x.id}`} href="#close" title="Press to close">
+                    <img src={`/accounts/album/${x.id}`} alt="Nature, large" loading="lazy" />
+                  </a>
+                </>
+              ))}
+            </div>
+          </div>
+        );
+      }),
+    );
+
+    // Add Pictures: adds the chosen pictures to your own album, then back to Pictures with the
+    // old site's notice (its spelling kept).
+    router.post("/pictures", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "accounts.edit-profile", { ownerId: me, members: [] })) {
+        return c.redirect("/pictures", 303);
+      }
+      const form = await c.req.parseBody({ all: true });
+      const raw = form["pictures"];
+      const files = (Array.isArray(raw) ? raw : [raw]).filter(
+        (f): f is File => f instanceof File && f.size > 0,
+      );
+      const back = (why: string) => c.redirect(`/pictures?note=${encodeURIComponent(why)}`, 303);
+      const counted = await kit.db.sql<{ n: number }[]>`
+        select count(*)::int as n from accounts_album where person_id = ${me}
+      `;
+      const have = counted[0]?.n ?? 0;
+      if (files.length > MAX_ADDED || have + files.length > MAX_ALBUM) {
+        return back(`Pictures: at most ${MAX_ADDED} at a time and ${MAX_ALBUM} in all.`);
+      }
+      const kept: { bytes: Uint8Array; type: string }[] = [];
+      for (const f of files) {
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        const type = pictureType(bytes);
+        if (f.size > MAX_PICTURE_BYTES || type === null) {
+          return back("Pictures must be JPEG or PNG pictures of 5 MB or less");
+        }
+        kept.push({ bytes, type });
+      }
+      for (const k of kept) {
+        const id = newId();
+        const key = `accounts/${me}/album/${id}`;
+        await kit.files.put(key, k);
+        await kit.db.sql`
+          insert into accounts_album (id, person_id, file_key, file_type)
+          values (${id}, ${me}, ${key}, ${k.type})
+        `;
+      }
+      return back("Aad detail was successfully updated.");
+    });
+
+    // One picture from someone's album. Anyone may see it, as on the old site.
+    router.get("/album/:id", async (c) => {
+      const rows = await kit.db.sql<{ file_key: string }[]>`
+        select file_key from accounts_album where id = ${c.req.param("id")}
+      `;
+      const key = rows[0]?.file_key;
+      const file = key === undefined ? null : await kit.files.get(key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "public, max-age=86400",
+      });
+    });
+
     // The old About page (profile/about): the sidebar, then About, Location and Create Date.
     // On your own page, Edit swaps in the old Add Details form. ?uuid= picks the person.
     router.get("/about", async (c) => {
@@ -611,7 +736,7 @@ export const room: Room = {
           {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
           <div class="social-box">
             <div class="wall-row">
-              {await profileSidebar(kit.db, actor.personId, personId, uuid, p.name)}
+              {await profileSidebar(kit.db, actor.personId, personId, uuid, p.name, "/about")}
               <div class="wall-main">
                 <div class="card about-card" id="about_location">
                   {shown}

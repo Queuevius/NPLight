@@ -4282,3 +4282,141 @@ a.side-item:hover {
 .add-details .form-box {
   inline-size: 100%;
 }
+
+/* LNP7: the old profile list pages */
+/* The page being shown, marked in the sidebar (list-group-item.active). */
+a.side-item.active {
+  background: var(--color-accent);
+  color: #fff;
+}
+
+/* Pictures: two a row, rounded (col-6, img-fluid rounded); smaller in Add Pictures (col-3). */
+.album {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.album img {
+  inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--round);
+}
+
+.album-small {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-block: var(--space-3);
+}
+
+/* Tracking and token lists: date, then the title in its type's color. */
+.post-lines h5 {
+  margin-block: 0 var(--space-2);
+}
+
+.text-success {
+  color: var(--color-success);
+}
+
+.text-purple {
+  color: #6f42c1;
+}
+
+.alert-warning {
+  padding: 0.75rem 1.25rem;
+  margin-block-end: var(--space-3);
+  border: 1px solid #ffeeba;
+  border-radius: var(--round);
+  background: #fff3cd;
+  color: #856404;
+}
+
+/* Impacts: a line down the left with a star for each badge, each in its own card. */
+.impacts-head {
+  margin-block-end: var(--space-4);
+}
+
+.timeline {
+  position: relative;
+  padding-inline-start: 3rem;
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 1.2rem;
+  inset-block: 0;
+  inline-size: 2px;
+  background: linear-gradient(to bottom, #e9ecef 0%, #007bff 100%);
+}
+
+.timeline-item {
+  position: relative;
+  margin-block-end: 2rem;
+}
+
+.timeline-marker {
+  position: absolute;
+  inset-inline-start: -3rem;
+  inline-size: 2.4rem;
+  block-size: 2.4rem;
+  border-radius: 50%;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffc107;
+  box-shadow:
+    0 0 0 4px #fff,
+    0 2px 4px rgba(0, 0, 0, 0.1);
+  z-index: 1;
+}
+
+.timeline-card {
+  margin-inline-start: 1rem;
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 0.5rem;
+  box-shadow: 0 0.125rem 0.25rem rgba(0, 0, 0, 0.075);
+}
+
+.timeline-card h6 {
+  font-weight: bold;
+  margin-block: 0 var(--space-2);
+}
+
+.timeline-when {
+  display: inline-block;
+  margin-block-start: var(--space-2);
+  padding: 0.5rem 0.8rem;
+  border: 1px solid #e9ecef;
+  border-radius: 20px;
+  background: #f8f9fa;
+  font-size: 75%;
+}
+
+/* Tutorials: each name a link-blue heading that opens to show its text. */
+.tutorial {
+  border-block-start: 1px solid var(--color-line);
+}
+
+.tutorial > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.75rem 1.25rem;
+  color: var(--color-accent);
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.tutorial > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tutorial > summary h3 {
+  margin: 0;
+}
+
+.tutorial-text {
+  padding: 1.25rem;
+  border-block-start: 1px solid var(--color-line);
+  background: #fff;
+}

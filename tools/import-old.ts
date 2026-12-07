@@ -1,8 +1,9 @@
 // Copies content from an old Needpedia (Rails) database into this copy: people, groups, posts
 // (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
 // versions, delete requests, deletions (who deleted a post, and why), tokens and their replies,
-// who may see private posts, tracking, the User Survey, Time Gigs with their time credit, and
-// the AI helper's chats, credits and prompts, friends, friend requests, blocks and messages.
+// who may see private posts, tracking, Impacts, Tutorials, the User Survey, Time Gigs with
+// their time credit, and the AI helper's chats, credits and prompts, friends, friend requests,
+// blocks and messages.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
@@ -555,12 +556,37 @@ for (const u of await rows(
   if (pid === null || by === null) continue;
   await sql`insert into posts_people (post_id, person_id, role) values (${pid}, ${by}, 'see') on conflict do nothing`;
 }
-for (const u of await rows("user_posts", () => old`select user_id, post_id from user_posts`)) {
+for (const u of await rows(
+  "user_posts",
+  () => old`select user_id, post_id, created_at from user_posts`,
+)) {
   const pid = postId(u["post_id"]);
   const by = who(u["user_id"]);
   if (pid === null || by === null) continue;
-  await sql`insert into notifications_tracks (person_id, post_id) values (${by}, ${pid}) on conflict do nothing`;
+  const at = (u["created_at"] as Date | null) ?? new Date();
+  await sql`
+    insert into notifications_tracks (person_id, post_id, at) values (${by}, ${pid}, ${at})
+    on conflict (person_id, post_id) do update set at = excluded.at`;
   add("tracking");
+}
+// Each person's Impacts (badges), and the site's Tutorials.
+for (const i of await rows("impacts", () => old`select * from impacts order by id`)) {
+  const by = who(i["user_id"]);
+  if (by === null) continue;
+  await sql`
+    insert into impacts_items (id, person_id, badge, description, at)
+    values (${idFor("impact", num(i["id"]))}, ${by}, ${str(i["badge"])}, ${str(i["description"])},
+      ${i["created_at"] as Date})
+    on conflict (id) do update set badge = excluded.badge, description = excluded.description`;
+  add("impacts");
+}
+for (const t of await rows("tutorials", () => old`select * from tutorials order by id`)) {
+  const html = rich.get(`Tutorial:${num(t["id"])}`) ?? str(t["content"]);
+  await sql`
+    insert into onboarding_tutorials (id, link, content, at)
+    values (${idFor("tutorial", num(t["id"]))}, ${str(t["link"])}, ${cleanHtml(html)}, ${t["created_at"] as Date})
+    on conflict (id) do update set link = excluded.link, content = excluded.content`;
+  add("tutorials");
 }
 // The User Survey: questions, their answers to pick from, and what people said.
 for (const q of await rows(
