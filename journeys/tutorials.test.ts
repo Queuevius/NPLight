@@ -84,25 +84,27 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
         /Step (<!-- -->)?1(<!-- -->)? of (<!-- -->)?2/.test(page),
       "panel",
     );
-    page = await open(base, bea, "/assistants/chat?sidebar=false&tour=yes");
-    assert.ok(page.includes("Here you find groups to join."), "the helper says the step");
+    page = await open(base, bea, "/assistants/chat?sidebar=false");
+    assert.ok(
+      page.includes("Step 1 of 2: Here you find groups to join."),
+      "the helper says the step in the usual chat",
+    );
     to = await send(base, bea, "/assistants/send", {
       body: "How do I join one?",
       sidebar: "false",
-      tour: "yes",
       thread: "",
       post: "",
     });
-    assert.match(to, /tour=yes/);
     page = await open(base, bea, to.replace("#end", ""));
     assert.ok(page.includes("Stand-in reply to: How do I join one?"), "answers during the tour");
     assert.ok(!(await open(base, cid, "/groups")).includes("tour-panel"), "only Bea is on it");
 
     to = await send(base, bea, "/onboarding/tour/next", {});
     assert.equal(to, "/users/edit");
-    page = await open(base, bea, "/assistants/chat?sidebar=false&tour=yes");
+    page = await open(base, bea, "/assistants/chat?sidebar=false");
     assert.ok(page.includes("Your settings."), "step 2");
-    assert.ok(!page.includes("How do I join one?"), "step 2 starts a fresh chat view");
+    assert.ok(page.includes("How do I join one?"), "the same chat carries on");
+    assert.ok(page.includes("Step 2 of 2: Your settings."), "step 2 said in it");
     assert.equal(await send(base, bea, "/onboarding/tour/back", {}), "/groups");
     await send(base, bea, "/onboarding/tour/next", {});
     assert.equal(await send(base, bea, "/onboarding/tour/next", {}), "/tutorials?done=1", "Finish");

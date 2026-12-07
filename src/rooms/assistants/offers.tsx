@@ -20,7 +20,6 @@ import {
   tourFromAnswer,
   tourHow,
   tourStepFor,
-  type OnTour,
 } from "../onboarding/offers.tsx";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
@@ -150,14 +149,13 @@ function when(d: Date): string {
 }
 
 // The address a chat page goes back to, keeping where it was opened from.
-type Where = { inBar: boolean; post: string; tour: boolean };
+type Where = { inBar: boolean; post: string };
 
 function whereOf(get: (k: string) => string | undefined): Where {
   const post = get("post") ?? "";
   return {
     inBar: get("sidebar") === "false",
     post: /^[0-9a-z]{1,30}$/.test(post) ? post : "",
-    tour: get("tour") === "yes",
   };
 }
 
@@ -165,7 +163,6 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
   const q = new URLSearchParams();
   if (w.inBar) q.set("sidebar", "false");
   if (w.post !== "") q.set("post", w.post);
-  if (w.tour) q.set("tour", "yes");
   if (threadId !== null) q.set("thread", threadId);
   const s = q.toString();
   const base = w.inBar ? "/assistants/chat" : "/assistants";
@@ -181,7 +178,6 @@ function Chat(props: {
   credits: number;
   note: string;
   blocked: string | undefined;
-  tour?: OnTour | null;
 }) {
   const said = (body: string) => {
     const m = START_MARK.exec(body);
@@ -197,29 +193,10 @@ function Chat(props: {
       </>
     );
   };
-  const step = props.tour ?? null;
   return (
     <div class="chat">
       <div class="chat-log">
-        {step === null ? null : (
-          <p class="chat-message chat-assistant tour-words">
-            <b>
-              Step {step.n} of {step.total}:
-            </b>{" "}
-            {step.words}
-          </p>
-        )}
-        {step !== null ? (
-          props.messages
-            .filter((m) => m.at.getTime() >= step.since.getTime())
-            .map((m) => (
-              <p
-                class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}
-              >
-                {m.role === "user" ? m.body : said(m.body)}
-              </p>
-            ))
-        ) : props.messages.length === 0 ? (
+        {props.messages.length === 0 ? (
           <p class="chat-message chat-assistant">
             Hi! I'm {props.helper}, Needpedia's AI helper. Ask me anything about Needpedia, or about
             a problem you'd like to work on.
@@ -242,7 +219,6 @@ function Chat(props: {
           <Hidden name="thread" value={props.thread?.id ?? ""} />
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
-          <Hidden name="tour" value={props.where.tour ? "yes" : ""} />
           <TextArea label="Message" name="body" quiet />
           <Button label="Send" />
         </form>
@@ -316,7 +292,6 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       credits={await creditsOf(kit.db, h)}
       note={kit.ai === null ? "The AI helper is switched off on this copy." : ""}
       blocked={c.req.query("blocked")}
-      tour={where.tour && h.personId !== null ? await tourStepFor(kit.db, h.personId) : null}
     />
   );
   return { h, threads, thread, chat };
@@ -338,6 +313,32 @@ async function postContext(kit: Kit, c: Context, number: string): Promise<string
 export const room: Room = {
   key: "assistants",
   mount(router, kit) {
+    // A tour step: the helper says its words in the person's newest chat (a new one if none),
+    // so the tour carries on in the same chat window as always.
+    kit.events.on("onboarding.tour-step", async (event) => {
+      const personId = event.actor.personId;
+      if (personId === null) return;
+      const d = event.data;
+      const said = `Step ${String(d["n"])} of ${String(d["total"])}: ${String(d["words"] ?? "")}`;
+      const h: Holder = { personId, visitorId: null, key: `p${personId}` };
+      let thread = (await threadsOf(kit.db, h))[0];
+      if (thread === undefined) {
+        const id = newId();
+        const title = short(String(d["title"] ?? "Tour"), 80);
+        await kit.db.sql`
+          insert into assistants_threads (id, person_id, visitor_id, assistant, title)
+          values (${id}, ${personId}, ${null}, ${FOR_PEOPLE.name}, ${title})`;
+        thread = (await threadsOf(kit.db, h))[0];
+        if (thread === undefined) return;
+      }
+      await kit.db.sql`
+        insert into assistants_messages (id, thread_id, role, body)
+        values (${newId()}, ${thread.id}, 'assistant', ${said})`;
+      await kit.db.sql`
+        update assistants_threads set last_message = ${short(said, 250)}, updated_at = now()
+        where id = ${thread.id}`;
+    });
+
     // Delete account: this room's share of what the person made goes.
     kit.events.on("accounts.deleted", async (event) => {
       const p = event.data["person"];
@@ -370,7 +371,7 @@ export const room: Room = {
         );
         return screen(c, kit, "AI helper", body, { bare: true });
       }
-      const where: Where = { inBar: false, post: "", tour: false };
+      const where: Where = { inBar: false, post: "" };
       const { threads, thread, chat } = await chatParts(c, kit, where);
       const body = (
         <div class="chatbot chat-page">

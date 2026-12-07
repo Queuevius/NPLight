@@ -76,7 +76,7 @@ export type OnTour = {
   total: number;
   address: string;
   words: string;
-  // When the person reached this step, so the helper's chat shows only what was said since.
+  // When the person reached this step.
   since: Date;
 };
 
@@ -256,11 +256,7 @@ export function TourPanel(props: { step: OnTour; here: string }) {
           </button>
         </form>
       </div>
-      <iframe
-        class="tour-chat"
-        src="/assistants/chat?sidebar=false&tour=yes#end"
-        title="AI helper"
-      />
+      <iframe class="tour-chat" src="/assistants/chat?sidebar=false#end" title="AI helper" />
     </aside>
   );
 }
@@ -573,6 +569,18 @@ export const room: Room = {
       return screen(c, kit, "Tutorials", body);
     });
 
+    // Each step's words go into the person's usual chat with the AI helper, as the helper
+    // saying them (the assistants room listens for this).
+    const say = async (personId: string, step: OnTour | null) => {
+      if (step === null) return;
+      await kit.events.emit("onboarding.tour-step", { personId, throughAssistant: false }, null, {
+        title: step.title,
+        n: step.n,
+        total: step.total,
+        words: step.words,
+      });
+    };
+
     // Start a tour: step 1, on its page.
     router.post("/tours/:id/start", async (c) => {
       const me = (await actorOf(kit.db, c)).personId;
@@ -587,6 +595,7 @@ export const room: Room = {
       await kit.db
         .sql`insert into onboarding_on_tour (person_id, tour_id, step) values (${me}, ${id}, 1)`;
       const step = await tourStepFor(kit.db, me);
+      await say(me, step);
       return c.redirect(step === null ? "/tutorials" : local(step.address), 303);
     });
 
@@ -606,6 +615,7 @@ export const room: Room = {
         where person_id = ${me}
       `;
       const step = await tourStepFor(kit.db, me);
+      await say(me, step);
       return c.redirect(step === null ? "/tutorials" : local(step.address), 303);
     };
     router.post("/tour/next", (c) => move(c, 1));
