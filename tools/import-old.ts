@@ -2,7 +2,7 @@
 // (Subjects, Problems, Ideas, Layers, Quick Shares), tags, comments, points, likes, flags, old
 // versions, delete requests, deletions (who deleted a post, and why), tokens and their replies,
 // who may see private posts, tracking, the User Survey, Time Gigs with their time credit, and
-// the AI helper's chats, credits and prompts.
+// the AI helper's chats, credits and prompts, friends, friend requests, blocks and messages.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
 // Pictures are not copied (the files live on the old server, not in its database).
@@ -704,6 +704,88 @@ for (const k of await rows(
     insert into assistants_credits (holder, credits) values (${`p${pid}`}, ${num(k["tokens_count"] ?? 0)})
     on conflict (holder) do nothing`;
   add("AI credit balances");
+}
+
+// Friends, friend requests, blocks, and private messages between two people.
+const byUuid = new Map<string, string>();
+for (const u of await rows("users", () => old`select id, uuid from users`)) {
+  const pid = who(u["id"]);
+  if (pid !== null && u["uuid"] !== null) byUuid.set(str(u["uuid"]), pid);
+}
+for (const f of await rows(
+  "connections",
+  () => old`select user_id, friend_id, created_at from connections order by id`,
+)) {
+  const a = who(f["user_id"]);
+  const b = who(f["friend_id"]);
+  if (a === null || b === null || a === b) continue;
+  await sql`
+    insert into messages_friends (person_id, friend_id, at) values (${a}, ${b}, ${f["created_at"] as Date})
+    on conflict (person_id, friend_id) do nothing`;
+  add("friendships");
+}
+for (const r of await rows(
+  "connection_requests",
+  () =>
+    old`select id, user_id, message, status, "to", created_at from connection_requests order by id`,
+)) {
+  const asker = who(r["user_id"]);
+  const target = byUuid.get(str(r["to"])) ?? null;
+  if (asker === null || target === null) continue;
+  const status = ["pending", "accepted", "rejected"].includes(str(r["status"]))
+    ? str(r["status"])
+    : "pending";
+  await sql`
+    insert into messages_requests (id, asker_id, target_id, note, status, at)
+    values (${idFor("friend-request", num(r["id"]))}, ${asker}, ${target}, ${str(r["message"])}, ${status},
+      ${r["created_at"] as Date})
+    on conflict (id) do nothing`;
+  add("friend requests");
+}
+for (const b of await rows(
+  "blocked_users",
+  () => old`select user_id, block_user_id, created_at from blocked_users order by id`,
+)) {
+  const a = who(b["user_id"]);
+  const c = who(b["block_user_id"]);
+  if (a === null || c === null) continue;
+  await sql`
+    insert into messages_blocks (person_id, blocked_id, at) values (${a}, ${c}, ${b["created_at"] as Date})
+    on conflict (person_id, blocked_id) do nothing`;
+  add("blocks");
+}
+const talks = new Set<number>();
+for (const m of await rows(
+  "user_conversations",
+  () => old`select user_id, conversation_id, created_at from user_conversations order by id`,
+)) {
+  const pid = who(m["user_id"]);
+  if (pid === null) continue;
+  const cid = idFor("conversation", num(m["conversation_id"]));
+  if (!talks.has(num(m["conversation_id"]))) {
+    await sql`
+      insert into messages_conversations (id, at) values (${cid}, ${m["created_at"] as Date})
+      on conflict (id) do nothing`;
+    talks.add(num(m["conversation_id"]));
+    add("conversations");
+  }
+  await sql`
+    insert into messages_members (conversation_id, person_id) values (${cid}, ${pid})
+    on conflict (conversation_id, person_id) do nothing`;
+}
+for (const m of await rows(
+  "messages",
+  () =>
+    old`select id, user_id, conversation_id, body, read_at, created_at from messages order by id`,
+)) {
+  const pid = who(m["user_id"]);
+  if (pid === null || !talks.has(num(m["conversation_id"])) || str(m["body"]) === "") continue;
+  await sql`
+    insert into messages_items (id, conversation_id, person_id, body, at, read_at)
+    values (${idFor("message", num(m["id"]))}, ${idFor("conversation", num(m["conversation_id"]))}, ${pid},
+      ${str(m["body"])}, ${m["created_at"] as Date}, ${(m["read_at"] as Date | null) ?? null})
+    on conflict (id) do nothing`;
+  add("messages");
 }
 
 // Everyone here gets the one free credit the old site gave at sign-up, if they have none yet.

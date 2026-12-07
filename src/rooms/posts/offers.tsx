@@ -21,6 +21,7 @@ import {
   TextArea,
 } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
+import { blockedIds, profileSidebar } from "../messages/offers.tsx";
 import {
   PreviousEditions,
   myDeleteAsks,
@@ -1621,68 +1622,6 @@ function SocialTabs(props: { on: "feed" | "fediverse" | "wall"; uuid: string }) 
   );
 }
 
-// The old profile sidebar (shared/_sidebar and _navigation_items): picture, name, Friends, then
-// the person's pages. Pages this copy does not have yet show greyed, without a link.
-function WallSidebar(props: { name: string; uuid: string; personId: string; mine: boolean }) {
-  const u = props.uuid === "" ? "" : `?uuid=${props.uuid}`;
-  const soon = "Not on NP Light yet";
-  const item = (icon: string, label: string, href?: string) =>
-    href === undefined ? (
-      <span class="side-item side-soon" title={soon}>
-        <Icon name={icon} /> {label}
-      </span>
-    ) : (
-      <a class="side-item" href={href}>
-        <Icon name={icon} /> {label}
-      </a>
-    );
-  return (
-    <div class="wall-side">
-      <input class="side-toggle" id="side-toggle" type="checkbox" aria-label="Menu" />
-      <label class="button side-menu" for="side-toggle">
-        <Icon name="bi-list" /> Menu
-      </label>
-      <div class="side-body">
-        <div class="side-face">
-          <span class="side-picture">
-            <Icon name="user" label="Avatar" />
-          </span>
-          <h4>{props.name}</h4>
-        </div>
-        <div class="side-list">
-          <details class="side-friends">
-            <summary class="side-item">
-              <span>
-                <Icon name="bi-people" /> Friends
-              </span>
-              <Icon name="bi-chevron-down" />
-            </summary>
-            {item("bi-person-check", "All Friends")}
-            {props.mine ? item("bi-person-plus", "Requests") : null}
-          </details>
-          {item("bi-award", "Impacts")}
-          {item("bi-images", "Pictures")}
-          {item("bi-info-circle", "About")}
-          {item("bi-box-seam", "Have", `/posts/have${u}`)}
-          {item("bi-cart", "Want", `/posts/want${u}`)}
-          {item("bi-pin-map", "Tracking")}
-          {item("bi-chat-dots", "Debate Tokens")}
-          {item("bi-question-circle", "Question Tokens")}
-          {item("bi-journal", "Note Tokens")}
-          {item("bi-gear", "Settings")}
-          {item("bi-shield-lock", "2FA Settings")}
-          {item("bi-book", "Tutorials")}
-          {props.mine ? (
-            <span class="side-item side-soon side-danger" title={soon}>
-              <Icon name="bi-trash" /> Deactivate Account
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // The Search page's choices, as the old site lists them. Kinds this copy does not have yet
 // (task cards) are left out.
 const SEARCH_TYPES: [string, string][] = [
@@ -2809,8 +2748,11 @@ export const room: Room = {
             or exists (select 1 from posts_tags t where t.post_id = p.id and t.tag ilike ${like}))
         order by created_at desc
       `;
-      const pages = Math.max(1, Math.ceil(rows.length / WALL_PAGE));
-      const shown = rows.slice((page - 1) * WALL_PAGE, page * WALL_PAGE).map(fromRow);
+      // On your own Wall, posts by people you blocked stay hidden, as on the old site.
+      const blocked = uuid === "" ? await blockedIds(kit.db, personId) : [];
+      const kept = rows.filter((r) => !blocked.includes(r.owner_id));
+      const pages = Math.max(1, Math.ceil(kept.length / WALL_PAGE));
+      const shown = kept.slice((page - 1) * WALL_PAGE, page * WALL_PAGE).map(fromRow);
       const query = (n: number) => {
         const s = new URLSearchParams();
         if (uuid !== "") s.set("uuid", uuid);
@@ -2851,17 +2793,14 @@ export const room: Room = {
         { title: "Flagged", icon: "flag", tone: "tone-warning", posts: [] },
       ];
       const addHref = `/posts/new?type=social${uuid === "" ? "" : `&uuid=${uuid}`}`;
+      const note = c.req.query("note");
       const body = (
         <div class="social-page">
+          {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
           <SocialTabs on="wall" uuid={uuid} />
           <div class="social-box">
             <div class="wall-row">
-              <WallSidebar
-                name={name}
-                uuid={uuid}
-                personId={personId}
-                mine={actor.personId === personId}
-              />
+              {await profileSidebar(kit.db, actor.personId, personId, uuid, name)}
               <div class="wall-main">
                 <form class="card wall-search" method="get" action="/posts/wall">
                   <input
@@ -2884,7 +2823,7 @@ export const room: Room = {
                   </div>
                   <div class="wall-card-body">
                     {await listCards(kit, actor, shown, here)}
-                    {rows.length === 0 ? (
+                    {kept.length === 0 ? (
                       <div class="wall-empty">
                         <span class="wall-empty-icon">
                           <Icon name="clipboard-list" />

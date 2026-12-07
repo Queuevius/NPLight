@@ -9,6 +9,7 @@ import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
+import { chatMenu } from "../messages/offers.tsx";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
 
@@ -62,6 +63,8 @@ export type BarInfo = {
   here?: string;
   // The address the butler button's AI helper opens, or none to leave the button out.
   helper?: string;
+  // The chat button and its conversations, for a signed-in person.
+  chat?: Child;
 };
 
 // The token the outside AI helper knows a person by, as the old site's user_token: the
@@ -170,6 +173,7 @@ export function Bar(props: BarInfo) {
         </>
       ) : (
         <>
+          {props.chat ?? null}
           <MapLink />
           <li>
             <a href="/bartering" title="Time Bank">
@@ -273,6 +277,7 @@ export async function screen(
     info.admin = level === "admin" || level === "master_admin" ? level : null;
     info.groups = await groupsOf(kit.db, who.personId);
     info.acting = await actingGroup(kit.db, who.personId);
+    info.chat = await chatMenu(kit.db, who.personId);
   }
   return c.html(
     `<!doctype html>${(
