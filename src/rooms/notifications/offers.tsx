@@ -454,6 +454,11 @@ export const room: Room = {
       const note = c.req.query("note");
       const body = (
         <div class="settings-page">
+          <p>
+            <a class="button button-plain" href="/wall">
+              Back to my account
+            </a>
+          </p>
           <h1 class="center">Settings</h1>
           {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
           <div class="card settings-card">

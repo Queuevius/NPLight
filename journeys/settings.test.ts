@@ -129,6 +129,28 @@ test("the Settings page keeps each person's notice choices", async () => {
     page = await open(base, ben, to);
     assert.match(page, /name="on" value="yes" checked/);
 
+    // Back to my account goes to your own Wall.
+    assert.match(page, /href="\/wall"[^>]*>\s*Back to my account/);
+
+    // Nobody reaches someone else's Settings: an address naming Ada still shows Ben's own,
+    // and Ben cannot keep or sign out Ada's device.
+    const [arow] = await db.sql<{ person_id: string }[]>`
+      select person_id from accounts_people where name = 'ada'
+    `;
+    page = await open(base, ben, `/users/edit?uuid=${arow?.person_id ?? ""}`);
+    assert.match(page, /<b>ben<\/b>/);
+    const [adaDevice] = await db.sql<{ id: string }[]>`
+      select id from auth_devices where person_id = ${arow?.person_id ?? ""}
+    `;
+    await send(base, ben, `/accounts/devices/${adaDevice?.id ?? ""}/keep`, { on: "yes" });
+    await send(base, ben, `/accounts/devices/${adaDevice?.id ?? ""}/sign-out`, {});
+    const [still] = await db.sql<{ keep: boolean }[]>`
+      select keep from auth_devices where id = ${adaDevice?.id ?? ""}
+    `;
+    assert.equal(still?.keep, false);
+    page = await open(base, ada, "/users/edit");
+    assert.match(page, /Your Updates/);
+
     // Signed out: sign in first.
     const r = await fetch(`${base}/users/edit`, { redirect: "manual" });
     assert.equal(r.headers.get("location"), "/accounts/sign-in");
