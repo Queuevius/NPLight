@@ -120,11 +120,39 @@ function png(r: number, g: number, b: number): Uint8Array {
 // Second batch (NP39): the Subject page features. Runs once: skipped when "dana" exists.
 // Third batch (NP39 part 2): tokens placed while editing, and speaking as a group from the top
 // bar, for copies that already had the second batch. Runs once: skipped when "gus" exists.
+// Map examples: two Geomaxing posts by Mila, one in Portland with a comment and one in Lagos,
+// so the map pages have pins. Runs once: skipped when "mila" exists.
+async function mapExamples(): Promise<void> {
+  const mila = await person("mila");
+  if (mila === null) {
+    console.log("Map examples are already in place.");
+    return;
+  }
+  const park = await send(mila, "/posts/new", {
+    type: "geomaxing",
+    title: "Community garden at Laurelhurst",
+    body: "Example Geomaxing post: turn the empty corner lot into a shared garden. #PDX",
+    lat: "45.5226",
+    long: "-122.6260",
+  });
+  await send(mila, "/posts/new", {
+    type: "geomaxing",
+    title: "Shade trees for the market",
+    body: "Example Geomaxing post: plant trees along the market road.",
+    lat: "6.4541",
+    long: "3.3947",
+  });
+  const number = park.split("/").pop() ?? "";
+  await send(mila, `/posts/${number}/comment`, { body: "Example comment on a map post." });
+  console.log(`Map examples are in place: /posts/geo_maxing_posts and /posts/${number}/map`);
+}
+
 // Wall examples: Wren's own Social media post and one Yara put on Wren's Wall, with a comment.
 async function wallExamples(): Promise<void> {
   const wren = await person("wren");
   if (wren === null) {
     console.log("Wall examples are already in place.");
+    await mapExamples();
     return;
   }
   const yara = await person("yara");
@@ -147,6 +175,7 @@ async function wallExamples(): Promise<void> {
   });
   await send(yara, `/posts/${id}/comment`, { body: "Example comment on a Wall post." });
   console.log("Wall examples are in place: /posts/by/wren");
+  await mapExamples();
 }
 
 async function editModeExamples(): Promise<void> {

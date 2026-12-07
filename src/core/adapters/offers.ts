@@ -333,3 +333,23 @@ export function aiFor(key: string, testRig: boolean, model = ""): AiService | nu
 // needpedia.org's outside AI helper (its greeter). A copy uses its own helper unless a
 // setting names an outside one.
 export const OLD_SITE_CHATBOT = "https://needpedia-greeter-production.vercel.app/";
+
+// The outside service for maps (Geomaxing posts). The map library is Leaflet 1.7.1, the same
+// files the old site loads, each with its published checksum so a changed file is refused. The
+// map pictures come from OpenStreetMap, which needs no key (the old site paid Mapbox for them).
+// Checksums are split in pieces only to keep lines short and plain.
+export const MAPS = {
+  library: "https://unpkg.com/leaflet@1.7.1/dist/leaflet.js",
+  libraryCheck:
+    "sha512-XQoYMqMTK8LvdxXYG3nZ448hO" +
+    "EQiglfqkJs1NOQV44cWnUrBc8PkAOcXy" +
+    "20w0vlaXaVUearIOBhiXZ5V3ynxwA==",
+  look: "https://unpkg.com/leaflet@1.7.1/dist/leaflet.css",
+  lookCheck:
+    "sha512-xodZBNTC5n17Xt2atTPuE1Hxj" +
+    "VMSvLVW9ocqUKLsCC5CXdbqCmblAshOM" +
+    "AS6/keqq/sMZMZ19scR4PsZChSR7A==",
+  tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  credit:
+    'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+};

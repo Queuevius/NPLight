@@ -3905,3 +3905,25 @@ a.side-item:hover {
     max-inline-size: 100%;
   }
 }
+
+/* Geomaxing maps, as the old site: the map on the new post form 400 high, the map pages 600. */
+.map-box {
+  width: 100%;
+}
+
+.map-box-pick {
+  height: 400px;
+}
+
+.map-pick {
+  padding-bottom: 24px;
+}
+
+.map-box-all {
+  height: 600px;
+}
+
+/* A pin's title and words, black as on the old site. */
+.map-pin-link {
+  color: black;
+}

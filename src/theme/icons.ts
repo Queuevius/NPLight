@@ -2,6 +2,35 @@
 // Each is a view box and drawing steps; spaces were added between steps only.
 // Names starting bi- are from Bootstrap Icons (MIT), which the old site's profile sidebar uses.
 export const ICONS: Record<string, { box: string; d: string[]; evenodd?: boolean }> = {
+  // The old site's map picture (map-small.png) in the top bar, traced pixel by pixel.
+  "map-small": {
+    box: "0 0 40 41",
+    d: [
+      "M 19 1 h 4 v 1 h -4 z M 16 2 h 10 v 1 h -10 z M 15 3 h 12 v 1 h -12 z M 14 4 h 14 v 1 h -14 z",
+      "M 14 5 h 5 v 1 h -5 z M 23 5 h 5 v 1 h -5 z M 13 6 h 5 v 1 h -5 z M 24 6 h 5 v 1 h -5 z",
+      "M 13 7 h 5 v 1 h -5 z M 24 7 h 5 v 1 h -5 z M 13 8 h 4 v 1 h -4 z M 25 8 h 4 v 1 h -4 z",
+      "M 13 9 h 4 v 1 h -4 z M 25 9 h 4 v 1 h -4 z M 13 10 h 5 v 1 h -5 z M 24 10 h 5 v 1 h -5 z",
+      "M 13 11 h 5 v 1 h -5 z M 24 11 h 5 v 1 h -5 z M 13 12 h 6 v 1 h -6 z M 23 12 h 6 v 1 h -6 z",
+      "M 13 13 h 16 v 1 h -16 z M 4 14 h 2 v 1 h -2 z M 14 14 h 15 v 1 h -15 z M 3 15 h 3 v 1 h -3 z",
+      "M 14 15 h 16 v 1 h -16 z M 2 16 h 4 v 1 h -4 z M 13 16 h 13 v 1 h -13 z M 28 16 h 3 v 1 h -3 z",
+      "M 2 17 h 5 v 1 h -5 z M 10 17 h 15 v 1 h -15 z M 28 17 h 3 v 1 h -3 z M 2 18 h 12 v 1 h -12 z",
+      "M 16 18 h 9 v 1 h -9 z M 29 18 h 3 v 1 h -3 z M 2 19 h 9 v 1 h -9 z M 17 19 h 7 v 1 h -7 z",
+      "M 30 19 h 3 v 1 h -3 z M 3 20 h 4 v 1 h -4 z M 17 20 h 7 v 1 h -7 z M 30 20 h 3 v 1 h -3 z",
+      "M 3 21 h 4 v 1 h -4 z M 18 21 h 5 v 1 h -5 z M 30 21 h 4 v 1 h -4 z M 4 22 h 4 v 1 h -4 z",
+      "M 19 22 h 3 v 1 h -3 z M 31 22 h 3 v 1 h -3 z M 4 23 h 4 v 1 h -4 z M 20 23 h 1 v 1 h -1 z",
+      "M 32 23 h 3 v 1 h -3 z M 5 24 h 3 v 1 h -3 z M 32 24 h 3 v 1 h -3 z M 5 25 h 4 v 1 h -4 z",
+      "M 20 25 h 2 v 1 h -2 z M 23 25 h 2 v 1 h -2 z M 33 25 h 3 v 1 h -3 z M 6 26 h 4 v 1 h -4 z",
+      "M 24 26 h 1 v 1 h -1 z M 33 26 h 3 v 1 h -3 z M 6 27 h 4 v 1 h -4 z M 33 27 h 4 v 1 h -4 z",
+      "M 7 28 h 4 v 1 h -4 z M 22 28 h 2 v 1 h -2 z M 34 28 h 3 v 1 h -3 z M 7 29 h 4 v 1 h -4 z",
+      "M 19 29 h 2 v 1 h -2 z M 34 29 h 3 v 1 h -3 z M 8 30 h 3 v 1 h -3 z M 17 30 h 1 v 1 h -1 z",
+      "M 35 30 h 3 v 1 h -3 z M 8 31 h 4 v 1 h -4 z M 17 31 h 1 v 1 h -1 z M 35 31 h 3 v 1 h -3 z",
+      "M 9 32 h 4 v 1 h -4 z M 18 32 h 2 v 1 h -2 z M 21 32 h 2 v 1 h -2 z M 34 32 h 5 v 1 h -5 z",
+      "M 9 33 h 4 v 1 h -4 z M 22 33 h 2 v 1 h -2 z M 25 33 h 2 v 1 h -2 z M 30 33 h 9 v 1 h -9 z",
+      "M 10 34 h 4 v 1 h -4 z M 26 34 h 13 v 1 h -13 z M 10 35 h 5 v 1 h -5 z M 25 35 h 7 v 1 h -7 z",
+      "M 34 35 h 4 v 1 h -4 z M 11 36 h 6 v 1 h -6 z M 20 36 h 8 v 1 h -8 z M 34 36 h 3 v 1 h -3 z",
+      "M 11 37 h 14 v 1 h -14 z M 12 38 h 9 v 1 h -9 z M 13 39 h 6 v 1 h -6 z",
+    ],
+  },
   home: {
     box: "0 0 576 512",
     d: [

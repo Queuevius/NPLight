@@ -57,7 +57,15 @@ const TYPES: Record<string, string> = {
   have: "have",
   want: "want",
   social_media: "social",
+  geomaxing: "geomaxing",
 };
+
+// A place on the old map (posts marked geo_maxing): its latitude or longitude, or null.
+function place(p: Row, key: "lat" | "long"): number | null {
+  if (p["geo_maxing"] !== true || p["lat"] === null || p["long"] === null) return null;
+  const n = Number(p[key]);
+  return Number.isFinite(n) ? n : null;
+}
 
 type Row = Record<string, unknown>;
 const num = (v: unknown): number => Number(v);
@@ -319,14 +327,14 @@ for (const p of oldPosts) {
   await sql`
     insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at, updated_at,
       deleted_at, private, curated, group_id, switched_off, editing_off, layers_off, old_number,
-      number, restore_at, posted_to)
+      number, restore_at, posted_to, lat, long)
     values (${idFor("post", num(p["id"]))}, ${home}, ${who(p["user_id"]) ?? ""}, ${type}, ${parent},
       ${str(p["title"])}, ${body}, ${p["created_at"] as Date}, ${p["updated_at"] as Date},
       ${(p["deleted_at"] as Date | null) ?? null}, ${p["private"] === true}, ${p["curated"] === true},
       ${groupOf(p["group_id"])}, ${p["disabled"] === true}, ${p["editing_disabled"] === true},
       ${p["layering_disabled"] === true}, ${num(p["id"])},
       ${String(num(p["id"]))}, ${(p["restore_at"] as Date | null | undefined) ?? null},
-      ${who(p["posted_to_id"])})
+      ${who(p["posted_to_id"])}, ${place(p, "lat")}, ${place(p, "long")})
     on conflict (id) do update set post_type = excluded.post_type, parent_id = excluded.parent_id,
       title = excluded.title, body = excluded.body, updated_at = excluded.updated_at,
       deleted_at = case when posts_posts.purged_at is null then excluded.deleted_at
@@ -334,7 +342,8 @@ for (const p of oldPosts) {
       restore_at = coalesce(excluded.restore_at, posts_posts.restore_at), private = excluded.private, curated = excluded.curated,
       group_id = excluded.group_id, switched_off = excluded.switched_off,
       editing_off = excluded.editing_off, layers_off = excluded.layers_off,
-      old_number = excluded.old_number, number = excluded.number, posted_to = excluded.posted_to`;
+      old_number = excluded.old_number, number = excluded.number, posted_to = excluded.posted_to,
+      lat = excluded.lat, long = excluded.long`;
   add(`${type} posts`);
 }
 

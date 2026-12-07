@@ -115,6 +115,17 @@ function Helper(props: { frame: string; signedIn: boolean }) {
   );
 }
 
+// The old site's map picture in the bar: the world map of Geomaxing posts.
+function MapLink() {
+  return (
+    <li>
+      <a href="/posts/geo_maxing_posts" title="Map">
+        <Icon name="map-small" label="Map" size="big" />
+      </a>
+    </li>
+  );
+}
+
 // The white bar of icons along the top of every page, as on needpedia.org: home, search,
 // notifications, groups, and a menu for the account. People in groups pick who they speak
 // for at the end of the bar.
@@ -154,10 +165,12 @@ export function Bar(props: BarInfo) {
               Login
             </a>
           </li>
+          <MapLink />
           {props.helper === undefined ? null : <Helper frame={props.helper} signedIn={false} />}
         </>
       ) : (
         <>
+          <MapLink />
           <li>
             <a href="/bartering" title="Time Bank">
               <Icon name="university" label="Time Bank" size="big" />

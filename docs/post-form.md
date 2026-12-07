@@ -6,7 +6,10 @@ Needpedia, in any language, should accept the same fields and behave the same wa
 ## Fields sent
 
 - title: the post's title.
-- type: subject, problem, idea, quick, layer, have or want (only on a new post).
+- type: subject, problem, idea, quick, layer, have, want, social or geomaxing (only on a new
+  post).
+- lat, long: a new Geomaxing post's place, picked by pressing the map (numbers, as Leaflet
+  gives them). Needed for Geomaxing; ignored for every other kind.
 - subject_id, problem_id: the post a new Problem or Idea goes under.
 - body: the post text as HTML, cleaned on save (see post-text.md).
 - pictures: picture files, JPEG or PNG.
@@ -57,3 +60,22 @@ Needpedia, in any language, should accept the same fields and behave the same wa
   followed on other servers, Follow New User and View All Fediverse Posts.
 - GET /posts/by/NAME opens that person's Wall; the name in the top bar opens the Feed.
 - Comments and deletes sent from the Wall or Feed carry back= and return there.
+
+## Geomaxing posts and the maps
+
+- "This post is about:" offers Geomaxing last, as on the old site. Picking it shows a map 400
+  high (Leaflet 1.7.1, OpenStreetMap pictures) centered on Georgia, USA; pressing it puts the
+  one pin there and fills lat and long. No Subject or Problem pickers, no private or curated
+  ticks, no Resources, when new or when editing. The place cannot be changed by editing, as
+  on the old site. With no place picked the form comes back with "Latitude cant be blank.
+  Longitude cant be blank, please select a location on map for GeoMaxing post".
+- The place is kept in lat and long on the post (migration 0010).
+- The post opens on the older post page: Back goes to the search set to Geomaxing, Edit as for
+  any public post, a Map button, Layers; no Ideas.
+- GET /posts/ID/map: a map 600 high with a pin for every Geomaxing post the visitor may see,
+  centered on this post (zoom 5) with its pin open. Pressing a pin shows the title (20 letters
+  at most) and the words (40 at most, "Body missing" when none), linked to the post.
+- GET /posts/geo_maxing_posts: the same map of the whole world (zoom 1), from the map picture
+  in the top bar, signed in or not.
+- Search: Geomaxing is a Post Type choice, and All Wiki Posts includes Geomaxing posts.
+- Where the map library and pictures come from is in the adapters (MAPS).

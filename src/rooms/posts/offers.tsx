@@ -8,6 +8,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
+import { MAPS } from "../../core/adapters/offers.ts";
 import {
   BlockedWord,
   Button,
@@ -83,7 +84,8 @@ export const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 
 // The kinds of post, and which kind each must sit under (null means it stands alone).
 // Have and Want posts stand alone too: things a person has to offer or is looking for. So do
-// Social media posts, the ones on a person's Wall.
+// Social media posts, the ones on a person's Wall, and Geomaxing posts, each about a place on
+// the map.
 export const TYPES = [
   "subject",
   "problem",
@@ -93,6 +95,7 @@ export const TYPES = [
   "have",
   "want",
   "social",
+  "geomaxing",
 ] as const;
 export type PostType = (typeof TYPES)[number];
 const NEEDS: Record<PostType, PostType | "any" | null> = {
@@ -104,6 +107,7 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
   have: null,
   want: null,
   social: null,
+  geomaxing: null,
 };
 const TYPE_NAMES: Record<PostType, string> = {
   subject: "Subject",
@@ -114,6 +118,7 @@ const TYPE_NAMES: Record<PostType, string> = {
   have: "Have",
   want: "Want",
   social: "Social Media",
+  geomaxing: "Geomaxing",
 };
 export const LAYER_KINDS = ["discussion", "expert", "lived", "identity", "nvc"] as const;
 const LAYER_NAMES: Record<string, string> = {
@@ -178,6 +183,9 @@ export type Post = {
   switchedOff: boolean;
   editingOff: boolean;
   layersOff: boolean;
+  // Where a Geomaxing post is on the map, or null.
+  lat: number | null;
+  long: number | null;
 };
 
 type Row = {
@@ -198,6 +206,8 @@ type Row = {
   switched_off: boolean;
   editing_off: boolean;
   layers_off: boolean;
+  lat?: number | null;
+  long?: number | null;
 };
 
 function asType(value: string): PostType {
@@ -223,6 +233,8 @@ function fromRow(row: Row): Post {
     switchedOff: row.switched_off,
     editingOff: row.editing_off,
     layersOff: row.layers_off,
+    lat: row.lat ?? null,
+    long: row.long ?? null,
   };
 }
 
@@ -738,6 +750,7 @@ const NEW_CHOICES: { value: PostType; label: string }[] = [
   { value: "problem", label: "Problem" },
   { value: "idea", label: "Idea" },
   { value: "quick", label: "Quick Share" },
+  { value: "geomaxing", label: "Geomaxing" },
 ];
 
 type FormValues = {
@@ -753,6 +766,9 @@ type FormValues = {
   editNames?: string | undefined;
   // A Social media post put on someone else's Wall: that person's ID.
   wallOf?: string | undefined;
+  // A new Geomaxing post: the place picked on the map, as typed numbers ("" for none yet).
+  lat?: string | undefined;
+  long?: string | undefined;
 };
 
 // Post text made ready for the editor: each token shows as its round letter.
@@ -889,7 +905,7 @@ function PostForm(props: {
     !solo &&
     (isNew
       ? pickType || type === "idea" || type === "quick" || type === "social"
-      : type !== "problem");
+      : type !== "problem" && type !== "geomaxing");
   const option = (p: { id: string; title: string }, chosen: string | undefined) => (
     <option value={p.id} selected={p.id === chosen}>
       {p.title}
@@ -991,6 +1007,18 @@ function PostForm(props: {
             </>
           ) : null}
         </div>
+        {pickType ? (
+          <div class="map-pick" data-show="geomaxing">
+            <Hidden name="lat" value={v.lat ?? ""} />
+            <Hidden name="long" value={v.long ?? ""} />
+            <div
+              class="map-box map-box-pick"
+              data-map="pick"
+              data-tiles={MAPS.tiles}
+              data-credit={MAPS.credit}
+            ></div>
+          </div>
+        ) : null}
         {(props.pictures ?? []).length === 0 ? null : (
           <div class="pictures">
             {(props.pictures ?? []).map((p, i) => (
@@ -1090,8 +1118,70 @@ function PostForm(props: {
         </div>
       </form>
       <script src={`/browser/editor.js?v=${STAMP}`} defer></script>
+      {pickType ? <MapScripts /> : null}
     </div>
   );
+}
+
+// The map library the old site loads (Leaflet 1.7.1, the same files and checks), then this
+// copy's map code. Where they come from is kept with the other outside services.
+function MapScripts() {
+  return (
+    <>
+      <link rel="stylesheet" href={MAPS.look} integrity={MAPS.lookCheck} crossorigin="" />
+      <script src={MAPS.library} integrity={MAPS.libraryCheck} crossorigin="" defer></script>
+      <script src={`/browser/map.js?v=${STAMP}`} defer></script>
+    </>
+  );
+}
+
+// A pin on a map: where it is, the post's title and words as the old map shows them (title cut
+// to 20 letters, words to 40, "Body missing" when there are none), and the post's address.
+type Pin = { lat: number; long: number; title: string; words: string; href: string; open: boolean };
+
+function pinOf(post: Post, open: boolean): Pin | null {
+  if (post.lat === null || post.long === null) return null;
+  const words = textOf(post.body).replace(TOKEN_SPOT, "").replace(/\s+/g, " ").trim();
+  return {
+    lat: post.lat,
+    long: post.long,
+    title: cut(post.title, 20),
+    words: words === "" ? "Body missing" : cut(words.replace(/["\\]/g, ""), 40),
+    href: `/posts/${post.number}`,
+    open,
+  };
+}
+
+// The old site's map pages (posts/map and posts/geo_maxing_posts): a map 600 high with a pin for
+// every Geomaxing post; pressing a pin shows its title and words, linked to the post. Centered
+// on one post (its pin open) or on the whole world.
+function MapPage(props: { pins: Pin[]; at?: { lat: number; long: number } }) {
+  const at = props.at ?? { lat: 32.1656, long: -82.9001 };
+  return (
+    <>
+      <div
+        class="map-box map-box-all"
+        data-map="view"
+        data-tiles={MAPS.tiles}
+        data-credit={MAPS.credit}
+        data-lat={String(at.lat)}
+        data-long={String(at.long)}
+        data-zoom={props.at === undefined ? "1" : "5"}
+        data-pins={JSON.stringify(props.pins)}
+      ></div>
+      <MapScripts />
+    </>
+  );
+}
+
+// A place picked on the map, or null when there is none or it is not on the map.
+function placeOf(lat: string, long: string): { lat: number; long: number } | null {
+  if (lat === "" || long === "") return null;
+  const y = Number(lat);
+  const x = Number(long);
+  if (!Number.isFinite(y) || !Number.isFinite(x) || Math.abs(y) > 90 || Math.abs(x) > 540)
+    return null;
+  return { lat: y, long: x };
 }
 
 // Checks a title and body through the one door for incoming text.
@@ -1594,9 +1684,10 @@ function WallSidebar(props: { name: string; uuid: string; personId: string; mine
 }
 
 // The Search page's choices, as the old site lists them. Kinds this copy does not have yet
-// (map posts, task cards) are left out.
+// (task cards) are left out.
 const SEARCH_TYPES: [string, string][] = [
   ["All Wiki Posts", "All Wiki Posts"],
+  ["Geomaxing", "geomaxing"],
   ["Subject", "subject"],
   ["Problem", "problem"],
   ["Idea", "idea"],
@@ -1649,8 +1740,9 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
     `;
     posts = rows.map(fromRow);
   }
-  // Post type: All Wiki Posts (the default) is subjects, problems, ideas and quick shares.
-  const wiki: string[] = ["subject", "problem", "idea", "quick"];
+  // Post type: All Wiki Posts (the default) is subjects, problems, ideas, quick shares and
+  // Geomaxing posts.
+  const wiki: string[] = ["subject", "problem", "idea", "quick", "geomaxing"];
   if (postType === "" || postType === "All Wiki Posts") {
     posts = posts.filter((p) => wiki.includes(p.type));
   } else if (postType !== "All") {
@@ -2003,6 +2095,7 @@ const OLD_TYPES: Record<PostType, string> = {
   have: "have",
   want: "want",
   social: "social_media",
+  geomaxing: "geomaxing",
 };
 
 export function oldTypeOf(type: PostType): string {
@@ -2583,6 +2676,8 @@ export const room: Room = {
         seeNames: text(form, "see"),
         editNames: text(form, "editors"),
         wallOf: type === "social" ? text(form, "uuid").trim().slice(0, 60) : undefined,
+        lat: type === "geomaxing" ? text(form, "lat").trim().slice(0, 40) : undefined,
+        long: type === "geomaxing" ? text(form, "long").trim().slice(0, 40) : undefined,
       };
       const again = (problem: string, blocked?: string) =>
         newPage(c, type, type === "layer" ? parent : null, values, problem, blocked);
@@ -2593,6 +2688,12 @@ export const room: Room = {
         return again(`${TYPE_NAMES[type]}s go under a ${TYPE_NAMES[needs]}.`);
       if (type === "layer" && parent !== null && parent.layersOff)
         return again("Adding layers to this post was turned off by the admins.");
+      // A Geomaxing post needs its place picked on the map, with the old site's words.
+      const place = type === "geomaxing" ? placeOf(values.lat ?? "", values.long ?? "") : null;
+      if (type === "geomaxing" && place === null)
+        return again(
+          "Latitude cant be blank. Longitude cant be blank, please select a location on map for GeoMaxing post",
+        );
       const checked = await checkText(kit, title, body);
       if (!checked.ok) return again(checked.problem, checked.blocked);
       const id = newId();
@@ -2610,6 +2711,10 @@ export const room: Room = {
       await saveTags(kit.db, id, values.tags ?? "");
       if (type === "idea" || type === "quick" || type === "social")
         await saveResourceTags(kit.db, id, values.resourceTags ?? "");
+      if (place !== null)
+        await kit.db.sql`
+          update posts_posts set lat = ${place.lat}, long = ${place.long} where id = ${id}
+        `;
       await saveVersion(kit.db, id, checked.title, checked.body, actor.personId);
       // A Social media post put on someone else's Wall: it shows there, and they are told.
       const wallOf = values.wallOf ?? "";
@@ -2978,6 +3083,28 @@ export const room: Room = {
       });
     }
 
+    // Every Geomaxing post someone may see, as pins on the map (the old site lists them all).
+    const mapPins = async (actor: Actor, openId: string): Promise<Pin[]> => {
+      const rows = await kit.db.sql<Row[]>`
+        select * from posts_posts p
+        where deleted_at is null and lat is not null and long is not null
+          and ${seeable(kit.db, viewerOf(actor))}
+        order by created_at
+      `;
+      return rows
+        .map(fromRow)
+        .map((p) => pinOf(p, p.id === openId))
+        .filter((p) => p !== null);
+    };
+
+    // The old site's world map of Geomaxing posts (posts/geo_maxing_posts), from the map icon
+    // in the top bar.
+    router.get("/geo_maxing_posts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.read-public")) return c.notFound();
+      return screen(c, kit, "Map", <MapPage pins={await mapPins(actor, "")} />);
+    });
+
     router.get("/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
       const v = viewerOf(actor);
@@ -3090,7 +3217,9 @@ export const room: Room = {
       // one (its show view). A layer shows its main post's title on top, then "Layer" and its own
       // title. Have and Want: Back to the search, only the writer's Edit, no Ideas, no Layers.
       const solo = post.type === "have" || post.type === "want" || post.type === "social";
-      if (post.type === "problem" || isLayer || solo) {
+      // Geomaxing posts use the older page too, with a Map button and no Ideas.
+      const geo = post.type === "geomaxing";
+      if (post.type === "problem" || isLayer || solo || geo) {
         const subject = trail.find((p) => p.type === "subject") ?? null;
         const older = (
           <>
@@ -3126,7 +3255,7 @@ export const room: Room = {
                   </div>
                 ) : (
                   <div class="toolbar-end">
-                    {isLayer ? null : (
+                    {isLayer || geo ? null : (
                       <a class="older-ideas" href={`/posts/${post.number}/ideas`} title="Ideas">
                         <Icon name="idea-old" label="Ideas" />
                       </a>
@@ -3156,6 +3285,11 @@ export const room: Room = {
                         Edit
                       </a>
                     ) : null}
+                    {!isLayer && post.lat !== null && post.long !== null ? (
+                      <a class="button button-main small" href={`/posts/${post.number}/map`}>
+                        Map
+                      </a>
+                    ) : null}
                     <LayerMenu main={main} onLayer={isLayer} layers={layers} />
                   </div>
                 )}
@@ -3163,6 +3297,8 @@ export const room: Room = {
             </div>
             {solo ? null : isLayer ? (
               <h1 class="older-layer-head">Layer</h1>
+            ) : geo ? (
+              <div class="card"></div>
             ) : (
               <div class="card">
                 {subject === null ? null : (
@@ -3608,6 +3744,18 @@ export const room: Room = {
     });
 
     // Opens a post's layer of one kind, starting it as a copy of the main post if needed.
+    // The old site's map for one Geomaxing post (posts/ID/map, its Map button): every pin,
+    // centered on this post with its pin open.
+    router.get("/:id/map", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.read-public")) return c.notFound();
+      const post = await openPost(kit.db, actor, c.req.param("id"), false);
+      if (post === null || post.lat === null || post.long === null) return c.notFound();
+      if (c.req.param("id") !== post.number) return c.redirect(`/posts/${post.number}/map`, 301);
+      const pins = await mapPins(actor, post.id);
+      return screen(c, kit, "Map", <MapPage pins={pins} at={{ lat: post.lat, long: post.long }} />);
+    });
+
     router.get("/:id/layer", async (c) => {
       const actor = await actorOf(kit.db, c);
       let main = await openPost(kit.db, actor, c.req.param("id"), false);
