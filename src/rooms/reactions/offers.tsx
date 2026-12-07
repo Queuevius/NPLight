@@ -201,6 +201,14 @@ export async function sharedBy(db: Database, personId: string): Promise<string[]
   return rows.map((r) => r.post_id);
 }
 
+// The posts one person liked, as IDs (the old Wall's Liked Posts).
+export async function likedBy(db: Database, personId: string): Promise<string[]> {
+  const rows = await db.sql<{ post_id: string }[]>`
+    select post_id from reactions_given where person_id = ${personId} and liked limit 100
+  `;
+  return rows.map((r) => r.post_id);
+}
+
 // The Report post and Share buttons under a post, as on the old site.
 export function ReportShare(props: {
   postId: string;

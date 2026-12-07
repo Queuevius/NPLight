@@ -46,7 +46,8 @@ async function post(
 ): Promise<string> {
   const to = await send(p, "/posts/new", { type, parent, layer, title, body });
   const id = to.split("/").pop() ?? "";
-  if (!/^[0-9a-z]{26}$/.test(id)) throw new Error(`Could not post "${title}"`);
+  if (!/^(?:[0-9a-z]{26}|[a-z]{0,4}[0-9]{1,15})$/.test(id))
+    throw new Error(`Could not post "${title}"`);
   return id;
 }
 
@@ -119,10 +120,40 @@ function png(r: number, g: number, b: number): Uint8Array {
 // Second batch (NP39): the Subject page features. Runs once: skipped when "dana" exists.
 // Third batch (NP39 part 2): tokens placed while editing, and speaking as a group from the top
 // bar, for copies that already had the second batch. Runs once: skipped when "gus" exists.
+// Wall examples: Wren's own Social media post and one Yara put on Wren's Wall, with a comment.
+async function wallExamples(): Promise<void> {
+  const wren = await person("wren");
+  if (wren === null) {
+    console.log("Wall examples are already in place.");
+    return;
+  }
+  const yara = await person("yara");
+  if (yara === null) throw new Error("Could not make the Wall example people");
+  const wallOf = async (name: string) => {
+    const r = await fetch(`${base}/posts/by/${name}`, { redirect: "manual" });
+    return new URL(r.headers.get("location") ?? "/", base).searchParams.get("uuid") ?? "";
+  };
+  const mine = await send(wren, "/posts/new", {
+    type: "social",
+    title: "Hello from my Wall",
+    body: "Example Social media post on my own Wall. #PDX",
+  });
+  const id = mine.split("#post-").pop() ?? "";
+  await send(yara, "/posts/new", {
+    type: "social",
+    uuid: await wallOf("wren"),
+    title: "Hi Wren",
+    body: "Example Social media post Yara put on Wren's Wall.",
+  });
+  await send(yara, `/posts/${id}/comment`, { body: "Example comment on a Wall post." });
+  console.log("Wall examples are in place: /posts/by/wren");
+}
+
 async function editModeExamples(): Promise<void> {
   const gus = await person("gus");
   if (gus === null) {
     console.log("Edit-mode token examples are already in place.");
+    await wallExamples();
     return;
   }
   const hana = await person("hana");
@@ -173,6 +204,7 @@ async function editModeExamples(): Promise<void> {
   });
   await send(gus, "/groups/act-as", { group: "" });
   console.log("Edit-mode token examples are in place.");
+  await wallExamples();
 }
 
 async function subjectExamples(): Promise<void> {
@@ -222,7 +254,8 @@ async function subjectExamples(): Promise<void> {
     pics(6),
   );
   const rivers = riversTo.split("/").pop()?.split("?")[0] ?? "";
-  if (!/^[0-9a-z]{26}$/.test(rivers)) throw new Error("Could not post the Subject example");
+  if (!/^(?:[0-9a-z]{26}|[a-z]{0,4}[0-9]{1,15})$/.test(rivers))
+    throw new Error("Could not post the Subject example");
   const runoff = await post(
     eli,
     "problem",
@@ -530,3 +563,4 @@ await send(cleo, `/groups/${openTo.split("/").pop() ?? ""}/join`, {});
 
 console.log("Example posts, people and groups are in place.");
 await subjectExamples();
+await wallExamples();

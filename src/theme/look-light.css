@@ -3662,3 +3662,246 @@ a.pill:hover {
     max-inline-size: 100%;
   }
 }
+
+/* The old site's Feed and Wall pages: a full-width tab bar (Feed, Fediverse, Wall), a light box
+   under it, and on the Wall a profile sidebar beside the search box, Your Posts and the
+   Liked, Shared, Commented and Flagged lists. */
+.social-page {
+  inline-size: 100%;
+  max-inline-size: var(--width-page);
+  margin-inline: auto;
+}
+
+.social-tabs {
+  display: flex;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  border-block-end: 1px solid var(--color-line);
+}
+
+.social-tabs li {
+  flex: 1 1 0;
+}
+
+.social-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: 0.75rem 1.25rem;
+  border: 1px solid transparent;
+  border-start-start-radius: 0.5rem;
+  border-start-end-radius: 0.5rem;
+  margin-block-end: -1px;
+  text-decoration: none;
+}
+
+.social-tab.on {
+  color: var(--color-text);
+  background: var(--color-page);
+  border-color: var(--color-line) var(--color-line) transparent;
+  box-shadow: 0 -2px 5px var(--color-overlay);
+}
+
+.social-box {
+  background: var(--color-page);
+  border-radius: 0.5rem;
+  padding: var(--space-3);
+}
+
+.wall-row {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+
+.wall-side {
+  flex: 0 0 25%;
+  background: var(--color-page);
+  box-shadow: var(--shadow-card);
+  padding: var(--space-3);
+}
+
+.wall-main {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.side-menu,
+.side-toggle {
+  display: none;
+}
+
+h6.wall-empty {
+  font-size: 1rem;
+}
+
+.side-face {
+  text-align: center;
+  margin-block-end: var(--space-4);
+}
+
+.side-picture {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 120px;
+  block-size: 120px;
+  border-radius: 50%;
+  background: var(--color-card-line);
+  color: var(--color-card);
+  font-size: 4rem;
+  margin-block-end: var(--space-2);
+}
+
+.side-face h4 {
+  font-weight: bold;
+}
+
+.side-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0.75rem 1.25rem;
+  border-block-end: 1px solid var(--color-line);
+  text-decoration: none;
+  color: var(--color-text);
+}
+
+a.side-item:hover {
+  background: var(--color-card);
+}
+
+.side-soon {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.side-danger {
+  color: var(--color-danger);
+}
+
+.side-friends > summary {
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  color: var(--color-accent);
+}
+
+.side-friends > summary::-webkit-details-marker {
+  display: none;
+}
+
+.side-friends > .side-item {
+  margin-inline-start: var(--space-3);
+}
+
+.wall-search {
+  display: flex;
+  padding: 0;
+  margin-block-end: var(--space-4);
+  overflow: hidden;
+}
+
+.wall-search input {
+  flex: 1 1 auto;
+  border: 0;
+  padding: var(--space-2) var(--space-3);
+}
+
+.wall-search .button {
+  border-radius: 0;
+}
+
+.wall-card {
+  padding: 0;
+  margin-block-end: var(--space-4);
+}
+
+.wall-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-3);
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+.wall-card-head h5 {
+  margin: 0;
+}
+
+.wall-card-body {
+  padding: var(--space-3);
+}
+
+.wall-empty {
+  text-align: center;
+  color: var(--color-muted);
+  padding-block: var(--space-4);
+}
+
+.wall-empty-icon {
+  display: block;
+  font-size: 3rem;
+  margin-block-end: var(--space-3);
+}
+
+.tone-danger {
+  color: var(--color-danger);
+}
+
+.tone-success {
+  color: var(--color-success);
+}
+
+.tone-main {
+  color: var(--color-accent);
+}
+
+.tone-warning {
+  color: var(--color-warning);
+}
+
+.feed-pane {
+  max-inline-size: 66%;
+  margin-inline: auto;
+}
+
+.feed-actions {
+  text-align: end;
+  margin-block-end: var(--space-4);
+}
+
+@media (max-width: 767px) {
+  .wall-row {
+    flex-direction: column;
+  }
+
+  .wall-side {
+    flex-basis: auto;
+    inline-size: 100%;
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .side-menu {
+    display: inline-flex;
+    float: inline-end;
+  }
+
+  .side-toggle:not(:checked) ~ .side-body {
+    display: none;
+  }
+
+  .wall-side::after {
+    content: "";
+    display: block;
+    clear: both;
+  }
+
+  .feed-pane {
+    max-inline-size: 100%;
+  }
+}

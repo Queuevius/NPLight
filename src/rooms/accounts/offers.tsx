@@ -190,7 +190,7 @@ export function Bar(props: BarInfo) {
                 ) : props.admin === "admin" ? (
                   <a href="/admin">Admin Area</a>
                 ) : null}
-                <a href={`/posts/by/${props.name}`}>{props.name}</a>
+                <a href="/posts/feed">{props.name}</a>
                 <a href="/posts/new">Write a post</a>
                 <hr />
                 <form method="post" action="/accounts/sign-out">

@@ -39,3 +39,21 @@ Needpedia, in any language, should accept the same fields and behave the same wa
   Add New Post. Each post shows as the old post list does, with a comment box.
 - A comment or delete sent from those pages carries back=/posts/have (or want, with its
   ?uuid= and ?page=) and returns there; nothing else is accepted as back.
+
+## Social media posts, the Wall and the Feed
+
+- A new Social media post comes from Add New Post on a Wall: /posts/new?type=social, plus
+  &uuid=PERSON-ID on someone else's Wall. No "This post is about:", no private or curated ticks;
+  Resources stay. Only the writer edits. Saving (or editing) returns to the Wall at #post-ID.
+- A post put on someone else's Wall is kept with posted_to (migration 0009) and shows on both
+  Walls; that person gets "NAME created the Post on your wall. TITLE".
+- GET /posts/wall (?uuid=PERSON-ID for someone else's): the Feed, Fediverse and Wall tabs, the
+  profile sidebar, a search box (?q= searches title, text and #tags, and as on the old site it
+  always searches the signed-in person's own Wall), Your Posts 20 a page (every kind but Ideas
+  and Layers), then Liked, Shared, Commented and Flagged Posts. Flagged always stays empty, as
+  on the old site (it looked for flags on flags).
+- GET /posts/feed: Friends Feed lists every public post but Ideas and Layers, newest first, 10
+  a page; its search box opens the Wall. ?tab=fediverse shows the first five posts from people
+  followed on other servers, Follow New User and View All Fediverse Posts.
+- GET /posts/by/NAME opens that person's Wall; the name in the top bar opens the Feed.
+- Comments and deletes sent from the Wall or Feed carry back= and return there.

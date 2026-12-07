@@ -32,6 +32,7 @@ import {
   ReportShare,
   averagesOf,
   itemFlagCounts,
+  likedBy,
   myItemFlags,
   pointsOf,
   scoreCounts,
@@ -65,9 +66,9 @@ const COMMENT_PAGE = 5;
 // Posts on one Have or Want page, as on the old site.
 const HAVE_PAGE = 10;
 
-// A list address a form may send people back to: a Have or Want page.
+// A list address a form may send people back to: a Have, Want, Wall or Feed page.
 function listBack(back: string): string | null {
-  return /^\/posts\/(have|want)(\?[a-zA-Z0-9=&_-]*)?$/.test(back) ? back : null;
+  return /^\/posts\/(have|want|wall|feed)(\?[a-zA-Z0-9=&_.%+-]*)?$/.test(back) ? back : null;
 }
 
 // A day as the old post list writes it: 06-12-2026.
@@ -81,8 +82,18 @@ export const MAX_PICTURES = 20;
 export const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
 
 // The kinds of post, and which kind each must sit under (null means it stands alone).
-// Have and Want posts stand alone too: things a person has to offer or is looking for.
-export const TYPES = ["subject", "problem", "idea", "quick", "layer", "have", "want"] as const;
+// Have and Want posts stand alone too: things a person has to offer or is looking for. So do
+// Social media posts, the ones on a person's Wall.
+export const TYPES = [
+  "subject",
+  "problem",
+  "idea",
+  "quick",
+  "layer",
+  "have",
+  "want",
+  "social",
+] as const;
 export type PostType = (typeof TYPES)[number];
 const NEEDS: Record<PostType, PostType | "any" | null> = {
   subject: null,
@@ -92,6 +103,7 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
   layer: "any",
   have: null,
   want: null,
+  social: null,
 };
 const TYPE_NAMES: Record<PostType, string> = {
   subject: "Subject",
@@ -101,6 +113,7 @@ const TYPE_NAMES: Record<PostType, string> = {
   layer: "Layer",
   have: "Have",
   want: "Want",
+  social: "Social Media",
 };
 export const LAYER_KINDS = ["discussion", "expert", "lived", "identity", "nvc"] as const;
 const LAYER_NAMES: Record<string, string> = {
@@ -424,16 +437,6 @@ async function postsWithResource(db: Database, v: Viewer, tag: string): Promise<
   return rows.map(fromRow);
 }
 
-// The newest posts one person wrote.
-async function postsBy(db: Database, v: Viewer, personId: string, limit = 100): Promise<Post[]> {
-  const rows = await db.sql<Row[]>`
-    select * from posts_posts p where owner_id = ${personId} and deleted_at is null
-      and ${seeable(db, v)}
-    order by updated_at desc limit ${limit}
-  `;
-  return rows.map(fromRow);
-}
-
 // Posts by their IDs, in the order given, leaving out ones this viewer may not see.
 async function postsByIds(db: Database, v: Viewer, ids: string[]): Promise<Post[]> {
   if (ids.length === 0) return [];
@@ -486,7 +489,7 @@ async function setPeople(db: Database, postId: string, role: string, ids: string
 // What this person may do to a post's words.
 function editRight(actor: Actor, post: Post, editors: string[]): boolean {
   if (post.editingOff) return allowed(actor, "posts.admin-edit");
-  if (post.type === "have" || post.type === "want")
+  if (post.type === "have" || post.type === "want" || post.type === "social")
     return allowed(actor, "posts.edit-own", { ownerId: post.ownerId, members: [] });
   if (post.curated)
     return allowed(actor, "posts.edit-curated", { ownerId: post.ownerId, members: editors });
@@ -497,10 +500,6 @@ function editRight(actor: Actor, post: Post, editors: string[]): boolean {
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
-}
-
-function when(at: Date): string {
-  return at.toISOString().slice(0, 16).replace("T", " ");
 }
 
 function kindLabel(post: Post): string {
@@ -579,32 +578,6 @@ function Body(props: { body: string; tokens?: Token[] | undefined }) {
         <PostText html={pieces.slice(cut).join("")} tokens={props.tokens} />
       </details>
     </>
-  );
-}
-
-// A list of posts with their kind, who wrote each and when it changed.
-function PostList(props: {
-  posts: Post[];
-  names: Map<string, string>;
-  scores?: Map<string, number>;
-}) {
-  if (props.posts.length === 0) return <p>Nothing here yet.</p>;
-  return (
-    <ul class="post-list">
-      {props.posts.map((post) => {
-        const score = props.scores?.get(post.id);
-        return (
-          <li>
-            <span class="kind">{kindLabel(post)}</span>{" "}
-            <a href={`/posts/${post.number}`}>{post.title}</a>
-            <div class="meta">
-              {props.names.get(post.ownerId) ?? "someone"}, {when(post.updatedAt)}
-              {score === undefined ? "" : `, rated ${score.toFixed(1)}`}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
   );
 }
 
@@ -778,6 +751,8 @@ type FormValues = {
   isCurated?: boolean | undefined;
   seeNames?: string | undefined;
   editNames?: string | undefined;
+  // A Social media post put on someone else's Wall: that person's ID.
+  wallOf?: string | undefined;
 };
 
 // Post text made ready for the editor: each token shows as its round letter.
@@ -904,13 +879,17 @@ function PostForm(props: {
   const subjectBox = type === "subject" && (isNew || (props.owner ?? false));
   // Have and Want posts: no type picker, no private or curated ticks, no Resources (old form).
   const solo = type === "have" || type === "want";
-  const pickType = isNew && type !== "layer" && !solo;
+  // Social media posts (from a Wall): no type picker or ticks, but Resources (old form).
+  const pickType = isNew && type !== "layer" && !solo && type !== "social";
   // On a new post the writer starts in both lists, as on the old site.
   const withMe = (names: string | undefined) =>
     isNew && (names ?? "").trim() === "" ? (props.me ?? "") : (names ?? "");
   // Resources: on a new post only for Ideas and Quick Shares; when editing, every kind but Problems.
   const resources =
-    !solo && (isNew ? pickType || type === "idea" || type === "quick" : type !== "problem");
+    !solo &&
+    (isNew
+      ? pickType || type === "idea" || type === "quick" || type === "social"
+      : type !== "problem");
   const option = (p: { id: string; title: string }, chosen: string | undefined) => (
     <option value={p.id} selected={p.id === chosen}>
       {p.title}
@@ -969,6 +948,9 @@ function PostForm(props: {
         ) : (
           <Hidden name="type" value={type} />
         )}
+        {type === "social" && isNew && (v.wallOf ?? "") !== "" ? (
+          <Hidden name="uuid" value={v.wallOf ?? ""} />
+        ) : null}
         <textarea
           class="form-box post-text-box"
           name="body"
@@ -1372,14 +1354,254 @@ async function commentsOf(
   return { entries, total: top.length, all: rows.length };
 }
 
+// Posts as the old site's post list shows them: heading link, author and day, tags, text,
+// pictures, the writer's Edit and delete, flag, a comment box and the first comments. Forms
+// sent from them come back to the page at here.
+async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
+  const me = actor.personId;
+  const canWrite = allowed(actor, "posts.create") && me !== null;
+  const cards = [];
+  for (const p of posts) {
+    const comments = await commentsOf(kit.db, p.id, COMMENT_PAGE);
+    const names = await namesFor(kit.db, [
+      p.ownerId,
+      ...comments.entries.map((x) => x.personId),
+      ...(me === null ? [] : [me]),
+    ]);
+    const gNames = await groupNames(
+      kit.db,
+      comments.entries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
+    );
+    const summary = await summaryOf(kit.db, p.id, me);
+    const tags = await tagsOf(kit.db, p.id);
+    const pictures = await picturesOf(kit.db, p.id);
+    const mine = me !== null && p.ownerId === me;
+    cards.push(
+      <div class="card list-post" id={`post-${p.id}`}>
+        <div class="list-post-top">
+          <a class="list-post-link" href={`/posts/${p.number}`}>
+            <h2>
+              <span class={`kind-${p.type}`}>{TYPE_NAMES[p.type]}: </span>
+              <span class="list-post-title">{cut(p.title, 25)}</span>
+            </h2>
+            <em>Author: {names.get(p.ownerId) ?? "someone"}</em>
+            <br />
+            <em>{dayMonthYear(p.createdAt)}</em>
+          </a>
+          {mine ? (
+            <form method="post" action={`/posts/${p.number}/delete`}>
+              <Hidden name="back" value={here} />
+              <button
+                class="trash-plain"
+                type="submit"
+                title="Delete this post"
+                onclick="return confirm('All comments and other activity related to this post will be deleted')"
+              >
+                <Icon name="trash-alt" label="Delete this post" />
+              </button>
+            </form>
+          ) : null}
+        </div>
+        {tags.length === 0 ? null : (
+          <p>
+            Tags:{" "}
+            {tags.map((tag, i) => (
+              <>
+                {i === 0 ? "" : ", "}
+                <a href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+              </>
+            ))}
+          </p>
+        )}
+        <Body body={p.body} />
+        <div class="list-post-pictures">
+          {pictures.map((x, i) => (
+            <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
+          ))}
+        </div>
+        <div class="list-post-flags">
+          {mine && !p.editingOff ? <a href={`/posts/${p.number}/edit`}>Edit</a> : null}
+          {summary.mine.flagged ? (
+            <form method="post" action={`/reactions/${p.id}/unflag`}>
+              <button class="button button-main" type="submit" title="Un-Flag this post">
+                <Icon name="flag" label="Un-Flag this post" />
+              </button>
+            </form>
+          ) : (
+            <a
+              class="button button-plain"
+              href={`/posts/${p.number}#flag-post`}
+              title="Flag this post"
+            >
+              <Icon name="flag-checkered" label="Flag this post" />
+            </a>
+          )}
+          <span>{summary.flags}</span>
+        </div>
+        {canWrite ? (
+          <form class="add-form" method="post" action={`/posts/${p.number}/comment`}>
+            <Hidden name="back" value={here} />
+            <TextArea label="Add Comment" name="body" quiet id={`add-comment-${p.number}`} />
+            <Button label="Submit" />
+          </form>
+        ) : null}
+        <Thread
+          names={names}
+          groupNames={gNames}
+          me={me}
+          canWrite={canWrite}
+          entries={comments.entries}
+          placeholder="Add Comment"
+          flagged={await myItemFlags(kit.db, p.id, me)}
+          flagCounts={await itemFlagCounts(kit.db, p.id)}
+          noAddBox
+          urls={{
+            add: `/posts/${p.number}/comment`,
+            edit: (id) => `/posts/${p.number}/comment/${id}/edit`,
+            remove: (id) => `/posts/${p.number}/comment/${id}/delete`,
+            flag: (id) => `/reactions/${p.id}/item/comment/${id}`,
+            unflag: (id) => `/reactions/${p.id}/item/comment/${id}/unflag`,
+          }}
+        />
+        {comments.total > COMMENT_PAGE ? (
+          <a class="load-more" href={`/posts/${p.number}?comments=2#comments`}>
+            Load more
+          </a>
+        ) : null}
+      </div>,
+    );
+  }
+  return cards;
+}
+
+// Posts on one Wall page, as on the old site.
+const WALL_PAGE = 20;
+
+// Page links under a list, as the old site's pager writes them.
+function Pager(props: { page: number; pages: number; link: (n: number) => string }) {
+  const { page, pages, link } = props;
+  if (pages <= 1) return null;
+  return (
+    <nav class="pager">
+      {page > 1 ? (
+        <>
+          <a href={link(1)}>&laquo; First</a> <a href={link(page - 1)}>&lsaquo; Prev</a>
+        </>
+      ) : null}
+      {Array.from({ length: pages }, (_, i) => i + 1).map((n) =>
+        n === page ? <span class="pager-here">{n}</span> : <a href={link(n)}>{n}</a>,
+      )}
+      {page < pages ? (
+        <>
+          <a href={link(page + 1)}>Next &rsaquo;</a> <a href={link(pages)}>Last &raquo;</a>
+        </>
+      ) : null}
+    </nav>
+  );
+}
+
+// The tab bar on top of the old Feed and Wall pages.
+function SocialTabs(props: { on: "feed" | "fediverse" | "wall"; uuid: string }) {
+  const at = (path: string, tab?: string) => {
+    const s = new URLSearchParams();
+    if (props.uuid !== "") s.set("uuid", props.uuid);
+    if (tab !== undefined) s.set("tab", tab);
+    const t = s.toString();
+    return `${path}${t === "" ? "" : `?${t}`}`;
+  };
+  const onWall = props.on === "wall";
+  const tab = (key: string, href: string, icon: string, label: string) => (
+    <li>
+      <a class={key === props.on ? "social-tab on" : "social-tab"} href={href}>
+        <Icon name={icon} /> <b>{label}</b>
+      </a>
+    </li>
+  );
+  return (
+    <ul class="social-tabs">
+      {tab(
+        "feed",
+        at("/posts/feed"),
+        onWall ? "stream" : "users",
+        onWall ? "Feed" : "Friends Feed",
+      )}
+      {tab("fediverse", at("/posts/feed", "fediverse"), "globe", "Fediverse")}
+      {tab("wall", at("/posts/wall"), "th-list", "Wall")}
+    </ul>
+  );
+}
+
+// The old profile sidebar (shared/_sidebar and _navigation_items): picture, name, Friends, then
+// the person's pages. Pages this copy does not have yet show greyed, without a link.
+function WallSidebar(props: { name: string; uuid: string; personId: string; mine: boolean }) {
+  const u = props.uuid === "" ? "" : `?uuid=${props.uuid}`;
+  const soon = "Not on NP Light yet";
+  const item = (icon: string, label: string, href?: string) =>
+    href === undefined ? (
+      <span class="side-item side-soon" title={soon}>
+        <Icon name={icon} /> {label}
+      </span>
+    ) : (
+      <a class="side-item" href={href}>
+        <Icon name={icon} /> {label}
+      </a>
+    );
+  return (
+    <div class="wall-side">
+      <input class="side-toggle" id="side-toggle" type="checkbox" aria-label="Menu" />
+      <label class="button side-menu" for="side-toggle">
+        <Icon name="bi-list" /> Menu
+      </label>
+      <div class="side-body">
+        <div class="side-face">
+          <span class="side-picture">
+            <Icon name="user" label="Avatar" />
+          </span>
+          <h4>{props.name}</h4>
+        </div>
+        <div class="side-list">
+          <details class="side-friends">
+            <summary class="side-item">
+              <span>
+                <Icon name="bi-people" /> Friends
+              </span>
+              <Icon name="bi-chevron-down" />
+            </summary>
+            {item("bi-person-check", "All Friends")}
+            {props.mine ? item("bi-person-plus", "Requests") : null}
+          </details>
+          {item("bi-award", "Impacts")}
+          {item("bi-images", "Pictures")}
+          {item("bi-info-circle", "About")}
+          {item("bi-box-seam", "Have", `/posts/have${u}`)}
+          {item("bi-cart", "Want", `/posts/want${u}`)}
+          {item("bi-pin-map", "Tracking")}
+          {item("bi-chat-dots", "Debate Tokens")}
+          {item("bi-question-circle", "Question Tokens")}
+          {item("bi-journal", "Note Tokens")}
+          {item("bi-gear", "Settings")}
+          {item("bi-shield-lock", "2FA Settings")}
+          {item("bi-book", "Tutorials")}
+          {props.mine ? (
+            <span class="side-item side-soon side-danger" title={soon}>
+              <Icon name="bi-trash" /> Deactivate Account
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // The Search page's choices, as the old site lists them. Kinds this copy does not have yet
-// (map posts, social media, task cards) are left out.
+// (map posts, task cards) are left out.
 const SEARCH_TYPES: [string, string][] = [
   ["All Wiki Posts", "All Wiki Posts"],
   ["Subject", "subject"],
   ["Problem", "problem"],
   ["Idea", "idea"],
   ["Layer", "layer"],
+  ["Social Media", "social"],
   ["Have", "have"],
   ["Want", "want"],
   ["Quick Share", "quick"],
@@ -1780,6 +2002,7 @@ const OLD_TYPES: Record<PostType, string> = {
   layer: "layer",
   have: "have",
   want: "want",
+  social: "social_media",
 };
 
 export function oldTypeOf(type: PostType): string {
@@ -2177,29 +2400,11 @@ export const room: Room = {
       return screen(c, kit, heading, body, { bare: true });
     });
 
+    // A person's page: the old site's profile, which is their Wall.
     router.get("/by/:name", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      const v = viewerOf(actor);
       const person = await personNamed(kit.db, c.req.param("name"));
       if (person === null) return c.notFound();
-      const posts = await postsBy(kit.db, v, person.personId);
-      const shared = await postsByIds(kit.db, v, await sharedBy(kit.db, person.personId));
-      const body = (
-        <>
-          <h1>{person.name}</h1>
-          <h2>Posts</h2>
-          <PostList posts={posts} names={new Map([[person.personId, person.name]])} />
-          <h2>Shared</h2>
-          <PostList
-            posts={shared}
-            names={await namesFor(
-              kit.db,
-              shared.map((p) => p.ownerId),
-            )}
-          />
-        </>
-      );
-      return screen(c, kit, person.name, body);
+      return c.redirect(`/posts/wall?uuid=${person.personId}`, 303);
     });
 
     // One picture, by its ID, if its post may be seen.
@@ -2348,6 +2553,8 @@ export const room: Room = {
       const parent = await openPost(kit.db, actor, c.req.query("parent") ?? "", true);
       const values: FormValues = { title: "", body: "" };
       if (parent !== null && type === "problem") values.subjectId = parent.id;
+      const wallOf = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+      if (type === "social" && wallOf !== actor.personId) values.wallOf = wallOf;
       if (parent !== null && type === "idea") {
         values.problemId = parent.type === "problem" ? parent.id : undefined;
         values.subjectId = parent.type === "subject" ? parent.id : (parent.parentId ?? undefined);
@@ -2375,6 +2582,7 @@ export const room: Room = {
         isCurated: text(form, "curated") === "yes",
         seeNames: text(form, "see"),
         editNames: text(form, "editors"),
+        wallOf: type === "social" ? text(form, "uuid").trim().slice(0, 60) : undefined,
       };
       const again = (problem: string, blocked?: string) =>
         newPage(c, type, type === "layer" ? parent : null, values, problem, blocked);
@@ -2400,9 +2608,21 @@ export const room: Room = {
       `;
       const number = made[0]?.number ?? id;
       await saveTags(kit.db, id, values.tags ?? "");
-      if (type === "idea" || type === "quick")
+      if (type === "idea" || type === "quick" || type === "social")
         await saveResourceTags(kit.db, id, values.resourceTags ?? "");
       await saveVersion(kit.db, id, checked.title, checked.body, actor.personId);
+      // A Social media post put on someone else's Wall: it shows there, and they are told.
+      const wallOf = values.wallOf ?? "";
+      const onWall = wallOf !== "" && wallOf !== actor.personId && (await nameOf(kit.db, wallOf));
+      if (onWall) {
+        await kit.db.sql`update posts_posts set posted_to = ${wallOf} where id = ${id}`;
+        const myName = (await nameOf(kit.db, actor.personId)) ?? "Someone";
+        await kit.events.emit("posts.notice", by(actor), ref, {
+          to: wallOf,
+          says: `${myName} created the Post on your wall. ${checked.title}`,
+          link: `/posts/${number}`,
+        });
+      }
       if (type === "subject")
         await keepPeople({ id }, form, values.isPrivate ?? false, values.isCurated ?? false);
       else if (type === "problem" || type === "idea")
@@ -2421,7 +2641,279 @@ export const room: Room = {
         });
       }
       const note = pictureProblem === null ? "" : `?note=${encodeURIComponent(pictureProblem)}`;
+      // Social media posts go back to the Wall they were put on, at the new post (old site).
+      if (type === "social") {
+        const wall = onWall ? `/posts/wall?uuid=${wallOf}` : "/posts/wall";
+        return c.redirect(`${wall}#post-${id}`, 303);
+      }
       return c.redirect(`/posts/${number}${note}`, 303);
+    });
+
+    // The old site's Wall (profile/wall, its profile page): the Feed, Fediverse and Wall tabs,
+    // the profile sidebar, a wall search box, the person's posts (and posts others put on their
+    // wall) 20 a page with Add New Post, then the posts they liked, shared, commented on and
+    // flagged. ?uuid= picks the person (here, their ID); without it, the signed-in person's own.
+    router.get("/wall", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const v = viewerOf(actor);
+      const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+      const personId = uuid === "" ? actor.personId : uuid;
+      if (personId === null) return c.redirect("/accounts/sign-in", 303);
+      const name = await nameOf(kit.db, personId);
+      if (name === null) return c.notFound();
+      const q = (c.req.query("q") ?? "").trim().slice(0, 200);
+      const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+      const page = Math.max(1, Math.min(1000, Number(c.req.query("page")) || 1));
+      const rows = await kit.db.sql<Row[]>`
+        select * from posts_posts p
+        where deleted_at is null and not switched_off and post_type not in ('idea', 'layer')
+          and (owner_id = ${personId} or posted_to = ${personId}) and ${seeable(kit.db, v)}
+          and (${q === ""} or p.title ilike ${like} or p.body ilike ${like}
+            or exists (select 1 from posts_tags t where t.post_id = p.id and t.tag ilike ${like}))
+        order by created_at desc
+      `;
+      const pages = Math.max(1, Math.ceil(rows.length / WALL_PAGE));
+      const shown = rows.slice((page - 1) * WALL_PAGE, page * WALL_PAGE).map(fromRow);
+      const query = (n: number) => {
+        const s = new URLSearchParams();
+        if (uuid !== "") s.set("uuid", uuid);
+        if (q !== "") s.set("q", q);
+        if (n > 1) s.set("page", String(n));
+        const t = s.toString();
+        return `/posts/wall${t === "" ? "" : `?${t}`}`;
+      };
+      const here = query(page);
+      const commented = await kit.db.sql<{ post_id: string }[]>`
+        select post_id from posts_comments where person_id = ${personId} and deleted_at is null
+        group by post_id order by min(at) limit 100
+      `;
+      const sections: { title: string; icon: string; tone: string; posts: Post[] }[] = [
+        {
+          title: "Liked",
+          icon: "heart",
+          tone: "tone-danger",
+          posts: await postsByIds(kit.db, v, await likedBy(kit.db, personId)),
+        },
+        {
+          title: "Shared",
+          icon: "share-alt",
+          tone: "tone-success",
+          posts: await postsByIds(kit.db, v, await sharedBy(kit.db, personId)),
+        },
+        {
+          title: "Commented",
+          icon: "comment",
+          tone: "tone-main",
+          posts: await postsByIds(
+            kit.db,
+            v,
+            commented.map((r) => r.post_id),
+          ),
+        },
+        // The old Wall looks for flags on flags here, so this list always stays empty.
+        { title: "Flagged", icon: "flag", tone: "tone-warning", posts: [] },
+      ];
+      const addHref = `/posts/new?type=social${uuid === "" ? "" : `&uuid=${uuid}`}`;
+      const body = (
+        <div class="social-page">
+          <SocialTabs on="wall" uuid={uuid} />
+          <div class="social-box">
+            <div class="wall-row">
+              <WallSidebar
+                name={name}
+                uuid={uuid}
+                personId={personId}
+                mine={actor.personId === personId}
+              />
+              <div class="wall-main">
+                <form class="card wall-search" method="get" action="/posts/wall">
+                  <input
+                    name="q"
+                    type="text"
+                    value={q}
+                    placeholder="Search wall posts..."
+                    aria-label="Search wall posts"
+                  />
+                  <button class="button button-main" type="submit" title="Search">
+                    <Icon name="search" label="Search" />
+                  </button>
+                </form>
+                <div class="card wall-card" id="content">
+                  <div class="wall-card-head">
+                    <h5>Your Posts</h5>
+                    <a class="button button-main" href={addHref}>
+                      <Icon name="plus-circle" /> Add New Post
+                    </a>
+                  </div>
+                  <div class="wall-card-body">
+                    {await listCards(kit, actor, shown, here)}
+                    {rows.length === 0 ? (
+                      <div class="wall-empty">
+                        <span class="wall-empty-icon">
+                          <Icon name="clipboard-list" />
+                        </span>
+                        <h5>You haven't posted anything yet</h5>
+                        <p class="meta">Share your thoughts with your community</p>
+                      </div>
+                    ) : null}
+                    <Pager page={page} pages={pages} link={query} />
+                  </div>
+                </div>
+                {await Promise.all(
+                  sections.map(async (s) => (
+                    <div class="card wall-card">
+                      <div class="wall-card-head">
+                        <h5>
+                          <span class={s.tone}>
+                            <Icon name={s.icon} />
+                          </span>{" "}
+                          {s.title} Posts
+                        </h5>
+                      </div>
+                      <div class="wall-card-body">
+                        {await listCards(kit, actor, s.posts, here)}
+                        {s.posts.length === 0 ? (
+                          <h6 class="wall-empty">
+                            You haven't {s.title.toLowerCase()} any posts yet
+                          </h6>
+                        ) : null}
+                      </div>
+                    </div>
+                  )),
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Wall", body, { bare: true });
+    });
+
+    // The old site's Feed (profile/feed): the Friends Feed tab lists every public post but Ideas
+    // and Layers, newest first, 10 a page, with a search box that opens the Wall. The Fediverse
+    // tab (?tab=fediverse) shows the first five posts from people followed on other servers.
+    router.get("/feed", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const v = viewerOf(actor);
+      const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+      const personId = uuid === "" ? actor.personId : uuid;
+      if (personId === null) return c.redirect("/accounts/sign-in", 303);
+      const name = await nameOf(kit.db, personId);
+      if (name === null) return c.notFound();
+      const fedi = c.req.query("tab") === "fediverse";
+      let pane;
+      if (fedi) {
+        const { posts } = await kit.fediverse.feed(name, "", 1);
+        const few = posts.slice(0, 5);
+        pane = (
+          <div class="feed-pane">
+            <div class="card wall-search feed-search">
+              <input type="text" placeholder="Search fediverse posts..." aria-label="Search" />
+              <button class="button button-main" type="button" title="Search">
+                <Icon name="search" label="Search" />
+              </button>
+            </div>
+            <div class="feed-actions">
+              <a class="button button-main" href="/fediverse" title="Follow user on Fediverse">
+                <Icon name="bi-person-plus" /> Follow New User
+              </a>
+            </div>
+            {few.length === 0 ? (
+              <div class="wall-empty">
+                <span class="wall-empty-icon">
+                  <Icon name="globe" />
+                </span>
+                <p class="notice">No posts from the Fediverse yet.</p>
+                <p class="meta">Follow users to see their federated posts</p>
+              </div>
+            ) : (
+              <>
+                {few.map((p) => (
+                  <div class="card fedi-post">
+                    <h5>
+                      <a href={p.url} target="_blank" rel="noopener noreferrer">
+                        Subject: Post from Fediverse
+                      </a>
+                    </h5>
+                    <div class="meta">
+                      Author: <strong>@{p.author}</strong>
+                      <br />
+                      {dayMonthYear(p.published)}
+                    </div>
+                    <hr />
+                    <div class="post-text" dangerouslySetInnerHTML={{ __html: p.content }} />
+                    {p.hashtags.length === 0 ? null : (
+                      <p class="fedi-tags">
+                        {p.hashtags.map((t) => (
+                          <a
+                            class="pill fedi-tag"
+                            href={`/fediverse/feed?search=${encodeURIComponent(`#${t}`)}`}
+                          >
+                            #{t}
+                          </a>
+                        ))}
+                      </p>
+                    )}
+                  </div>
+                ))}
+                <p class="center">
+                  <a class="button button-plain" href="/fediverse/feed">
+                    View All Fediverse Posts
+                  </a>
+                </p>
+              </>
+            )}
+          </div>
+        );
+      } else {
+        const page = Math.max(1, Math.min(1000, Number(c.req.query("page")) || 1));
+        const rows = await kit.db.sql<Row[]>`
+          select * from posts_posts p
+          where deleted_at is null and not switched_off and not private
+            and post_type not in ('idea', 'layer')
+            and ${seeable(kit.db, v)}
+          order by created_at desc limit 1000
+        `;
+        const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
+        const shown = rows.slice((page - 1) * HAVE_PAGE, page * HAVE_PAGE).map(fromRow);
+        const link = (n: number) => {
+          const s = new URLSearchParams();
+          if (uuid !== "") s.set("uuid", uuid);
+          if (n > 1) s.set("page", String(n));
+          const t = s.toString();
+          return `/posts/feed${t === "" ? "" : `?${t}`}`;
+        };
+        pane = (
+          <div class="feed-pane">
+            <form class="card wall-search feed-search" method="get" action="/posts/wall">
+              <input name="q" type="text" placeholder="Search posts..." aria-label="Search posts" />
+              <button class="button button-main" type="submit" title="Search">
+                <Icon name="search" label="Search" />
+              </button>
+            </form>
+            <div id="content">
+              {await listCards(kit, actor, shown, link(page))}
+              {rows.length === 0 ? (
+                <div class="wall-empty">
+                  <span class="wall-empty-icon">
+                    <Icon name="users" />
+                  </span>
+                  <h5>No posts from your friends yet</h5>
+                  <p class="meta">Connect with friends to see their posts here</p>
+                </div>
+              ) : null}
+              <Pager page={page} pages={pages} link={link} />
+            </div>
+          </div>
+        );
+      }
+      const body = (
+        <div class="social-page">
+          <SocialTabs on={fedi ? "fediverse" : "feed"} uuid={uuid} />
+          <div class="social-box">{pane}</div>
+        </div>
+      );
+      return screen(c, kit, fedi ? "Fediverse" : "Feed", body, { bare: true });
     });
 
     // The old site's Have and Want pages (posts/have and posts/want): one person's Have or Want
@@ -2442,8 +2934,6 @@ export const room: Room = {
         `;
         const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
         const shown = rows.slice((page - 1) * HAVE_PAGE, page * HAVE_PAGE).map(fromRow);
-        const me = actor.personId;
-        const canWrite = allowed(actor, "posts.create") && me !== null;
         const query = (n: number) => {
           const q = new URLSearchParams();
           if (uuid !== "") q.set("uuid", uuid);
@@ -2452,117 +2942,7 @@ export const room: Room = {
           return `/posts/${kind}${s === "" ? "" : `?${s}`}`;
         };
         const here = query(page);
-        const cards = [];
-        for (const p of shown) {
-          const comments = await commentsOf(kit.db, p.id, COMMENT_PAGE);
-          const names = await namesFor(kit.db, [
-            p.ownerId,
-            ...comments.entries.map((x) => x.personId),
-            ...(me === null ? [] : [me]),
-          ]);
-          const gNames = await groupNames(
-            kit.db,
-            comments.entries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
-          );
-          const summary = await summaryOf(kit.db, p.id, me);
-          const tags = await tagsOf(kit.db, p.id);
-          const pictures = await picturesOf(kit.db, p.id);
-          const mine = me !== null && p.ownerId === me;
-          cards.push(
-            <div class="card list-post" id={`post-${p.id}`}>
-              <div class="list-post-top">
-                <a class="list-post-link" href={`/posts/${p.number}`}>
-                  <h2>
-                    <span class={`kind-${p.type}`}>{TYPE_NAMES[p.type]}: </span>
-                    <span class="list-post-title">{cut(p.title, 25)}</span>
-                  </h2>
-                  <em>Author: {names.get(p.ownerId) ?? "someone"}</em>
-                  <br />
-                  <em>{dayMonthYear(p.createdAt)}</em>
-                </a>
-                {mine ? (
-                  <form method="post" action={`/posts/${p.number}/delete`}>
-                    <Hidden name="back" value={here} />
-                    <button
-                      class="trash-plain"
-                      type="submit"
-                      title="Delete this post"
-                      onclick="return confirm('All comments and other activity related to this post will be deleted')"
-                    >
-                      <Icon name="trash-alt" label="Delete this post" />
-                    </button>
-                  </form>
-                ) : null}
-              </div>
-              {tags.length === 0 ? null : (
-                <p>
-                  Tags:{" "}
-                  {tags.map((tag, i) => (
-                    <>
-                      {i === 0 ? "" : ", "}
-                      <a href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
-                    </>
-                  ))}
-                </p>
-              )}
-              <Body body={p.body} />
-              <div class="list-post-pictures">
-                {pictures.map((x, i) => (
-                  <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
-                ))}
-              </div>
-              <div class="list-post-flags">
-                {mine && !p.editingOff ? <a href={`/posts/${p.number}/edit`}>Edit</a> : null}
-                {summary.mine.flagged ? (
-                  <form method="post" action={`/reactions/${p.id}/unflag`}>
-                    <button class="button button-main" type="submit" title="Un-Flag this post">
-                      <Icon name="flag" label="Un-Flag this post" />
-                    </button>
-                  </form>
-                ) : (
-                  <a
-                    class="button button-plain"
-                    href={`/posts/${p.number}#flag-post`}
-                    title="Flag this post"
-                  >
-                    <Icon name="flag-checkered" label="Flag this post" />
-                  </a>
-                )}
-                <span>{summary.flags}</span>
-              </div>
-              {canWrite ? (
-                <form class="add-form" method="post" action={`/posts/${p.number}/comment`}>
-                  <Hidden name="back" value={here} />
-                  <TextArea label="Add Comment" name="body" quiet id={`add-comment-${p.number}`} />
-                  <Button label="Submit" />
-                </form>
-              ) : null}
-              <Thread
-                names={names}
-                groupNames={gNames}
-                me={me}
-                canWrite={canWrite}
-                entries={comments.entries}
-                placeholder="Add Comment"
-                flagged={await myItemFlags(kit.db, p.id, me)}
-                flagCounts={await itemFlagCounts(kit.db, p.id)}
-                noAddBox
-                urls={{
-                  add: `/posts/${p.number}/comment`,
-                  edit: (id) => `/posts/${p.number}/comment/${id}/edit`,
-                  remove: (id) => `/posts/${p.number}/comment/${id}/delete`,
-                  flag: (id) => `/reactions/${p.id}/item/comment/${id}`,
-                  unflag: (id) => `/reactions/${p.id}/item/comment/${id}/unflag`,
-                }}
-              />
-              {comments.total > COMMENT_PAGE ? (
-                <a class="load-more" href={`/posts/${p.number}?comments=2#comments`}>
-                  Load more
-                </a>
-              ) : null}
-            </div>,
-          );
-        }
+        const cards = await listCards(kit, actor, shown, here);
         const body = (
           <div class="list-page">
             {uuid === "" ? (
@@ -2709,7 +3089,7 @@ export const room: Room = {
       // Problem, Layer, Have and Want pages use the old site's older post page, not the Subject
       // one (its show view). A layer shows its main post's title on top, then "Layer" and its own
       // title. Have and Want: Back to the search, only the writer's Edit, no Ideas, no Layers.
-      const solo = post.type === "have" || post.type === "want";
+      const solo = post.type === "have" || post.type === "want" || post.type === "social";
       if (post.type === "problem" || isLayer || solo) {
         const subject = trail.find((p) => p.type === "subject") ?? null;
         const older = (
@@ -3395,7 +3775,7 @@ export const room: Room = {
       if (checked.title !== e.post.title || newBody !== e.post.body)
         await change(actor, e.post, checked.title, newBody, "posts.edited");
       await saveTags(kit.db, e.post.id, values.tags ?? "");
-      if (e.post.type === "idea" || e.post.type === "quick")
+      if (e.post.type === "idea" || e.post.type === "quick" || e.post.type === "social")
         await saveResourceTags(kit.db, e.post.id, values.resourceTags ?? "");
       let unknown: string[] = [];
       if (e.post.type === "subject" && e.owner)
@@ -3407,6 +3787,7 @@ export const room: Room = {
       ];
       const note = notes.length === 0 ? "" : `?note=${encodeURIComponent(notes.join(" "))}`;
       if (made[0] !== undefined) return c.redirect(`/tokens/${made[0]}`, 303);
+      if (e.post.type === "social") return c.redirect(`/posts/wall#post-${e.post.id}`, 303);
       return c.redirect(`/posts/${e.post.number}${note}`, 303);
     });
 

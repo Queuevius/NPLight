@@ -252,7 +252,11 @@ export function Icon(props: { name: string; label?: string; size?: "small" | "bi
       aria-hidden={props.label === undefined ? "true" : undefined}
     >
       {props.label === undefined ? null : <title>{props.label}</title>}
-      <path d={icon.d.join(" ")} fill="currentColor" />
+      <path
+        d={icon.d.join(" ")}
+        fill="currentColor"
+        fill-rule={icon.evenodd === true ? "evenodd" : undefined}
+      />
     </svg>
   );
 }
