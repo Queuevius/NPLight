@@ -333,7 +333,13 @@ export const room: Room = {
       if (token.personId !== actor.personId) {
         const who = (await nameOf(kit.db, actor.personId)) ?? "Someone";
         const what = token.kind === "question" ? "answered your question" : "argued in your debate";
-        await notifyPerson(kit.db, token.personId, `${who} ${what}`, `/tokens/${token.id}`);
+        await notifyPerson(
+          kit.db,
+          token.personId,
+          `${who} ${what}`,
+          `/tokens/${token.id}`,
+          "token-reply",
+        );
       }
       return c.redirect(`/tokens/${token.id}`, 303);
     });

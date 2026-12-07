@@ -376,6 +376,59 @@ export async function screen(
   );
 }
 
+// The Settings page's lower part: the account, then the devices signed in, each with Sign out,
+// and the choice to be signed out when the browser closes (otherwise you stay signed in).
+export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
+  const name = (await signedInName(c, kit.db)) ?? "";
+  const devices = await kit.auth.devices(c);
+  const onClose = (await kit.auth.signOutOnClose(c)) === true;
+  return (
+    <>
+      <div class="card settings-card">
+        <h2>Account</h2>
+        <div class="settings-row">
+          <span>Name</span>
+          <b>{name}</b>
+        </div>
+        <p class="meta">Changing your name, email or password is not on NP Light yet.</p>
+        <a class="button button-main auth-submit" href="/survey">
+          Provide Feedback
+        </a>
+        <p class="center side-soon" title="Not on NP Light yet">
+          Deactivate my account
+        </p>
+      </div>
+      <div class="card settings-card">
+        <h2>Signed-in devices</h2>
+        {devices.map((d) => (
+          <div class="settings-row">
+            <span>
+              {d.name}
+              {d.current ? <b> (this device)</b> : null}
+              <br />
+              <small class="meta">Last used {d.lastSeenAt.toISOString().slice(0, 10)}</small>
+            </span>
+            <form method="post" action={`/accounts/devices/${d.id}/sign-out`}>
+              <button class="button button-plain" type="submit">
+                Sign out
+              </button>
+            </form>
+          </div>
+        ))}
+        <form method="post" action="/accounts/sign-out-on-close">
+          <label class="settings-check">
+            <input type="checkbox" name="on" value="yes" checked={onClose} /> Sign me out when I
+            close the browser
+          </label>
+          <button class="button button-plain" type="submit">
+            Save
+          </button>
+        </form>
+      </div>
+    </>
+  );
+}
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
@@ -659,6 +712,30 @@ export const room: Room = {
         "content-type": file.type,
         "cache-control": "public, max-age=86400",
       });
+    });
+
+    // Settings: sign out one of your devices. Signing out this one signs you out here.
+    router.post("/devices/:id/sign-out", async (c) => {
+      if (whoIs(c) === null) return c.redirect("/accounts/sign-in", 303);
+      const id = c.req.param("id");
+      const here = (await kit.auth.devices(c)).find((d) => d.id === id)?.current === true;
+      await kit.auth.signOutDevice(c, id);
+      if (here) return c.redirect("/accounts/sign-in", 303);
+      return c.redirect(
+        `/users/edit?note=${encodeURIComponent("That device is signed out.")}`,
+        303,
+      );
+    });
+
+    // Settings: be signed out when the browser closes, or stay signed in (the default).
+    router.post("/sign-out-on-close", async (c) => {
+      if (whoIs(c) === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      await kit.auth.setSignOutOnClose(c, form["on"] === "yes");
+      return c.redirect(
+        `/users/edit?note=${encodeURIComponent("Your settings have been saved.")}`,
+        303,
+      );
     });
 
     // The old About page (profile/about): the sidebar, then About, Location and Create Date.

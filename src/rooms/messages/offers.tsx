@@ -289,7 +289,7 @@ export async function profileSidebar(
           {item("bi-chat-dots", "Debate Tokens", `/debate_tokens${u}`)}
           {item("bi-question-circle", "Question Tokens", `/question_tokens${u}`)}
           {item("bi-journal", "Note Tokens", `/note_tokens${u}`)}
-          {item("bi-gear", "Settings")}
+          {mine ? item("bi-gear", "Settings", "/users/edit") : item("bi-gear", "Settings")}
           {item("bi-shield-lock", "2FA Settings")}
           {item("bi-book", "Tutorials", `/user_tutorials${u}`)}
           {mine ? (
@@ -897,7 +897,13 @@ export const room: Room = {
           values (${newId()}, ${me}, ${to}, ${checked?.text ?? ""})
         `;
         const mine = (await nameOf(kit.db, me)) ?? "";
-        await notifyPerson(kit.db, to, `${mine} has send a Friend Request`, "/messages/requests");
+        await notifyPerson(
+          kit.db,
+          to,
+          `${mine} has send a Friend Request`,
+          "/messages/requests",
+          "friend-request",
+        );
       }
       const done = `Connection request was successfully sent to ${name}.`;
       return c.redirect(noted("/messages/friends", done), 303);

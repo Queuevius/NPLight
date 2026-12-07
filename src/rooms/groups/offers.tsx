@@ -88,7 +88,7 @@ async function tell(
   to: string,
   says: string,
   link: string,
-  extra: { buttons?: NoticeButton[]; key?: string } = {},
+  extra: { buttons?: NoticeButton[]; key?: string; topic?: string } = {},
 ) {
   const by = { personId: from, throughAssistant: false };
   await kit.events.emit("groups.notice", by, null, { to, says, link, ...extra });
@@ -948,8 +948,9 @@ export const room: Room = {
           says,
           g,
           status === "member"
-            ? {}
+            ? { topic: "joined" }
             : {
+                topic: "asked",
                 key: askKey(group.id, me),
                 buttons: [
                   { label: "View profile", href: `/posts/by/${encodeURIComponent(who)}` },
@@ -1026,7 +1027,7 @@ export const room: Room = {
       const says = yes
         ? `${who} accepted your request to join ${group.name} group`
         : `Your request to join ${group.name} group has been rejected.`;
-      await tell(kit, actor.personId, personId, says, `/groups/${group.id}`);
+      await tell(kit, actor.personId, personId, says, `/groups/${group.id}`, { topic: "answered" });
       const note = yes ? "Request accepted." : "Request rejected.";
       return c.redirect(noted(back, note), 303);
     });
@@ -1059,6 +1060,7 @@ export const room: Room = {
       const says = `${who} has invited you to join ${group.name} group`;
       const g = `/groups/${group.id}`;
       await tell(kit, actor.personId, personId, says, g, {
+        topic: "invited",
         key: inviteKey(group.id, personId),
         buttons: [
           { label: "Accept Invitation", post: `${g}/accept-invite` },
@@ -1097,7 +1099,9 @@ export const room: Room = {
       `;
       await addNotice(kit.db, group.id, me, "joined");
       const who = (await nameOf(kit.db, me)) ?? "Someone";
-      await tell(kit, me, group.ownerId, `${who} joined ${group.name}`, `/groups/${group.id}`);
+      await tell(kit, me, group.ownerId, `${who} joined ${group.name}`, `/groups/${group.id}`, {
+        topic: "joined",
+      });
       return c.redirect(noted(back, "You have joined the group as a member."), 303);
     });
 
@@ -1116,7 +1120,7 @@ export const room: Room = {
       await settle(kit, me, inviteKey(group.id, me));
       if (used.length === 0) return c.redirect(noted(back, "Invitation not found."), 303);
       const says = `Invitation to join the group ${group.name} has been rejected.`;
-      await tell(kit, me, group.ownerId, says, `/groups/${group.id}`);
+      await tell(kit, me, group.ownerId, says, `/groups/${group.id}`, { topic: "declined" });
       return c.redirect(noted(back, "Rejected invitation."), 303);
     });
 

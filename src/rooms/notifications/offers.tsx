@@ -7,7 +7,7 @@ import type { HubEvent } from "../../core/events/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
-import { nameOf, screen } from "../accounts/offers.tsx";
+import { accountSettings, nameOf, screen } from "../accounts/offers.tsx";
 import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
 import { personScreen } from "../messages/offers.tsx";
 
@@ -42,17 +42,104 @@ export async function trackChoices(
   return rows[0] ?? null;
 }
 
-// Leaves a notice for one person.
+// Every kind of notice, as the Settings page lists them: its group, what happens, and for
+// messages, which always show at the message icon, no Off.
+type Row = { kind: string; group: string; label: string; noOff?: boolean };
+export const NOTICE_ROWS: Row[] = [
+  { kind: "messages", group: "People", label: "Someone sends you a message", noOff: true },
+  { kind: "friend-request", group: "People", label: "Someone sends you a friend request" },
+  { kind: "wall-post", group: "People", label: "Someone posts on your Wall" },
+  {
+    kind: "post-comment",
+    group: "Your posts and tokens",
+    label: "Someone comments on your post or replies to your comment",
+  },
+  {
+    kind: "token-reply",
+    group: "Your posts and tokens",
+    label: "Someone answers your question or argues in your debate",
+  },
+  { kind: "track:posts.edited", group: "Posts you track", label: "Someone edits it" },
+  {
+    kind: "track:posts.restored",
+    group: "Posts you track",
+    label: "Someone brings back an old version",
+  },
+  { kind: "track:posts.layer-added", group: "Posts you track", label: "Someone adds a layer" },
+  {
+    kind: "track:posts.child-added",
+    group: "Posts you track",
+    label: "Someone adds a Problem or Idea under it",
+  },
+  { kind: "track:posts.commented", group: "Posts you track", label: "Someone comments on it" },
+  { kind: "track:tokens.added", group: "Posts you track", label: "Someone adds a token to it" },
+  {
+    kind: "track:sections.objective-added",
+    group: "Posts you track",
+    label: "Someone adds an objective",
+  },
+  {
+    kind: "track:sections.interest-added",
+    group: "Posts you track",
+    label: "Someone says they are interested",
+  },
+  {
+    kind: "track:sections.related-added",
+    group: "Posts you track",
+    label: "Someone adds related content",
+  },
+  {
+    kind: "track:posts.access-asked",
+    group: "Posts you track",
+    label: "Someone asks to see it (private posts)",
+  },
+  { kind: "group-asked", group: "Groups", label: "Someone asks to join your group" },
+  { kind: "group-joined", group: "Groups", label: "Someone joins your group" },
+  { kind: "group-invited", group: "Groups", label: "You are invited to join a group" },
+  { kind: "group-answered", group: "Groups", label: "Your request to join a group is answered" },
+  { kind: "group-declined", group: "Groups", label: "Someone turns down your group's invitation" },
+  { kind: "gig-accepted", group: "Time Bank", label: "Someone accepts your gig" },
+  { kind: "gig-awarded", group: "Time Bank", label: "Someone awards you time credit" },
+];
+
+export const HOW = ["off", "bell", "instant", "daily"] as const;
+export type How = (typeof HOW)[number];
+
+// How this person wants to hear about this kind of notice. The bell only, unless they chose.
+export async function howFor(db: Database, personId: string, kind: string): Promise<How> {
+  const rows = await db.sql<{ how: How }[]>`
+    select how from notifications_choices where person_id = ${personId} and kind = ${kind}
+  `;
+  return rows[0]?.how ?? "bell";
+}
+
+// Leaves a notice on one person's bell, unless they turned this kind off. Emails for the
+// email choices come once this copy sends emails; the choices are kept until then.
+async function leave(
+  db: Database,
+  personId: string,
+  kind: string,
+  text: string,
+  link: string,
+  extra: { buttons?: unknown; settle?: string | null } = {},
+): Promise<void> {
+  if ((await howFor(db, personId, kind)) === "off") return;
+  const buttons = extra.buttons === undefined ? null : db.sql.json(extra.buttons as never);
+  await db.sql`
+    insert into notifications_items (id, person_id, text, link, buttons, settle_key)
+    values (${newId()}, ${personId}, ${text}, ${link}, ${buttons}, ${extra.settle ?? null})
+  `;
+}
+
+// Leaves a notice for one person. Kind is one of the kinds in NOTICE_ROWS.
 export async function notifyPerson(
   db: Database,
   personId: string,
   text: string,
   link: string,
+  kind: string,
 ): Promise<void> {
-  await db.sql`
-    insert into notifications_items (id, person_id, text, link)
-    values (${newId()}, ${personId}, ${text}, ${link})
-  `;
+  await leave(db, personId, kind, text, link);
 }
 
 function ChoiceBoxes(props: { choices: TrackChoices; withRelated: boolean }) {
@@ -237,32 +324,26 @@ export const room: Room = {
       for (const t of trackers) {
         if (t.person_id === actorId || skip.includes(t.person_id)) continue;
         if (choice !== undefined && !t[choice]) continue;
-        await kit.db.sql`
-          insert into notifications_items (id, person_id, text, link)
-          values (${newId()}, ${t.person_id}, ${text}, ${link})
-        `;
+        await leave(kit.db, t.person_id, `track:${event.kind}`, text, link);
       }
     };
     for (const kind of Object.keys(SAYS)) kit.events.on(kind, tell);
     // Time Gigs: the old site told the person who offered a gig when someone accepted it, and
     // the person awarded its credit who gave it, each with a link to the other person's page.
-    const gigNotice = (says: (who: string) => string) => async (event: HubEvent) => {
+    const gigNotice = (kind: string, says: (who: string) => string) => async (event: HubEvent) => {
       const to = event.data["to"];
       const actorId = event.actor.personId;
       if (typeof to !== "string" || actorId === null || to === actorId) return;
       const who = (await nameOf(kit.db, actorId)) ?? "Someone";
-      await kit.db.sql`
-        insert into notifications_items (id, person_id, text, link)
-        values (${newId()}, ${to}, ${says(who)}, ${`/posts/by/${encodeURIComponent(who)}`})
-      `;
+      await leave(kit.db, to, kind, says(who), `/posts/by/${encodeURIComponent(who)}`);
     };
     kit.events.on(
       "bartering.gig-accepted",
-      gigNotice((who) => `${who} accepted your gig`),
+      gigNotice("gig-accepted", (who) => `${who} accepted your gig`),
     );
     kit.events.on(
       "bartering.gig-awarded",
-      gigNotice((who) => `You were awarded time credit by ${who}`),
+      gigNotice("gig-awarded", (who) => `You were awarded time credit by ${who}`),
     );
     // Groups: asked to join, joined, left, invited, answered. The groups room writes the words.
     kit.events.on("groups.notice", async (event) => {
@@ -271,21 +352,19 @@ export const room: Room = {
       if (to === event.actor.personId) return;
       const buttons = buttonsFrom(event.data["buttons"]);
       const settle = typeof key === "string" ? key : null;
-      await kit.db.sql`
-        insert into notifications_items (id, person_id, text, link, buttons, settle_key)
-        values (${newId()}, ${to}, ${says}, ${link},
-          ${buttons.length === 0 ? null : kit.db.sql.json(buttons as never)}, ${settle})
-      `;
+      const topic = typeof event.data["topic"] === "string" ? event.data["topic"] : "asked";
+      await leave(kit.db, to, `group-${topic}`, says, link, {
+        ...(buttons.length === 0 ? {} : { buttons }),
+        settle,
+      });
     });
     // Posts: one person told of a comment, a reply, or an edit. The posts room writes the words.
     kit.events.on("posts.notice", async (event) => {
       const { to, says, link } = event.data;
       if (typeof to !== "string" || typeof says !== "string" || typeof link !== "string") return;
       if (to === event.actor.personId || !link.startsWith("/") || link.startsWith("//")) return;
-      await kit.db.sql`
-        insert into notifications_items (id, person_id, text, link)
-        values (${newId()}, ${to}, ${says.slice(0, 500)}, ${link})
-      `;
+      const kind = event.data["topic"] === "wall" ? "wall-post" : "post-comment";
+      await leave(kit.db, to, kind, says.slice(0, 500), link);
     });
     // The question a notice asked was answered: its buttons go.
     kit.events.on("groups.settled", async (event) => {
@@ -301,6 +380,127 @@ export const room: Room = {
         insert into notifications_tracks (person_id, post_id) values (${personId}, ${postId})
         on conflict do nothing
       `;
+    });
+
+    // Settings (old address /users/edit). The old page let people pick None, Daily or Instant
+    // emails for messages and tracked posts. Tony (7 Dec 2026) asked for a better one: every
+    // kind of notice gets its own row, each Off, the bell only, the bell and an email right
+    // away, or the bell and a daily email, with one picker to set every row at once. Below:
+    // the account and the devices signed in.
+    router.get("/settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const chosen = new Map<string, How>();
+      for (const r of await kit.db.sql<{ kind: string; how: How }[]>`
+        select kind, how from notifications_choices where person_id = ${me}
+      `)
+        chosen.set(r.kind, r.how);
+      const daily = await kit.db.sql<{ at_time: string }[]>`
+        select at_time from notifications_daily where person_id = ${me}
+      `;
+      const words = (row: Row): Record<How, string> => ({
+        off: "Off",
+        bell: row.noOff === true ? "Message icon only" : "Bell only",
+        instant: row.noOff === true ? "Icon + email right away" : "Bell + email right away",
+        daily: row.noOff === true ? "Icon + daily email" : "Bell + daily email",
+      });
+      const groups = [...new Set(NOTICE_ROWS.map((r) => r.group))];
+      const note = c.req.query("note");
+      const body = (
+        <div class="settings-page">
+          <h1 class="center">Settings</h1>
+          {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
+          <div class="card settings-card">
+            <h2>Notifications</h2>
+            <p class="meta">
+              Choose how you hear about each thing. Emails start once NP Light sends emails; your
+              choices are kept until then.
+            </p>
+            <form class="settings-all" method="post" action="/notifications/settings">
+              <label for="field-all">Set every row to</label>
+              <select id="field-all" name="all">
+                <option value="bell">Bell only</option>
+                <option value="instant">Bell + email right away</option>
+                <option value="daily">Bell + daily email</option>
+                <option value="off">Off</option>
+              </select>
+              <button class="button button-plain" type="submit">
+                Set all
+              </button>
+            </form>
+            <form method="post" action="/notifications/settings">
+              {groups.map((g) => (
+                <div class="settings-group">
+                  <h4>{g}</h4>
+                  {NOTICE_ROWS.filter((r) => r.group === g).map((r) => {
+                    const now = chosen.get(r.kind) ?? "bell";
+                    const id = `field-${r.kind.replace(/[^a-z0-9]+/g, "-")}`;
+                    return (
+                      <div class="settings-row">
+                        <label for={id}>{r.label}</label>
+                        <select id={id} name={`how:${r.kind}`}>
+                          {HOW.filter((h) => !(h === "off" && r.noOff === true)).map((h) => (
+                            <option value={h} selected={h === now}>
+                              {words(r)[h]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              ))}
+              <div class="settings-row">
+                <label for="field-daily_at">Daily email at (UTC)</label>
+                <input
+                  id="field-daily_at"
+                  name="daily_at"
+                  type="time"
+                  value={daily[0]?.at_time ?? "10:00"}
+                />
+              </div>
+              <button class="button button-main auth-submit" type="submit">
+                Save Changes
+              </button>
+            </form>
+          </div>
+          {await accountSettings(c, kit)}
+        </div>
+      );
+      return screen(c, kit, "Settings", body);
+    });
+
+    // Save Changes, or Set all: keeps each row's choice, then back to Settings.
+    router.post("/settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "notifications.choose", { ownerId: me, members: [] })) {
+        return c.redirect("/accounts/sign-in", 303);
+      }
+      const form = await c.req.parseBody();
+      const isHow = (v: unknown): v is How =>
+        typeof v === "string" && (HOW as readonly string[]).includes(v);
+      const all = form["all"];
+      for (const r of NOTICE_ROWS) {
+        let how = isHow(all) ? all : form[`how:${r.kind}`];
+        if (!isHow(how)) continue;
+        if (how === "off" && r.noOff === true) how = "bell";
+        await kit.db
+          .sql`delete from notifications_choices where person_id = ${me} and kind = ${r.kind}`;
+        await kit.db.sql`
+          insert into notifications_choices (person_id, kind, how) values (${me}, ${r.kind}, ${how})
+        `;
+      }
+      const at = form["daily_at"];
+      if (typeof at === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at)) {
+        await kit.db.sql`delete from notifications_daily where person_id = ${me}`;
+        await kit.db
+          .sql`insert into notifications_daily (person_id, at_time) values (${me}, ${at})`;
+      }
+      const done = encodeURIComponent("Your settings have been saved.");
+      return c.redirect(`/users/edit?note=${done}`, 303);
     });
 
     // The old Tracking page (profile/tracking): the posts a person tracks, oldest first, each

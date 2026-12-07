@@ -4420,3 +4420,52 @@ a.side-item.active {
   border-block-start: 1px solid var(--color-line);
   background: #fff;
 }
+
+/* LNP7b: Settings */
+.settings-page {
+  max-inline-size: 48rem;
+  margin-inline: auto;
+}
+
+.settings-card {
+  padding: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.settings-group h4 {
+  margin-block: var(--space-4) var(--space-2);
+}
+
+.settings-row,
+.settings-all {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.settings-row select,
+.settings-all select {
+  flex: 0 0 15rem;
+  max-inline-size: 60%;
+}
+
+.settings-check {
+  display: block;
+  margin-block: var(--space-3);
+}
+
+@media (max-width: 40rem) {
+  .settings-row,
+  .settings-all {
+    flex-wrap: wrap;
+  }
+
+  .settings-row select,
+  .settings-all select {
+    flex: 1 1 100%;
+    max-inline-size: 100%;
+  }
+}

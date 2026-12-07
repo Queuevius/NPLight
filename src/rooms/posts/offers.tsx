@@ -2744,6 +2744,7 @@ export const room: Room = {
         await kit.events.emit("posts.notice", by(actor), ref, {
           to: wallOf,
           says: `${myName} created the Post on your wall. ${checked.title}`,
+          topic: "wall",
           link: `/posts/${number}`,
         });
       }
