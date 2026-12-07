@@ -1128,7 +1128,7 @@ function PostForm(props: {
 
 // The map library the old site loads (Leaflet 1.7.1, the same files and checks), then this
 // copy's map code. Where they come from is kept with the other outside services.
-function MapScripts() {
+export function MapScripts() {
   return (
     <>
       <link rel="stylesheet" href={MAPS.look} integrity={MAPS.lookCheck} crossorigin="" />

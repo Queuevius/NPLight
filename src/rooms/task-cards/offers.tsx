@@ -6,7 +6,9 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Icon, Modal } from "../../theme/offers.tsx";
+import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
+import { MAPS } from "../../core/adapters/offers.ts";
+import { MapScripts } from "../posts/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { groupNames, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { ago } from "../sections/offers.tsx";
@@ -179,8 +181,8 @@ type View = {
   runs: boolean;
 };
 
-// What a task shows inside its pop-up and on its own page.
-function Details(props: View) {
+// What a task shows inside its pop-up and on its own page (with its map, when it has a place).
+function Details(props: View & { withMap?: boolean }) {
   const t = props.t;
   const name = (id: string) => props.names.get(id) ?? "?";
   const base = `/task-cards/${t.id}`;
@@ -230,11 +232,36 @@ function Details(props: View) {
         </section>
         <section>
           <h3 class="detail-heading">Location</h3>
-          <p>
-            {t.lat !== null && t.long !== null
-              ? `${t.lat.toFixed(5)}, ${t.long.toFixed(5)}`
-              : placeOf(t)}
-          </p>
+          {props.withMap === true && t.lat !== null && t.long !== null ? (
+            <>
+              <div
+                class="map-box map-box-task"
+                data-map="view"
+                data-tiles={MAPS.tiles}
+                data-credit={MAPS.credit}
+                data-lat={String(t.lat)}
+                data-long={String(t.long)}
+                data-zoom="11"
+                data-pins={JSON.stringify([
+                  {
+                    lat: t.lat,
+                    long: t.long,
+                    title: t.title,
+                    words: placeOf(t),
+                    href: "",
+                    open: false,
+                  },
+                ])}
+              ></div>
+              <MapScripts />
+            </>
+          ) : (
+            <p>
+              {t.lat !== null && t.long !== null
+                ? `${t.lat.toFixed(5)}, ${t.long.toFixed(5)}`
+                : placeOf(t)}
+            </p>
+          )}
         </section>
       </div>
       <div class="task-right">
@@ -576,9 +603,41 @@ function EditForm(props: { t: Task; problem?: string }) {
         />
         <small class="meta">Optional: Estimated date to check back or when it might be done.</small>
       </div>
-      <div class="field">
+      <div class="field task-loc" data-mode="text">
         <label>Location</label>
-        <div class="task-two">
+        <div class="task-loc-pick">
+          <label class="button button-plain small">
+            <input
+              type="radio"
+              name="location_mode"
+              value="map"
+              onchange="this.closest('.task-loc').dataset.mode='map'"
+            />{" "}
+            Map
+          </label>
+          <label class="button button-plain small">
+            <input
+              type="radio"
+              name="location_mode"
+              value="text"
+              checked
+              onchange="this.closest('.task-loc').dataset.mode='text'"
+            />{" "}
+            Text
+          </label>
+        </div>
+        <div class="task-loc-map">
+          <Hidden name="lat" value={t.lat === null ? "" : String(t.lat)} />
+          <Hidden name="long" value={t.long === null ? "" : String(t.long)} />
+          <div
+            class="map-box map-box-task"
+            data-map="pick"
+            data-lookup={MAPS.lookup}
+            data-tiles={MAPS.tiles}
+            data-credit={MAPS.credit}
+          ></div>
+        </div>
+        <div class="task-two task-loc-text">
           <input name="city" value={t.city} placeholder="City or Online" aria-label="City" />
           <input
             name="region"
@@ -600,6 +659,7 @@ function EditForm(props: { t: Task; problem?: string }) {
           Update Task
         </button>
       </div>
+      <MapScripts />
     </form>
   );
 }
@@ -793,7 +853,7 @@ export const room: Room = {
           </div>
           <h1>{t.title}</h1>
           <div class="card">
-            <Details {...v} />
+            <Details {...v} withMap />
           </div>
         </div>
       );
@@ -835,12 +895,21 @@ export const room: Room = {
         ? text(form, "status")
         : t.status;
       const place = (key: string) => text(form, key).slice(0, 100);
+      // The place picked on the map, as the old form keeps it; empty boxes mean none.
+      const coord = (key: string, most: number) => {
+        const n = Number(text(form, key));
+        return text(form, key) !== "" && Number.isFinite(n) && Math.abs(n) <= most ? n : null;
+      };
+      const lat = coord("lat", 90);
+      const long = coord("long", 540);
       await kit.db.sql`
         update task_cards_tasks set title = ${f.title}, description = ${f.description},
           skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
           check_back_date = ${f.checkBack}, status = ${status}, city = ${place("city")},
           region = ${place("region")}, country = ${place("country")},
-          postal_code = ${place("postal_code")}
+          postal_code = ${place("postal_code")},
+          lat = ${lat === null || long === null ? null : lat},
+          long = ${lat === null || long === null ? null : long}
         where id = ${t.id}
       `;
       await addPictures(t.id, form);

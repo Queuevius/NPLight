@@ -257,16 +257,20 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     assert.ok(page.includes("Back to Group") && page.includes("Posted by ada"), "details page");
     page = await open(base, cy, `/task-cards/${task}/edit`);
     assert.ok(page.includes("Update Task") && page.includes("Destroy"), "edit page");
+    assert.ok(page.includes('data-map="pick"') && page.includes('value="map"'), "Map or Text");
     to = await send(base, cy, `/task-cards/${task}/edit`, {
       title: "Pick up more trash",
       hours: "3",
       priority: "Urgent",
       status: "Completed Tasks",
       city: "Portland",
+      lat: "45.5122",
+      long: "-122.6587",
     });
     assert.equal(noteOf(to.split("#")[0] ?? ""), "Task was successfully updated.");
     page = await open(base, ada, `/task-cards/${task}`);
     assert.ok(page.includes("Pick up more trash") && page.includes("Portland"), "edited");
+    assert.ok(page.includes('data-map="view"') && page.includes('data-lat="45.5122"'), "task map");
     to = await send(base, bea, `/task-cards/${task}/delete`, {});
     assert.equal(to, `/task-cards/${task}`, "only the writer, owner and admins destroy");
     to = await send(base, cy, `/task-cards/${task}/delete`, {});

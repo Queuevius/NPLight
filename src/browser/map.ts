@@ -61,8 +61,33 @@ function showAll(lib: Leaflet, box: HTMLElement): void {
   }
 }
 
-// The new post form: the map shows when Geomaxing is picked. Pressing it moves the one pin
-// there and keeps the place in the form's lat and long boxes.
+// Fills a task's City, Region, Country and Postal boxes from a picked place, as the old task
+// form does, using OpenStreetMap's free place lookup. Nothing changes if it can't be reached.
+function fillPlace(form: HTMLFormElement, lookup: string, y: number, x: number): void {
+  const q = `lat=${encodeURIComponent(y)}&lon=${encodeURIComponent(x)}`;
+  window
+    .fetch(`${lookup}?format=jsonv2&${q}`, {
+      headers: { Accept: "application/json" },
+    })
+    .then((r) => r.json() as Promise<{ address?: Record<string, string> }>)
+    .then((data) => {
+      const a = data.address;
+      if (a === undefined) return;
+      const set = (name: string, value: string | undefined) => {
+        const box = form.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+        if (box !== null) box.value = value ?? "";
+      };
+      set("city", a["city"] ?? a["town"] ?? a["village"] ?? a["hamlet"]);
+      set("region", a["state"] ?? a["region"] ?? a["county"]);
+      set("country", a["country"]);
+      set("postal_code", a["postcode"]);
+    })
+    .catch(() => undefined);
+}
+
+// The new post form: the map shows when Geomaxing is picked; a task's edit form: when Map is
+// picked. Pressing it moves the one pin there and keeps the place in the form's lat and long
+// boxes (and on a task, fills in the place's name).
 function pickPlace(lib: Leaflet, box: HTMLElement): void {
   const form = box.closest("form");
   if (form === null) return;
@@ -77,16 +102,18 @@ function pickPlace(lib: Leaflet, box: HTMLElement): void {
     pin = lib.marker([y, x]).addTo(map);
   };
   const open = () => {
-    if (map !== null || box.closest("[hidden]") !== null) return;
+    if (map !== null || box.closest("[hidden]") !== null || box.offsetWidth === 0) return;
     map = start(lib, box, [32.239491, -83.141719], 5);
     if (lat.value !== "" && long.value !== "") put(Number(lat.value), Number(long.value));
     map.on("click", (e) => {
       lat.value = String(e.latlng.lat);
       long.value = String(e.latlng.lng);
       put(e.latlng.lat, e.latlng.lng);
+      const lookup = box.dataset["lookup"] ?? "";
+      if (lookup !== "") fillPlace(form, lookup, e.latlng.lat, e.latlng.lng);
     });
   };
-  form.querySelector<HTMLSelectElement>('select[name="type"]')?.addEventListener("change", open);
+  form.addEventListener("change", open);
   open();
 }
 

@@ -350,6 +350,8 @@ export const MAPS = {
     "VMSvLVW9ocqUKLsCC5CXdbqCmblAshOM" +
     "AS6/keqq/sMZMZ19scR4PsZChSR7A==",
   tiles: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  // OpenStreetMap's free place lookup, which names a place picked on a task's map.
+  lookup: "https://nominatim.openstreetmap.org/reverse",
   credit:
     'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 };
