@@ -281,7 +281,7 @@ export async function profileSidebar(
           </details>
           {item("bi-award", "Impacts")}
           {item("bi-images", "Pictures")}
-          {item("bi-info-circle", "About")}
+          {item("bi-info-circle", "About", `/accounts/about${u}`)}
           {item("bi-box-seam", "Have", `/posts/have${u}`)}
           {item("bi-cart", "Want", `/posts/want${u}`)}
           {item("bi-pin-map", "Tracking")}

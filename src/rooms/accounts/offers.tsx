@@ -10,7 +10,8 @@ import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
-import { chatMenu } from "../messages/offers.tsx";
+import { chatMenu, profileSidebar } from "../messages/offers.tsx";
+import { toPostHtml } from "../../core/post-text/offers.ts";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
 
@@ -59,6 +60,15 @@ export function PersonPicture(props: { personId: string; cls?: string; onWall?: 
       loading="lazy"
     />
   );
+}
+
+// The longest About text kept.
+const MAX_ABOUT = 20000;
+
+// A day as the old About page writes it: day.month.year.
+function dayOf(d: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
 }
 
 // The biggest picture kept, as on the old site's other picture boxes.
@@ -516,6 +526,119 @@ export const room: Room = {
     router.post("/sign-out", async (c) => {
       await kit.auth.signOut(c);
       return c.redirect("/posts", 303);
+    });
+
+    // The old About page (profile/about): the sidebar, then About, Location and Create Date.
+    // On your own page, Edit swaps in the old Add Details form. ?uuid= picks the person.
+    router.get("/about", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
+      const personId = uuid === "" ? actor.personId : uuid;
+      if (personId === null) return c.redirect("/accounts/sign-in", 303);
+      const rows = await kit.db.sql<
+        { name: string; about: string; location: string; joined_at: Date | null }[]
+      >`
+        select name, about, location, joined_at from accounts_people where person_id = ${personId}
+      `;
+      const p = rows[0];
+      if (p === undefined) return c.notFound();
+      const mine = actor.personId === personId;
+      const editing = mine && c.req.query("edit") === "1";
+      const note = c.req.query("note");
+      const shown = editing ? (
+        <div class="add-details">
+          <h1 class="center">Add Details</h1>
+          <form method="post" action="/accounts/about">
+            <div class="form-group">
+              <label for="field-about">About</label>:<br />
+              <textarea
+                id="field-about"
+                class="form-box post-text-box"
+                name="about"
+                rows={8}
+                placeholder="About"
+                data-editor="short"
+              >
+                {toPostHtml(p.about)}
+              </textarea>
+            </div>
+            <div class="form-group">
+              <label for="field-location">Location</label>:<br />
+              <input
+                id="field-location"
+                class="form-box"
+                name="location"
+                type="text"
+                value={p.location}
+                placeholder="Location"
+              />
+            </div>
+            <div class="form-group">
+              <button class="button button-main" type="submit">
+                Update User
+              </button>
+            </div>
+          </form>
+          <script src="/browser/editor.js" defer></script>
+        </div>
+      ) : (
+        <>
+          <div class="about-head">
+            <h4>About:</h4>
+            {mine ? (
+              <a class="button about-edit" href="/accounts/about?edit=1">
+                Edit
+              </a>
+            ) : null}
+          </div>
+          <div class="post-text" dangerouslySetInnerHTML={{ __html: toPostHtml(p.about) }} />
+          <h4>Location:</h4>
+          <p>{p.location}</p>
+          <h4>Create Date:</h4>
+          <p>{p.joined_at === null ? "" : dayOf(p.joined_at)}</p>
+        </>
+      );
+      const body = (
+        <div class="social-page">
+          {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
+          <div class="social-box">
+            <div class="wall-row">
+              {await profileSidebar(kit.db, actor.personId, personId, uuid, p.name)}
+              <div class="wall-main">
+                <div class="card about-card" id="about_location">
+                  {shown}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+      return screen(c, kit, "About", body);
+    });
+
+    // Update User, from Add Details: only your own About and Location. Back to About after.
+    router.post("/about", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "accounts.edit-profile", { ownerId: me, members: [] })) {
+        return c.redirect("/accounts/about", 303);
+      }
+      const form = await c.req.parseBody();
+      const back = (why: string) =>
+        c.redirect(`/accounts/about?note=${encodeURIComponent(why)}`, 303);
+      const rawAbout = toPostHtml(text(form, "about").slice(0, MAX_ABOUT));
+      const rawPlace = text(form, "location").trim().slice(0, 255);
+      const about = rawAbout === "" ? null : await kit.doorIn.takeIn(rawAbout, "profile");
+      const place = rawPlace === "" ? null : await kit.doorIn.takeIn(rawPlace, "profile");
+      if (about !== null && !about.ok) return back("About: that text is not allowed.");
+      if (place !== null && !place.ok) return back("Location: that text is not allowed.");
+      const keptAbout = about === null ? "" : toPostHtml(about.text);
+      const keptPlace = place === null ? "" : place.text;
+      await kit.db.sql`
+        update accounts_people set about = ${keptAbout}, location = ${keptPlace} where person_id = ${me}
+      `;
+      return back("Your details have been successfully updated.");
     });
 
     // A person's picture. Anyone may see it, as on the old site. With none, the old default.

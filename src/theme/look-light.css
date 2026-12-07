@@ -215,6 +215,7 @@ a:hover {
 .field input,
 .field textarea,
 .field select,
+.add-details input[type="text"],
 .search input {
   display: block;
   inline-size: 100%;
@@ -4254,4 +4255,30 @@ a.side-item:hover {
   padding-block-start: var(--space-3);
   margin-block-start: var(--space-3);
   border-block-start: 1px solid var(--color-line);
+}
+
+/* The old About page: About: with Edit across from it, then the details, in a white card. */
+.about-card {
+  padding: var(--space-4);
+}
+
+.about-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-block-end: var(--space-2);
+}
+
+.about-edit {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-accent);
+}
+
+.add-details .form-group {
+  margin-block-end: var(--space-3);
+}
+
+.add-details .form-box {
+  inline-size: 100%;
 }

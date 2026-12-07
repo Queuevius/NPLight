@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import postgres from "postgres";
 import { openDatabase } from "../src/core/db/offers.ts";
-import { cleanHtml, textOf } from "../src/core/post-text/offers.ts";
+import { cleanHtml, textOf, toPostHtml } from "../src/core/post-text/offers.ts";
 
 const oldUrl = process.env["OLD_DATABASE_URL"] ?? "";
 const newUrl = process.env["NP_DATABASE_URL"] ?? "";
@@ -87,7 +87,18 @@ const add = (what: string, n = 1): void => {
 
 // People. Someone whose email already has an account here keeps that account.
 const person = new Map<number, string>();
-for (const u of await old`select id, email, first_name, last_name, admin, master_admin from users order by id`) {
+// Each person's About text (formatted, kept apart on the old site) and Location, for their About page.
+const aboutOf = new Map<number, string>();
+for (const r of await rows(
+  "action_text_rich_texts",
+  () =>
+    old`select record_id, body from action_text_rich_texts where record_type = 'User' and name = 'about'`,
+)) {
+  aboutOf.set(num(r["record_id"]), str(r["body"]));
+}
+for (const u of await old`
+  select id, email, first_name, last_name, admin, master_admin, location, about, created_at
+  from users order by id`) {
   const email = str(u["email"]).trim().toLowerCase();
   if (email === "") continue;
   const found = await sql<
@@ -118,6 +129,11 @@ for (const u of await old`select id, email, first_name, last_name, admin, master
     }
     await sql`insert into accounts_people (person_id, name) values (${pid}, ${name})`;
   }
+  const about = toPostHtml(aboutOf.get(num(u["id"])) ?? str(u["about"]));
+  await sql`
+    update accounts_people set about = ${about}, location = ${str(u["location"]).slice(0, 255)},
+      joined_at = ${u["created_at"] as Date}
+    where person_id = ${pid} and joined_at is null`;
   const level = u["master_admin"] === true ? "master_admin" : u["admin"] === true ? "admin" : null;
   if (level !== null) {
     await sql`insert into core_levels (person_id, level) values (${pid}, ${level}) on conflict do nothing`;
