@@ -177,6 +177,15 @@ test("friends, Block and messages work like the old site's", async () => {
     page = await open(base, ben, "/messages/friends");
     assert.doesNotMatch(page, /1 Connections/);
 
+    // A name copied over from the old site, with a capital and a space, opens that Wall.
+    await db.sql`
+      insert into accounts_people (person_id, name) values ('tb00000000000000000000000a', 'Tony B')
+    `;
+    const tony = await fetch(`${base}/posts/by/Tony%20B`, { redirect: "manual" });
+    assert.equal(tony.headers.get("location"), "/posts/wall?uuid=tb00000000000000000000000a");
+    page = await open(base, ada, "/posts/wall?uuid=tb00000000000000000000000a");
+    assert.match(page, /<h4>Tony B<\/h4>/);
+
     // Visitors are sent to sign in.
     const visitor = await fetch(`${base}/messages`, { redirect: "manual" });
     assert.equal(visitor.headers.get("location"), "/accounts/sign-in");

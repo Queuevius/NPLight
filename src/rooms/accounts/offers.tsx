@@ -41,12 +41,13 @@ export async function peopleMatching(
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
-// The person who goes by this name, or null.
+// The person who goes by this name, or null. Names copied over from the old site can have
+// capitals and spaces, such as "Tony B", so any name is looked up as it is.
 export async function personNamed(
   db: Database,
   name: string,
 ): Promise<{ personId: string; name: string } | null> {
-  if (!NAME_SHAPE.test(name)) return null;
+  if (name === "" || name.length > 200) return null;
   const rows = await db.sql<{ person_id: string; name: string }[]>`
     select person_id, name from accounts_people where name = ${name}
   `;

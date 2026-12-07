@@ -480,9 +480,9 @@ async function peopleNamed(
   const ids: string[] = [];
   const unknown: string[] = [];
   for (const raw of text.split(",")) {
-    const name = raw.trim().replace(/^@/, "").toLowerCase();
+    const name = raw.trim().replace(/^@/, "");
     if (name === "") continue;
-    const p = await personNamed(db, name);
+    const p = (await personNamed(db, name)) ?? (await personNamed(db, name.toLowerCase()));
     if (p === null) unknown.push(name);
     else if (!ids.includes(p.personId)) ids.push(p.personId);
   }
@@ -1932,7 +1932,7 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
           </form>
           <div class="center-row">
             {people.map((x) => (
-              <a class="person-chip" href={`/posts/by/${x.name}`}>
+              <a class="person-chip" href={`/posts/by/${encodeURIComponent(x.name)}`}>
                 <Icon name="user" /> {x.name}
               </a>
             ))}
@@ -3102,7 +3102,10 @@ export const room: Room = {
             </p>
             <div class="row center-row">
               {ids.map((id) => (
-                <a class="person-chip" href={`/posts/by/${seers.get(id) ?? ""}`}>
+                <a
+                  class="person-chip"
+                  href={`/posts/by/${encodeURIComponent(seers.get(id) ?? "")}`}
+                >
                   <Icon name="user" /> {seers.get(id) ?? "someone"}
                 </a>
               ))}

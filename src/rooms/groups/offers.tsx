@@ -389,7 +389,7 @@ export const room: Room = {
                       <a href={`/groups/${g.id}`}>{g.name}</a>
                     </td>
                     <td>
-                      <a href={`/posts/by/${owner}`}>{owner}</a>
+                      <a href={`/posts/by/${encodeURIComponent(owner)}`}>{owner}</a>
                     </td>
                     <td>
                       {me === null || isOwner || member || g.status !== null ? null : (
