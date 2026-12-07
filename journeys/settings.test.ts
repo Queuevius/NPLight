@@ -103,6 +103,27 @@ test("the Settings page keeps each person's notice choices", async () => {
     assert.ok(rows.length > 15);
     assert.ok(rows.every((r) => r.how === "daily"));
 
+    // Time zone: picked, kept, with the time there shown beside it.
+    page = await open(base, ben, "/users/edit");
+    assert.match(page, /Your time zone/);
+    assert.match(page, /Right now there: \d{1,2}:\d\d [AP]M/);
+    to = await send(base, ben, "/notifications/settings", { tz: "America/Los_Angeles" });
+    page = await open(base, ben, to);
+    assert.match(page, /<option value="America\/Los_Angeles" selected="">/);
+    assert.match(page, /value="07:30"/);
+
+    // Keep signed in: this device's session then runs for years.
+    const keep = /action="\/accounts\/devices\/([0-9a-z]+)\/keep"/.exec(page)?.[1] ?? "";
+    assert.ok(keep !== "");
+    to = await send(base, ben, `/accounts/devices/${keep}/keep`, { on: "yes" });
+    page = await open(base, ben, to);
+    assert.match(page, /Kept signed in/);
+    assert.match(page, /Stop keeping signed in/);
+    const [kept] = await db.sql<{ expires_at: Date }[]>`
+      select expires_at from auth_sessions where device_id = ${keep}
+    `;
+    assert.ok((kept?.expires_at.getTime() ?? 0) > Date.now() + 5 * 365 * 24 * 3600 * 1000);
+
     // Sign out when the browser closes: saved and shown ticked.
     to = await send(base, ben, "/accounts/sign-out-on-close", { on: "yes" });
     page = await open(base, ben, to);

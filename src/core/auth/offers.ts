@@ -17,10 +17,20 @@ const BROWSER_CLOSE_MS = 24 * 60 * 60 * 1000;
 const DEVICE_KEEP_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_KEEP_SECONDS = 30 * 24 * 60 * 60;
 const RENEW_AFTER_MS = 60 * 60 * 1000;
+// A device kept signed in: its session lasts ten years. Browsers keep a cookie at most 400
+// days, so its cookie lasts 399 and is sent again whenever the session is renewed.
+const KEPT_MS = 10 * 365 * 24 * 60 * 60 * 1000;
+const KEPT_COOKIE_SECONDS = 399 * 24 * 60 * 60;
 
 export type Who = { personId: string; sessionId: string; deviceId: string };
 
-export type Device = { id: string; name: string; current: boolean; lastSeenAt: Date };
+export type Device = {
+  id: string;
+  name: string;
+  current: boolean;
+  lastSeenAt: Date;
+  keep: boolean;
+};
 
 export type AuthOptions = { secure: boolean; now?: () => Date };
 
@@ -118,6 +128,7 @@ export type Auth = {
   signOutDevice(c: Context, deviceId: string): Promise<boolean>;
   signOutOnClose(c: Context): Promise<boolean | null>;
   setSignOutOnClose(c: Context, on: boolean): Promise<boolean>;
+  keepDevice(c: Context, deviceId: string, on: boolean): Promise<boolean>;
   deleteLogin(c: Context): Promise<string | null>;
 };
 
@@ -137,8 +148,13 @@ function sendSession(
   token: string,
   endsWithBrowser: boolean,
   options: AuthOptions,
+  kept = false,
 ): void {
   const base = cookieBase(options);
+  if (kept) {
+    setCookie(c, SESSION_COOKIE, token, { ...base, maxAge: KEPT_COOKIE_SECONDS });
+    return;
+  }
   if (endsWithBrowser) {
     setCookie(c, SESSION_COOKIE, token, base);
     return;
@@ -162,7 +178,8 @@ function sendDevice(c: Context, key: string, options: AuthOptions): void {
 }
 
 // The expiry of a new session, short when it ends with the browser.
-function sessionEndsAt(now: Date, endsWithBrowser: boolean): Date {
+function sessionEndsAt(now: Date, endsWithBrowser: boolean, kept = false): Date {
+  if (kept) return new Date(now.getTime() + KEPT_MS);
   return new Date(now.getTime() + (endsWithBrowser ? BROWSER_CLOSE_MS : KEEP_MS));
 }
 
@@ -205,10 +222,13 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
             ends_with_browser: boolean;
             renewed_at: Date;
             expires_at: Date;
+            kept: boolean;
           }[]
         >`
-          select id, person_id, device_id, ends_with_browser, renewed_at, expires_at
-          from auth_sessions where token_hash = ${sha256Hex(token)}
+          select s.id, s.person_id, s.device_id, s.ends_with_browser, s.renewed_at, s.expires_at,
+            d.keep as kept
+          from auth_sessions s join auth_devices d on d.id = s.device_id
+          where s.token_hash = ${sha256Hex(token)}
         `;
         const row = rows[0];
         if (row !== undefined) {
@@ -220,7 +240,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
               deviceId: row.device_id,
             });
             if (at.getTime() - row.renewed_at.getTime() >= RENEW_AFTER_MS) {
-              const expires = sessionEndsAt(at, row.ends_with_browser);
+              const expires = sessionEndsAt(at, row.ends_with_browser, row.kept);
               await db.sql`
                 update auth_sessions set renewed_at = ${at}, expires_at = ${expires}
                 where id = ${row.id}
@@ -228,7 +248,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
               await db.sql`
                 update auth_devices set last_seen_at = ${at} where id = ${row.device_id}
               `;
-              sendSession(c, token, row.ends_with_browser, options);
+              sendSession(c, token, row.ends_with_browser, options, row.kept);
             }
           }
         }
@@ -280,16 +300,21 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
   const startSession = async (c: Context, personId: string, endsWithBrowser: boolean) => {
     const at = now();
     const deviceId = await deviceFor(c, personId, at);
+    const keeps = await db.sql<
+      { keep: boolean }[]
+    >`select keep from auth_devices where id = ${deviceId}`;
+    const kept = keeps[0]?.keep === true;
+    if (kept) endsWithBrowser = false;
     const token = freshSecret();
     const sessionId = newId();
-    const expires = sessionEndsAt(at, endsWithBrowser);
+    const expires = sessionEndsAt(at, endsWithBrowser, kept);
     await db.sql`
       insert into auth_sessions
         (id, token_hash, person_id, device_id, ends_with_browser, renewed_at, expires_at)
       values
         (${sessionId}, ${sha256Hex(token)}, ${personId}, ${deviceId}, ${endsWithBrowser}, ${at}, ${expires})
     `;
-    sendSession(c, token, endsWithBrowser, options);
+    sendSession(c, token, endsWithBrowser, options, kept);
     signedIn.set(c.req.raw, { personId, sessionId, deviceId });
   };
 
@@ -328,8 +353,8 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     const who = whoIs(c);
     if (who === null) return [];
     const at = now();
-    const rows = await db.sql<{ id: string; name: string; last_seen_at: Date }[]>`
-      select d.id as id, d.name as name, d.last_seen_at as last_seen_at
+    const rows = await db.sql<{ id: string; name: string; last_seen_at: Date; keep: boolean }[]>`
+      select d.id as id, d.name as name, d.last_seen_at as last_seen_at, d.keep as keep
       from auth_devices d
       where d.person_id = ${who.personId}
         and exists (
@@ -343,6 +368,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
       name: row.name,
       current: row.id === who.deviceId,
       lastSeenAt: row.last_seen_at,
+      keep: row.keep,
     }));
   };
 
@@ -396,18 +422,51 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     await db.sql`
       update auth_sessions set ends_with_browser = ${on}, renewed_at = ${at}, expires_at = ${expires}
       where person_id = ${who.personId}
+        and device_id in (select id from auth_devices where person_id = ${who.personId} and not keep)
     `;
+    const here = await db.sql<
+      { keep: boolean }[]
+    >`select keep from auth_devices where id = ${who.deviceId}`;
+    const keptHere = here[0]?.keep === true;
     const token = freshSecret();
     await db.sql`
       update auth_sessions set token_hash = ${sha256Hex(token)} where id = ${who.sessionId}
     `;
-    sendSession(c, token, on, options);
+    sendSession(c, token, on && !keptHere, options, keptHere);
     // This device gets a fresh key too, and its cookie again in the new form.
     const key = freshSecret();
     await db.sql`
       update auth_devices set key_hash = ${sha256Hex(key)} where id = ${who.deviceId}
     `;
     sendDevice(c, key, options);
+    return true;
+  };
+
+  // Keeps one of your devices signed in (its sessions run ten years and outlast closing the
+  // browser), or stops keeping it, when it goes back to your usual choice.
+  const keepDevice = async (c: Context, deviceId: string, on: boolean): Promise<boolean> => {
+    const who = whoIs(c);
+    if (who === null) return false;
+    const owned = await db.sql<{ id: string }[]>`
+      update auth_devices set keep = ${on} where id = ${deviceId} and person_id = ${who.personId}
+      returning id
+    `;
+    if (owned[0] === undefined) return false;
+    const logins = await db.sql<{ sign_out_on_close: boolean }[]>`
+      select sign_out_on_close from auth_logins where person_id = ${who.personId}
+    `;
+    const closes = !on && logins[0]?.sign_out_on_close === true;
+    const at = now();
+    await db.sql`
+      update auth_sessions
+      set ends_with_browser = ${closes}, renewed_at = ${at}, expires_at = ${sessionEndsAt(at, closes, on)}
+      where device_id = ${deviceId}
+    `;
+    if (deviceId === who.deviceId) {
+      const token = freshSecret();
+      await db.sql`update auth_sessions set token_hash = ${sha256Hex(token)} where id = ${who.sessionId}`;
+      sendSession(c, token, closes, options, on);
+    }
     return true;
   };
 
@@ -427,6 +486,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
   };
 
   return {
+    keepDevice,
     deleteLogin,
     middleware,
     addLogin,

@@ -410,15 +410,30 @@ export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
               {d.name}
               {d.current ? <b> (this device)</b> : null}
               <br />
-              <small class="meta">Last used {d.lastSeenAt.toISOString().slice(0, 10)}</small>
+              <small class="meta">
+                {d.keep ? "Kept signed in. " : ""}Last used{" "}
+                {d.lastSeenAt.toISOString().slice(0, 10)}
+              </small>
             </span>
-            <form method="post" action={`/accounts/devices/${d.id}/sign-out`}>
-              <button class="button button-plain" type="submit">
-                Sign out
-              </button>
-            </form>
+            <span class="settings-buttons">
+              <form method="post" action={`/accounts/devices/${d.id}/keep`}>
+                <input type="hidden" name="on" value={d.keep ? "no" : "yes"} />
+                <button class="button button-plain" type="submit">
+                  {d.keep ? "Stop keeping signed in" : "Keep signed in"}
+                </button>
+              </form>
+              <form method="post" action={`/accounts/devices/${d.id}/sign-out`}>
+                <button class="button button-plain" type="submit">
+                  Sign out
+                </button>
+              </form>
+            </span>
           </div>
         ))}
+        <p class="meta">
+          Keep signed in: that device stays signed in until you sign it out here, even if you don't
+          visit for months or close the browser.
+        </p>
         <form method="post" action="/accounts/sign-out-on-close">
           <label class="settings-check">
             <input type="checkbox" name="on" value="yes" checked={onClose} /> Sign me out when I
@@ -736,14 +751,20 @@ export const room: Room = {
             edits, so nobody else's work loses its place. Group task cards and group talk stay with
             the group; groups you own pass to their longest-standing member.
           </p>
-          <form method="post" action="/accounts/delete" onsubmit="return confirm('Are you sure?')">
-            <button class="button button-danger" type="submit">
-              Yes, delete my account
-            </button>
-          </form>
-          <p>
-            <a href="/users/edit">No, back to Settings</a>
-          </p>
+          <div class="delete-choices">
+            <a class="button button-main" href="/users/edit">
+              No, back to Settings
+            </a>
+            <form
+              method="post"
+              action="/accounts/delete"
+              onsubmit="return confirm('Are you sure?')"
+            >
+              <button class="button button-danger" type="submit">
+                Yes, delete my account
+              </button>
+            </form>
+          </div>
         </div>
       );
       return screen(c, kit, "Delete account", body);
@@ -782,6 +803,18 @@ export const room: Room = {
         `/users/edit?note=${encodeURIComponent("That device is signed out.")}`,
         303,
       );
+    });
+
+    // Settings: keep one device signed in, or stop keeping it.
+    router.post("/devices/:id/keep", async (c) => {
+      if (whoIs(c) === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const on = form["on"] === "yes";
+      await kit.auth.keepDevice(c, c.req.param("id"), on);
+      const said = on
+        ? "That device will stay signed in."
+        : "That device is no longer kept signed in.";
+      return c.redirect(`/users/edit?note=${encodeURIComponent(said)}`, 303);
     });
 
     // Settings: be signed out when the browser closes, or stay signed in (the default).

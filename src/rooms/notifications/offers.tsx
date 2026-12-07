@@ -103,6 +103,40 @@ export const NOTICE_ROWS: Row[] = [
 ];
 
 export const HOW = ["off", "bell", "instant", "daily"] as const;
+
+// Every time zone people can pick for their daily email, UTC first.
+const ZONES = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((z) => z !== "UTC")];
+
+// The time now in a time zone, as 11:24 AM.
+function clockIn(zone: string): string {
+  return new Date().toLocaleTimeString("en-US", {
+    timeZone: zone,
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+// Settings: until someone saves a time zone, picks the one their browser is in, and keeps the
+// "Right now there" time in step with the zone picked.
+const ZONE_SCRIPT = `(function () {
+  var pick = document.getElementById("field-tz");
+  var now = document.getElementById("tz-now");
+  if (!pick || !now) return;
+  if (pick.dataset.chosen !== "yes") {
+    try {
+      var mine = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      for (var i = 0; i < pick.options.length; i++) if (pick.options[i].value === mine) pick.value = mine;
+    } catch (e) {}
+  }
+  function show() {
+    try {
+      now.textContent = "Right now there: " + new Date().toLocaleTimeString("en-US",
+        { timeZone: pick.value, hour: "numeric", minute: "2-digit" });
+    } catch (e) {}
+  }
+  pick.addEventListener("change", show);
+  show();
+})();`;
 export type How = (typeof HOW)[number];
 
 // How this person wants to hear about this kind of notice. The bell only, unless they chose.
@@ -406,9 +440,10 @@ export const room: Room = {
         select kind, how from notifications_choices where person_id = ${me}
       `)
         chosen.set(r.kind, r.how);
-      const daily = await kit.db.sql<{ at_time: string }[]>`
-        select at_time from notifications_daily where person_id = ${me}
+      const daily = await kit.db.sql<{ at_time: string; tz: string | null }[]>`
+        select at_time, tz from notifications_daily where person_id = ${me}
       `;
+      const tz = daily[0]?.tz ?? null;
       const words = (row: Row): Record<How, string> => ({
         off: "Off",
         bell: row.noOff === true ? "Message icon only" : "Notification only",
@@ -462,7 +497,7 @@ export const room: Room = {
                 </div>
               ))}
               <div class="settings-row">
-                <label for="field-daily_at">Daily email at (UTC)</label>
+                <label for="field-daily_at">Daily email at</label>
                 <input
                   id="field-daily_at"
                   name="daily_at"
@@ -470,6 +505,22 @@ export const room: Room = {
                   value={daily[0]?.at_time ?? "10:00"}
                 />
               </div>
+              <div class="settings-row">
+                <label for="field-tz">
+                  Your time zone
+                  <small class="settings-now meta" id="tz-now">
+                    Right now there: {clockIn(tz ?? "UTC")}
+                  </small>
+                </label>
+                <select id="field-tz" name="tz" data-chosen={tz === null ? "" : "yes"}>
+                  {ZONES.map((z) => (
+                    <option value={z} selected={z === (tz ?? "UTC")}>
+                      {z.replace(/_/g, " ")}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <script dangerouslySetInnerHTML={{ __html: ZONE_SCRIPT }} />
               <button class="button button-main auth-submit" type="submit">
                 Save Changes
               </button>
@@ -504,10 +555,19 @@ export const room: Room = {
         `;
       }
       const at = form["daily_at"];
-      if (typeof at === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at)) {
+      const zone = form["tz"];
+      const okAt = typeof at === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at);
+      const okZone = typeof zone === "string" && ZONES.includes(zone);
+      if (okAt || okZone) {
+        const was = await kit.db.sql<{ at_time: string; tz: string | null }[]>`
+          select at_time, tz from notifications_daily where person_id = ${me}
+        `;
+        const keepAt = okAt ? at : (was[0]?.at_time ?? "10:00");
+        const keepZone = okZone ? zone : (was[0]?.tz ?? null);
         await kit.db.sql`delete from notifications_daily where person_id = ${me}`;
-        await kit.db
-          .sql`insert into notifications_daily (person_id, at_time) values (${me}, ${at})`;
+        await kit.db.sql`
+          insert into notifications_daily (person_id, at_time, tz) values (${me}, ${keepAt}, ${keepZone})
+        `;
       }
       const done = encodeURIComponent("Your settings have been saved.");
       return c.redirect(`/users/edit?note=${done}`, 303);
