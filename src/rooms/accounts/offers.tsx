@@ -12,6 +12,7 @@ import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
 import { chatMenu, personScreen, profileSidebar } from "../messages/offers.tsx";
 import { toPostHtml } from "../../core/post-text/offers.ts";
+import { TutorialPopUp, tutorialFor } from "../onboarding/offers.tsx";
 
 // A full name as typed, with runs of spaces made one, or null when it can't be one.
 export function cleanName(raw: string): string | null {
@@ -389,6 +390,11 @@ export async function screen(
     info.acting = await actingGroup(kit.db, who.personId);
     info.chat = await chatMenu(kit.db, who.personId);
   }
+  // The old site's tutorial pop-up, once per person, on the page its link names.
+  const url = new URL(c.req.url);
+  const old = c.req.header("x-np-old-address") ?? "";
+  const tutorial =
+    who === null ? null : await tutorialFor(kit.db, who.personId, [url.pathname, old]);
   return c.html(
     `<!doctype html>${(
       <Page
@@ -399,6 +405,13 @@ export async function screen(
         bare={opts.bare === true}
       >
         {body}
+        {tutorial === null ? null : (
+          <TutorialPopUp
+            id={tutorial.id}
+            content={tutorial.content}
+            back={(old === "" ? url.pathname : old) + url.search}
+          />
+        )}
       </Page>
     )}`,
   );

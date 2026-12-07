@@ -223,6 +223,10 @@ export const room: Room = {
                   <div class="meta">Every chat with the AI helper.</div>
                 </li>
                 <li>
+                  <a href="/onboarding/admin">Tutorials</a>
+                  <div class="meta">Pop-ups shown once on a page, and the Tutorials list.</div>
+                </li>
+                <li>
                   <a href="/assistants/prompts">AI Prompts</a>
                   <div class="meta">
                     The instructions each AI helper is given, every version kept.

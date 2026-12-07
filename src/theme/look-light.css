@@ -899,6 +899,39 @@ blockquote {
   padding: var(--space-3);
 }
 
+/* The old site's tutorial pop-up: open as the page loads, in the middle, no dark cover, big words. */
+.modal.tutorial-pop-up {
+  display: flex;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  align-items: center;
+  justify-content: center;
+  padding: 1.75rem var(--space-2);
+  overflow: auto;
+  pointer-events: none;
+}
+
+.tutorial-pop-up .modal-dialog {
+  pointer-events: auto;
+}
+
+.tutorial-close {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-2) 0 0;
+}
+
+.tutorial-close .modal-close {
+  font-size: 1.5rem;
+  color: var(--color-heading);
+}
+
+.tutorial-big {
+  padding-block-start: 0;
+  font-size: 1.75em;
+}
+
 .modal-body .check {
   margin-block: var(--space-3);
 }

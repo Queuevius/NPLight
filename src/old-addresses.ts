@@ -22,6 +22,8 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/question_tokens$/, () => "/tokens/dropped/question"],
   [/^\/note_tokens$/, () => "/tokens/dropped/note"],
   [/^\/user_tutorials$/, () => "/onboarding/tutorials"],
+  [/^\/master_admin\/tutorials$/, () => "/onboarding/admin"],
+  [/^\/master_admin\/tutorials\/new$/, () => "/onboarding/admin/new"],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/wall$/, () => "/posts/wall"],
   [/^\/feed$/, () => "/posts/feed"],
@@ -83,6 +85,9 @@ export function answerOldAddresses(app: Hono, db: Database): void {
       }
     }
     if (!changed) return next();
-    return app.fetch(new Request(url, c.req.raw), c.env);
+    // The address as typed goes along, so a tutorial linked to it can pop up there.
+    const headers = new Headers(c.req.raw.headers);
+    headers.set("x-np-old-address", new URL(c.req.url).pathname);
+    return app.fetch(new Request(url, { method: c.req.method, headers }), c.env);
   });
 }
