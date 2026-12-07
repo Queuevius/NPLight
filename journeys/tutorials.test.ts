@@ -1,5 +1,5 @@
-// A master admin writes a tutorial on the old admin Tutorials pages; it pops up once for each
-// person on the page its link names, comes back when changed, and stays away when Show is off.
+// Tours: an admin writes one, a person finds it on /tutorials and walks it page by page with
+// the AI helper beside them; the AI helper also makes a tour for someone who asks.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -46,6 +46,100 @@ async function join(base: string, name: string): Promise<Person> {
   });
   return p;
 }
+
+test("tours walk people page by page, and the AI helper makes them", async () => {
+  const rig = await startRig();
+  const base = rig.a.url;
+  const db = openDatabase(rig.a.databaseUrl);
+  try {
+    const ada = await join(base, "ada");
+    const bea = await join(base, "bea");
+    const cid = await join(base, "cid");
+    const adaId = (
+      await db.sql<
+        { person_id: string }[]
+      >`select person_id from accounts_people where name = 'ada'`
+    )[0]?.person_id;
+    assert.ok(await setLevel(db, adaId ?? "", "master_admin"));
+    assert.ok((await open(base, ada, "/admin")).includes('href="/onboarding/tours/admin">Tours<'));
+    const made = await send(base, ada, "/onboarding/tours/admin", {
+      title: "Getting started",
+      steps:
+        "/groups | Here you find groups to join.\nnot an address\n/users/edit | Your settings.",
+      listed: "yes",
+    });
+    assert.match(made, /successfully%20created/);
+
+    // Bea finds it, searches, and starts it.
+    let page = await open(base, bea, "/tutorials");
+    assert.ok(page.includes("Getting started") && page.includes("(2 steps)"), "listed");
+    assert.ok((await open(base, bea, "/tutorials?q=groups")).includes("Getting started"), "found");
+    assert.ok(!(await open(base, bea, "/tutorials?q=zzzz")).includes("Getting started"), "search");
+    const [t] = await db.sql<{ id: string }[]>`select id from onboarding_tours`;
+    let to = await send(base, bea, `/onboarding/tours/${t?.id ?? ""}/start`, {});
+    assert.equal(to, "/groups", "starts on step 1's page");
+    page = await open(base, bea, "/groups");
+    assert.ok(
+      page.includes('class="tour-panel"') &&
+        /Step (<!-- -->)?1(<!-- -->)? of (<!-- -->)?2/.test(page),
+      "panel",
+    );
+    page = await open(base, bea, "/assistants/chat?sidebar=false&tour=yes");
+    assert.ok(page.includes("Here you find groups to join."), "the helper says the step");
+    to = await send(base, bea, "/assistants/send", {
+      body: "How do I join one?",
+      sidebar: "false",
+      tour: "yes",
+      thread: "",
+      post: "",
+    });
+    assert.match(to, /tour=yes/);
+    page = await open(base, bea, to.replace("#end", ""));
+    assert.ok(page.includes("Stand-in reply to: How do I join one?"), "answers during the tour");
+    assert.ok(!(await open(base, cid, "/groups")).includes("tour-panel"), "only Bea is on it");
+
+    to = await send(base, bea, "/onboarding/tour/next", {});
+    assert.equal(to, "/users/edit");
+    page = await open(base, bea, "/assistants/chat?sidebar=false&tour=yes");
+    assert.ok(page.includes("Your settings."), "step 2");
+    assert.ok(!page.includes("How do I join one?"), "step 2 starts a fresh chat view");
+    assert.equal(await send(base, bea, "/onboarding/tour/back", {}), "/groups");
+    await send(base, bea, "/onboarding/tour/next", {});
+    assert.equal(await send(base, bea, "/onboarding/tour/next", {}), "/tutorials?done=1", "Finish");
+    assert.ok(!(await open(base, bea, "/groups")).includes("tour-panel"), "tour over");
+
+    // The AI helper makes a tour for Bea; it is hers alone.
+    to = await send(base, bea, "/assistants/send", {
+      body: "Sure. [[TOUR Your Wall]]\n/wall | This is your Wall.\n/pictures | Your pictures.\n[[/TOUR]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, bea, to.replace("#end", ""));
+    const start = /action="\/onboarding\/tours\/([0-9a-z]{26})\/start" target="_top"/.exec(page);
+    assert.ok(start !== null, "Start tour button in the answer");
+    assert.ok(page.includes("Start tour"), "Start tour words");
+    assert.ok((await open(base, bea, "/tutorials")).includes("Made for you"), "listed for Bea");
+    assert.ok(!(await open(base, cid, "/tutorials")).includes("Your Wall"), "not for Cid");
+    assert.equal(
+      (
+        await fetch(base + `/onboarding/tours/${start?.[1] ?? ""}/start`, {
+          method: "POST",
+          redirect: "manual",
+          headers: { cookie: cookie(cid) },
+        })
+      ).status,
+      404,
+      "Cid can't start Bea's tour",
+    );
+    assert.equal(await send(base, bea, `/onboarding/tours/${start?.[1] ?? ""}/start`, {}), "/wall");
+    assert.equal(await send(base, bea, "/onboarding/tour/end", {}), "/tutorials");
+    assert.ok(!(await open(base, bea, "/wall")).includes("tour-panel"), "ended");
+  } finally {
+    await db.close();
+    await rig.stop();
+  }
+});
 
 test("tutorials pop up once on their page, as on the old site", async () => {
   const rig = await startRig();

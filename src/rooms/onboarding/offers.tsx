@@ -66,6 +66,205 @@ export function TutorialPopUp(props: { id: string; content: string; back: string
   );
 }
 
+// ---- Tours: a tutorial as a series of pages, each with words the AI helper says there. ----
+
+export type TourStep = { address: string; words: string };
+export type OnTour = {
+  tourId: string;
+  title: string;
+  n: number;
+  total: number;
+  address: string;
+  words: string;
+  // When the person reached this step, so the helper's chat shows only what was said since.
+  since: Date;
+};
+
+// The most steps a tour has, and the longest words for one step.
+const MAX_STEPS = 15;
+const MAX_WORDS = 1500;
+
+// The site's main pages, by the addresses people know, for the AI helper making tours.
+export const SITE_PAGES: [string, string][] = [
+  ["/posts", "Home: search posts (Subjects, Problems, Ideas and more) and #tags"],
+  ["/posts/new", "Write a post: a Subject, Problem, Idea, Have, Want, Quick Share and others"],
+  ["/geo_maxing_posts", "The world map: ideas pinned to places (geomaxing)"],
+  ["/wall", "Your Wall: your profile, your posts, posts you liked"],
+  ["/feed", "Your Feed: posts from friends and what you follow"],
+  ["/friends", "Your friends"],
+  ["/friend_request", "Friend requests to answer"],
+  ["/conversations", "Messages with other people"],
+  ["/about", "Your About details: about you, location, profile picture"],
+  ["/pictures", "Your picture album"],
+  ["/impacts", "Impacts: badges for what you've done"],
+  ["/posts/have", "Things you have to offer (Have posts)"],
+  ["/posts/want", "Things you want (Want posts)"],
+  ["/tracking", "Posts you track, to hear when they change"],
+  ["/debate_tokens", "Your debate tokens: arguments you added inside posts"],
+  ["/question_tokens", "Your question tokens: questions you added inside posts"],
+  ["/note_tokens", "Your note tokens: notes you added inside posts"],
+  ["/users/edit", "Settings: your updates, time zone, name, email, password, devices"],
+  ["/notifications", "Notifications"],
+  ["/groups", "Find groups, ask to join, flag a group"],
+  ["/groups/new", "Start a new group"],
+  ["/time_bank", "Time Bank: trade time with others"],
+  ["/gigs", "Time gigs: jobs people offer for time credit"],
+  ["/gigs/new", "Offer a time gig"],
+  ["/ai", "The AI helper's full page with past chats"],
+  ["/tutorials", "Find tours like this one"],
+];
+
+// What the AI helper is told about making tours, added to its instructions for signed-in people.
+export function tourHow(): string {
+  const pages = SITE_PAGES.map(([a, d]) => `${a} - ${d}`).join("\n");
+  return (
+    "\n\nYou can make the person a guided tour of Needpedia when they ask how to do something or" +
+    " ask for a tutorial. They then move from page to page, and on each page you say that step's" +
+    " words beside it. To make one, put this in your answer exactly, one step a line:\n" +
+    "[[TOUR Title of the tour]]\n/address | What to look at or do on this page, in a few plain" +
+    " sentences.\n/another-address | The next step's words.\n[[/TOUR]]\n" +
+    `Use at most ${MAX_STEPS} steps, and only these pages (a post's own page is /posts/NUMBER):\n` +
+    pages +
+    "\nOutside the tour block, say one short line that the tour is ready to start."
+  );
+}
+
+// Steps from lines of "address | words". Bad lines are left out.
+export function stepsFrom(lines: string): TourStep[] {
+  const out: TourStep[] = [];
+  for (const line of lines.split("\n")) {
+    const at = line.indexOf("|");
+    const address = (at < 0 ? line : line.slice(0, at)).trim();
+    const words = at < 0 ? "" : line.slice(at + 1).trim();
+    if (!address.startsWith("/") || address.startsWith("//") || address.length > 300) continue;
+    if (/\s/.test(address)) continue;
+    out.push({ address, words: words.slice(0, MAX_WORDS) });
+    if (out.length >= MAX_STEPS) break;
+  }
+  return out;
+}
+
+// A tour the AI helper wrote in its answer, and the answer without it; null when it wrote none.
+export function tourFromAnswer(
+  answer: string,
+): { title: string; steps: TourStep[]; rest: string } | null {
+  const m = /\[\[TOUR([^\]]*)\]\]([\s\S]*?)\[\[\/TOUR\]\]/.exec(answer);
+  if (m === null) return null;
+  const steps = stepsFrom(m[2] ?? "");
+  if (steps.length === 0) return null;
+  const title = (m[1] ?? "").trim().slice(0, 150) || "Your tour";
+  const rest = (answer.slice(0, m.index) + answer.slice(m.index + m[0].length)).trim();
+  return { title, steps, rest };
+}
+
+// Saves a tour. A person's own tour (from the AI helper) is unlisted and only theirs.
+export async function makeTour(
+  db: Database,
+  t: { title: string; steps: TourStep[]; listed: boolean; personId: string | null; madeBy: string },
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into onboarding_tours (id, title, listed, person_id, made_by)
+    values (${id}, ${t.title}, ${t.listed}, ${t.personId}, ${t.madeBy})
+  `;
+  for (const [i, st] of t.steps.entries()) {
+    await db.sql`
+      insert into onboarding_tour_steps (tour_id, n, address, words)
+      values (${id}, ${i + 1}, ${st.address}, ${st.words})
+    `;
+  }
+  return id;
+}
+
+// The step of the tour a person is on now, or null when they are on none.
+export async function tourStepFor(db: Database, personId: string): Promise<OnTour | null> {
+  const rows = await db.sql<
+    {
+      tour_id: string;
+      title: string;
+      n: number;
+      total: number;
+      address: string;
+      words: string;
+      since: Date;
+    }[]
+  >`
+    select o.tour_id, t.title, s.n, s.address, s.words, o.since,
+      (select count(*)::int from onboarding_tour_steps a where a.tour_id = o.tour_id) as total
+    from onboarding_on_tour o
+      join onboarding_tours t on t.id = o.tour_id
+      join onboarding_tour_steps s on s.tour_id = o.tour_id and s.n = o.step
+    where o.person_id = ${personId}
+  `;
+  const r = rows[0];
+  return r === undefined
+    ? null
+    : {
+        tourId: r.tour_id,
+        title: r.title,
+        n: r.n,
+        total: r.total,
+        address: r.address,
+        words: r.words,
+        since: r.since,
+      };
+}
+
+// What the AI helper is told about the step the person is on, so it can explain it.
+export function tourContext(step: OnTour | null): string {
+  if (step === null) return "";
+  return (
+    `\n\nThe person is on your guided tour "${step.title}", step ${step.n} of ${step.total}, ` +
+    `on the page ${step.address}. You told them: ${step.words}\nHelp them with this step.`
+  );
+}
+
+// The panel beside every page while someone is on a tour: the AI helper's chat, which says the
+// step's words, with Back, Next and End tour.
+export function TourPanel(props: { step: OnTour; here: string }) {
+  const s = props.step;
+  const away = props.here !== s.address.split("?")[0];
+  return (
+    <aside class="tour-panel" aria-label="Tour">
+      <div class="tour-head">
+        <b>{s.title}</b>
+        <span class="meta">
+          Step {s.n} of {s.total}
+        </span>
+      </div>
+      <div class="tour-buttons">
+        {s.n > 1 ? (
+          <form method="post" action="/onboarding/tour/back">
+            <button class="button button-plain" type="submit">
+              Back
+            </button>
+          </form>
+        ) : null}
+        {away ? (
+          <a class="button button-main" href={s.address}>
+            Go to this step
+          </a>
+        ) : null}
+        <form method="post" action="/onboarding/tour/next">
+          <button class="button button-main" type="submit">
+            {s.n < s.total ? "Next" : "Finish"}
+          </button>
+        </form>
+        <form method="post" action="/onboarding/tour/end">
+          <button class="as-link text-danger" type="submit">
+            End tour
+          </button>
+        </form>
+      </div>
+      <iframe
+        class="tour-chat"
+        src="/assistants/chat?sidebar=false&tour=yes#end"
+        title="AI helper"
+      />
+    </aside>
+  );
+}
+
 // Only an address on this site, never somewhere else.
 function local(address: string): string {
   return address.startsWith("/") && !address.startsWith("//") ? address : "/posts";
@@ -84,6 +283,8 @@ export const room: Room = {
       const p = event.data["person"];
       if (typeof p !== "string") return;
       await kit.db.sql`delete from onboarding_seen where person_id = ${p}`;
+      await kit.db.sql`delete from onboarding_on_tour where person_id = ${p}`;
+      await kit.db.sql`delete from onboarding_tours where person_id = ${p}`;
     });
     router.get("/tutorials", (c) =>
       personScreen(c, kit, "Tutorials", "/user_tutorials", async () => {
@@ -291,6 +492,296 @@ export const room: Room = {
       await kit.db.sql`delete from onboarding_tutorials where id = ${id}`;
       return c.redirect(
         `/onboarding/admin?note=${encodeURIComponent("Tutorial was successfully destroyed.")}`,
+        303,
+      );
+    });
+
+    // ---- Tours ----
+    // Find a tour: every listed tour, and the ones the AI helper made for you, with Start.
+    router.get("/tours", async (c) => {
+      const me = (await actorOf(kit.db, c)).personId;
+      const q = (c.req.query("q") ?? "").trim().slice(0, 100);
+      const like = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+      const rows = await kit.db.sql<
+        { id: string; title: string; listed: boolean; steps: number; first: string }[]
+      >`
+        select t.id, t.title, t.listed,
+          (select count(*)::int from onboarding_tour_steps s where s.tour_id = t.id) as steps,
+          coalesce((select s.words from onboarding_tour_steps s where s.tour_id = t.id and s.n = 1), '')
+            as first
+        from onboarding_tours t
+        where (t.listed or t.person_id = ${me ?? ""})
+          and (${q} = '' or t.title ilike ${like} or exists (
+            select 1 from onboarding_tour_steps s where s.tour_id = t.id and s.words ilike ${like}))
+        order by t.listed, t.at desc limit 200
+      `;
+      const Row = (t: (typeof rows)[number]) => (
+        <li class="tour-item">
+          <div>
+            <b>{t.title}</b> <span class="meta">({t.steps} steps)</span>
+            <div class="meta">{t.first.length > 160 ? t.first.slice(0, 160) + "..." : t.first}</div>
+          </div>
+          {me === null ? (
+            <a class="button button-plain" href="/accounts/sign-in">
+              Log in to start
+            </a>
+          ) : (
+            <form method="post" action={`/onboarding/tours/${t.id}/start`}>
+              <button class="button button-main" type="submit">
+                Start
+              </button>
+            </form>
+          )}
+        </li>
+      );
+      const mine = rows.filter((t) => !t.listed);
+      const listed = rows.filter((t) => t.listed);
+      const body = (
+        <div class="tours-page">
+          <h1>Tutorials</h1>
+          <p>
+            Each tutorial walks you around Needpedia page by page, with the AI helper beside you
+            explaining. Can't find one? Ask the AI helper (the assistant button at the top) for any
+            tutorial you want, and it will make one for you.
+          </p>
+          <form class="search" method="get" action="/tutorials">
+            <input
+              name="q"
+              type="search"
+              value={q}
+              placeholder="Search tutorials"
+              aria-label="Search tutorials"
+            />
+            <button class="button button-main" type="submit">
+              Search
+            </button>
+          </form>
+          {mine.length === 0 ? null : (
+            <>
+              <h4>Made for you</h4>
+              <ul class="tour-list">{mine.map(Row)}</ul>
+            </>
+          )}
+          <h4>Tutorials</h4>
+          {listed.length === 0 ? (
+            <p class="meta">{q === "" ? "No tutorials yet." : "No tutorials match."}</p>
+          ) : (
+            <ul class="tour-list">{listed.map(Row)}</ul>
+          )}
+        </div>
+      );
+      return screen(c, kit, "Tutorials", body);
+    });
+
+    // Start a tour: step 1, on its page.
+    router.post("/tours/:id/start", async (c) => {
+      const me = (await actorOf(kit.db, c)).personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const ok = await kit.db.sql`
+        select 1 from onboarding_tours where id = ${id} and (listed or person_id = ${me})
+      `;
+      if (ok.length === 0) return c.notFound();
+      await kit.db.sql`delete from onboarding_on_tour where person_id = ${me}`;
+      await kit.db
+        .sql`insert into onboarding_on_tour (person_id, tour_id, step) values (${me}, ${id}, 1)`;
+      const step = await tourStepFor(kit.db, me);
+      return c.redirect(step === null ? "/tutorials" : local(step.address), 303);
+    });
+
+    // Back, Next (Finish on the last step) and End tour.
+    const move = async (c: Context, by: number) => {
+      const me = (await actorOf(kit.db, c)).personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const now = await tourStepFor(kit.db, me);
+      if (now === null) return c.redirect("/tutorials", 303);
+      const to = now.n + by;
+      if (to > now.total) {
+        await kit.db.sql`delete from onboarding_on_tour where person_id = ${me}`;
+        return c.redirect(`/tutorials?done=1`, 303);
+      }
+      await kit.db.sql`
+        update onboarding_on_tour set step = ${Math.max(1, to)}, since = clock_timestamp()
+        where person_id = ${me}
+      `;
+      const step = await tourStepFor(kit.db, me);
+      return c.redirect(step === null ? "/tutorials" : local(step.address), 303);
+    };
+    router.post("/tour/next", (c) => move(c, 1));
+    router.post("/tour/back", (c) => move(c, -1));
+    router.post("/tour/end", async (c) => {
+      const me = (await actorOf(kit.db, c)).personId;
+      if (me !== null) await kit.db.sql`delete from onboarding_on_tour where person_id = ${me}`;
+      return c.redirect("/tutorials", 303);
+    });
+
+    // Admins' tours: write listed tours for /tutorials. One step a line: address | words.
+    const listedTours = async () =>
+      kit.db.sql<{ id: string; title: string; listed: boolean; steps: string }[]>`
+        select t.id, t.title, t.listed,
+          coalesce((select string_agg(s.address || ' | ' || s.words, E'\n' order by s.n)
+            from onboarding_tour_steps s where s.tour_id = t.id), '') as steps
+        from onboarding_tours t where t.made_by = 'admin' order by t.at desc limit 500
+      `;
+    const TourForm = (props: {
+      t: { id: string; title: string; listed: boolean; steps: string } | null;
+    }) => (
+      <form
+        method="post"
+        action={
+          props.t === null ? "/onboarding/tours/admin" : `/onboarding/tours/admin/${props.t.id}`
+        }
+      >
+        <Field label="Title" name="title" value={props.t?.title ?? ""} />
+        <label for="field-steps">Steps</label>
+        <textarea id="field-steps" class="form-box" name="steps" rows={12}>
+          {props.t?.steps ?? ""}
+        </textarea>
+        <p class="meta">
+          One step a line: the page's address, a | mark, then what the AI helper says there. For
+          example: /groups | This is where you find groups to join.
+        </p>
+        <Check
+          label="Listed on /tutorials"
+          name="listed"
+          checked={props.t === null ? true : props.t.listed}
+        />
+        <button class="button button-main" type="submit">
+          {props.t === null ? "Create Tour" : "Update Tour"}
+        </button>
+      </form>
+    );
+
+    router.get("/tours/admin", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const rows = await listedTours();
+      const note = c.req.query("note");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          {note === undefined ? null : <p class="notice">{note.slice(0, 200)}</p>}
+          <div class="admin-head">
+            <h1>Tours</h1>
+            <a class="button button-main" href="/onboarding/tours/admin/new">
+              New tour
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Steps</th>
+                <th>Listed</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((t) => (
+                <tr>
+                  <td>{t.title}</td>
+                  <td>{t.steps === "" ? 0 : t.steps.split("\n").length}</td>
+                  <td>{t.listed ? "true" : "false"}</td>
+                  <td>
+                    <a href={`/onboarding/tours/admin/${t.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/onboarding/tours/admin/${t.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "Tours", body);
+    });
+
+    router.get("/tours/admin/new", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/onboarding/tours/admin">Tours</a>
+          </p>
+          <h1>New Tour</h1>
+          <TourForm t={null} />
+        </>
+      );
+      return screen(c, kit, "New Tour", body);
+    });
+
+    router.get("/tours/admin/:id/edit", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const t = (await listedTours()).find((r) => r.id === c.req.param("id"));
+      if (t === undefined) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/onboarding/tours/admin">Tours</a>
+          </p>
+          <h1>Edit Tour</h1>
+          <TourForm t={t} />
+        </>
+      );
+      return screen(c, kit, "Edit Tour", body);
+    });
+
+    const saveTour = async (c: Context, id: string | null) => {
+      if (!(await may(c))) return c.notFound();
+      const form = await c.req.parseBody();
+      const back = (note: string) =>
+        c.redirect(`/onboarding/tours/admin?note=${encodeURIComponent(note)}`, 303);
+      const rawTitle = text(form, "title").trim().slice(0, 150);
+      const rawSteps = text(form, "steps").slice(0, 30000);
+      if (rawTitle === "") return back("Title can't be blank");
+      const checked = await kit.doorIn.takeIn(`${rawTitle}\n${rawSteps}`, "site");
+      if (!checked.ok) return back("That tour has words that are not allowed.");
+      const [title = "", ...rest] = checked.text.split("\n");
+      const steps = stepsFrom(rest.join("\n"));
+      if (steps.length === 0) return back("A tour needs at least one step: /address | words");
+      const listed = form["listed"] !== undefined && form["listed"] !== "";
+      if (id !== null) {
+        await kit.db.sql`delete from onboarding_tours where id = ${id} and made_by = 'admin'`;
+      }
+      const made = await makeTour(kit.db, {
+        title,
+        steps,
+        listed,
+        personId: null,
+        madeBy: "admin",
+      });
+      if (id !== null) {
+        // Keep anyone on the old tour on the same step of the new one.
+        await kit.db.sql`update onboarding_on_tour set tour_id = ${made} where tour_id = ${id}`;
+      }
+      return back(
+        id === null ? "Tour was successfully created." : "Tour was successfully updated.",
+      );
+    };
+    router.post("/tours/admin", (c) => saveTour(c, null));
+    router.post("/tours/admin/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveTour(c, id) : c.notFound();
+    });
+    router.post("/tours/admin/:id/destroy", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await kit.db.sql`delete from onboarding_tours where id = ${id} and made_by = 'admin'`;
+      return c.redirect(
+        `/onboarding/tours/admin?note=${encodeURIComponent("Tour was successfully destroyed.")}`,
         303,
       );
     });

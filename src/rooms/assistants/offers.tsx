@@ -14,6 +14,17 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, screen } from "../accounts/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
+import {
+  makeTour,
+  tourContext,
+  tourFromAnswer,
+  tourHow,
+  tourStepFor,
+  type OnTour,
+} from "../onboarding/offers.tsx";
+
+// How a tour the helper made shows in its answer: a Start button in place of this mark.
+const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
 
 // Credits each new holder starts with, as the old site gave (its USER and GUEST counts).
 export const PERSON_CREDITS = 4000;
@@ -139,17 +150,22 @@ function when(d: Date): string {
 }
 
 // The address a chat page goes back to, keeping where it was opened from.
-type Where = { inBar: boolean; post: string };
+type Where = { inBar: boolean; post: string; tour: boolean };
 
 function whereOf(get: (k: string) => string | undefined): Where {
   const post = get("post") ?? "";
-  return { inBar: get("sidebar") === "false", post: /^[0-9a-z]{1,30}$/.test(post) ? post : "" };
+  return {
+    inBar: get("sidebar") === "false",
+    post: /^[0-9a-z]{1,30}$/.test(post) ? post : "",
+    tour: get("tour") === "yes",
+  };
 }
 
 function chatAddress(w: Where, threadId: string | null, extra = ""): string {
   const q = new URLSearchParams();
   if (w.inBar) q.set("sidebar", "false");
   if (w.post !== "") q.set("post", w.post);
+  if (w.tour) q.set("tour", "yes");
   if (threadId !== null) q.set("thread", threadId);
   const s = q.toString();
   const base = w.inBar ? "/assistants/chat" : "/assistants";
@@ -165,11 +181,45 @@ function Chat(props: {
   credits: number;
   note: string;
   blocked: string | undefined;
+  tour?: OnTour | null;
 }) {
+  const said = (body: string) => {
+    const m = START_MARK.exec(body);
+    if (m === null) return body;
+    return (
+      <>
+        {body.replace(START_MARK, "").trim()}
+        <form method="post" action={`/onboarding/tours/${m[1] ?? ""}/start`} target="_top">
+          <button class="button button-main" type="submit">
+            Start tour
+          </button>
+        </form>
+      </>
+    );
+  };
+  const step = props.tour ?? null;
   return (
     <div class="chat">
       <div class="chat-log">
-        {props.messages.length === 0 ? (
+        {step === null ? null : (
+          <p class="chat-message chat-assistant tour-words">
+            <b>
+              Step {step.n} of {step.total}:
+            </b>{" "}
+            {step.words}
+          </p>
+        )}
+        {step !== null ? (
+          props.messages
+            .filter((m) => m.at.getTime() >= step.since.getTime())
+            .map((m) => (
+              <p
+                class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}
+              >
+                {m.role === "user" ? m.body : said(m.body)}
+              </p>
+            ))
+        ) : props.messages.length === 0 ? (
           <p class="chat-message chat-assistant">
             Hi! I'm {props.helper}, Needpedia's AI helper. Ask me anything about Needpedia, or about
             a problem you'd like to work on.
@@ -177,7 +227,7 @@ function Chat(props: {
         ) : (
           props.messages.map((m) => (
             <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
-              {m.body}
+              {m.role === "user" ? m.body : said(m.body)}
             </p>
           ))
         )}
@@ -192,6 +242,7 @@ function Chat(props: {
           <Hidden name="thread" value={props.thread?.id ?? ""} />
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
+          <Hidden name="tour" value={props.where.tour ? "yes" : ""} />
           <TextArea label="Message" name="body" quiet />
           <Button label="Send" />
         </form>
@@ -265,6 +316,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       credits={await creditsOf(kit.db, h)}
       note={kit.ai === null ? "The AI helper is switched off on this copy." : ""}
       blocked={c.req.query("blocked")}
+      tour={where.tour && h.personId !== null ? await tourStepFor(kit.db, h.personId) : null}
     />
   );
   return { h, threads, thread, chat };
@@ -318,7 +370,7 @@ export const room: Room = {
         );
         return screen(c, kit, "AI helper", body, { bare: true });
       }
-      const where: Where = { inBar: false, post: "" };
+      const where: Where = { inBar: false, post: "", tour: false };
       const { threads, thread, chat } = await chatParts(c, kit, where);
       const body = (
         <div class="chatbot chat-page">
@@ -377,8 +429,11 @@ export const room: Room = {
         insert into assistants_messages (id, thread_id, role, body, ip)
         values (${newId()}, ${thread.id}, 'user', ${checked.text}, ${ip})`;
       const past = (await messagesOf(kit.db, thread.id)).slice(-KEEP_MESSAGES);
+      const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
       const system =
-        (await instructionsFor(kit.db, kind.helper)) + (await postContext(kit, c, where.post));
+        (await instructionsFor(kit.db, kind.helper)) +
+        (await postContext(kit, c, where.post)) +
+        (h.personId === null ? "" : tourHow() + tourContext(onTour));
       let answer = "";
       let written = 0;
       try {
@@ -399,6 +454,18 @@ export const room: Room = {
         return back(
           `note=${encodeURIComponent("The AI helper did not answer. Please try again.")}`,
         );
+      }
+      // A tour in the answer is saved for this person, and shows as a Start tour button.
+      const made = h.personId === null ? null : tourFromAnswer(answer);
+      if (made !== null && h.personId !== null) {
+        const tourId = await makeTour(kit.db, {
+          title: made.title,
+          steps: made.steps,
+          listed: false,
+          personId: h.personId,
+          madeBy: "ai",
+        });
+        answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)

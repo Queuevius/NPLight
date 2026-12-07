@@ -4527,3 +4527,82 @@ a.side-item.active {
 .settings-now {
   display: block;
 }
+
+/* A guided tour: the AI helper's chat beside the page, with Back, Next and End tour. */
+.tour-panel {
+  position: fixed;
+  inset-block: 70px 1rem;
+  inset-inline-end: 1rem;
+  z-index: 40;
+  inline-size: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-card);
+  border: 1px solid var(--color-line);
+  border-radius: 0.3rem;
+  box-shadow: var(--shadow-menu);
+}
+
+.tour-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.tour-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tour-chat {
+  flex: 1;
+  inline-size: 100%;
+  border: 0;
+}
+
+.tour-words {
+  font-size: 1.1em;
+}
+
+.tour-list {
+  list-style: none;
+  padding: 0;
+}
+
+.tour-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.tours-page {
+  max-inline-size: 800px;
+  margin-inline: auto;
+}
+
+/* The page moves over so the tour's panel doesn't cover it. */
+body:has(.tour-panel) main {
+  margin-inline-end: 370px;
+}
+
+@media (max-width: 700px) {
+  body:has(.tour-panel) main {
+    margin-inline-end: 0;
+    padding-block-end: 46vh;
+  }
+
+  .tour-panel {
+    inset-block: auto 0;
+    inset-inline: 0;
+    inline-size: auto;
+    block-size: 45vh;
+    border-radius: 0;
+  }
+}

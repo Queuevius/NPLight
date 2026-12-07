@@ -227,6 +227,12 @@ export const room: Room = {
                   <div class="meta">Pop-ups shown once on a page, and the Tutorials list.</div>
                 </li>
                 <li>
+                  <a href="/onboarding/tours/admin">Tours</a>
+                  <div class="meta">
+                    Tutorials as a series of pages, with the AI helper explaining each one.
+                  </div>
+                </li>
+                <li>
                   <a href="/assistants/prompts">AI Prompts</a>
                   <div class="meta">
                     The instructions each AI helper is given, every version kept.

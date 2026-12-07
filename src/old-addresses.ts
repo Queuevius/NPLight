@@ -23,6 +23,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/note_tokens$/, () => "/tokens/dropped/note"],
   [/^\/user_tutorials$/, () => "/onboarding/tutorials"],
   [/^\/master_admin\/tutorials$/, () => "/onboarding/admin"],
+  [/^\/tutorials$/, () => "/onboarding/tours"],
   [/^\/master_admin\/tutorials\/new$/, () => "/onboarding/admin/new"],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/wall$/, () => "/posts/wall"],

@@ -12,7 +12,7 @@ import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
 import { chatMenu, personScreen, profileSidebar } from "../messages/offers.tsx";
 import { toPostHtml } from "../../core/post-text/offers.ts";
-import { TutorialPopUp, tutorialFor } from "../onboarding/offers.tsx";
+import { TourPanel, TutorialPopUp, tourStepFor, tutorialFor } from "../onboarding/offers.tsx";
 
 // A full name as typed, with runs of spaces made one, or null when it can't be one.
 export function cleanName(raw: string): string | null {
@@ -395,6 +395,8 @@ export async function screen(
   const old = c.req.header("x-np-old-address") ?? "";
   const tutorial =
     who === null ? null : await tutorialFor(kit.db, who.personId, [url.pathname, old]);
+  // A guided tour the person is on: the AI helper beside the page, saying this step's words.
+  const tour = who === null ? null : await tourStepFor(kit.db, who.personId);
   return c.html(
     `<!doctype html>${(
       <Page
@@ -405,6 +407,7 @@ export async function screen(
         bare={opts.bare === true}
       >
         {body}
+        {tour === null ? null : <TourPanel step={tour} here={old === "" ? url.pathname : old} />}
         {tutorial === null ? null : (
           <TutorialPopUp
             id={tutorial.id}
