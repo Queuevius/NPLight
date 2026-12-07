@@ -7,8 +7,8 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Hidden, Icon } from "../../theme/offers.tsx";
-import { nameOf, peopleMatching, screen } from "../accounts/offers.tsx";
+import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
+import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 
 const PER_PAGE = 12;
@@ -238,10 +238,35 @@ export async function profileSidebar(
       <div class="side-body">
         <div class="side-face">
           <span class="side-picture">
-            <Icon name="user" label="Avatar" />
+            <PersonPicture personId={personId} cls="side-face-picture" onWall />
+            {mine ? (
+              <a class="side-camera" href="#update-profile-image" title="Update Profile Image">
+                <Icon name="bi-camera" label="Update Profile Image" />
+              </a>
+            ) : null}
           </span>
           <h4>{name}</h4>
         </div>
+        {mine ? (
+          <Modal id="update-profile-image" title="Update Profile Image">
+            <form method="post" action="/accounts/picture" enctype="multipart/form-data">
+              <div class="form-group">
+                <input
+                  id="field-profile_image"
+                  name="profile_image"
+                  type="file"
+                  accept="image/jpeg, image/png"
+                  aria-label="Profile image"
+                />
+              </div>
+              <div class="modal-footer">
+                <button class="button button-main" type="submit">
+                  Submit
+                </button>
+              </div>
+            </form>
+          </Modal>
+        ) : null}
         {await connectionButtons(db, viewerId, personId)}
         <div class="side-list">
           <details class="side-friends">
@@ -343,7 +368,7 @@ export async function chatMenu(db: Database, personId: string): Promise<Child> {
           {chats.slice(0, 20).map((ch) => (
             <a class="chat-entry" href={`/messages/c/${ch.id}`}>
               <span class="chat-face">
-                <Icon name="user" />
+                <PersonPicture personId={ch.otherId} />
               </span>
               <span class="chat-words">
                 <b>{ch.other}</b>
@@ -373,7 +398,7 @@ async function membersOf(db: Database, conversationId: string): Promise<string[]
 function Message(props: { item: Item; mine: boolean }) {
   const face = (
     <span class="chat-face big">
-      <Icon name="user" />
+      <PersonPicture personId={props.item.personId} />
     </span>
   );
   const hour = <div class="chat-hour">{hourOf(props.item.at)}</div>;
@@ -442,7 +467,7 @@ async function conversationsPage(c: Context, kit: Kit, actor: Actor, openId: str
                     href={`/messages/c/${ch.id}`}
                   >
                     <span class="chat-face">
-                      <Icon name="user" />
+                      <PersonPicture personId={ch.otherId} />
                     </span>
                     <span class="name">{ch.other}</span>
                     <span class={ch.unread ? "unread" : ""}></span>
@@ -538,7 +563,7 @@ async function friendCard(db: Database, viewerId: string | null, person: Person)
   return (
     <div class="friend-card">
       <span class="friend-picture">
-        <Icon name="user" />
+        <PersonPicture personId={person.personId} />
       </span>
       <h5>
         <a href={wallOf(person.personId)}>{person.name}</a>
@@ -759,7 +784,7 @@ export const room: Room = {
             {shown.map((r) => (
               <div class="friend-card">
                 <span class="friend-picture">
-                  <Icon name="user" />
+                  <PersonPicture personId={r.asker_id} />
                 </span>
                 <h5>
                   <a href={`/posts/feed?uuid=${r.asker_id}`}>{r.name ?? ""}</a>

@@ -5,6 +5,7 @@ import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { visitorId, whoIs } from "../../core/auth/offers.ts";
+import { newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
@@ -12,6 +13,64 @@ import { actingGroup, groupsOf } from "../groups/offers.tsx";
 import { chatMenu } from "../messages/offers.tsx";
 
 export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
+
+// The old site's pictures for someone with no picture of their own. On their Wall: a man in a
+// suit (its img_avatar picture). Everywhere else: a grey square with a white head (profile).
+const SUIT_FACE = [
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500">',
+  '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">',
+  '<stop offset="0" stop-color="#4c8daf"/><stop offset="1" stop-color="#2f6c86"/></linearGradient></defs>',
+  '<rect width="500" height="500" fill="url(#g)"/>',
+  '<path d="M 320 80 L 500 260 V 500 H 330 V 300 Z" fill="#275d71" opacity="0.8"/>',
+  '<path d="M 30 500 C 40 420 60 380 100 365 L 185 330 H 315 L 400 365 C 440 380 460 420 470 500 Z" fill="#555"/>',
+  '<path d="M 180 326 H 320 L 300 425 L 250 500 L 200 425 Z" fill="#fff"/>',
+  '<path d="M 185 250 H 315 V 326 L 250 372 L 185 326 Z" fill="#fdd2a8"/>',
+  '<path d="M 222 383 L 250 372 L 278 383 L 270 408 H 230 Z M 232 408 H 268 L 280 500 H 220 Z" fill="#a458a2"/>',
+  '<path d="M 180 328 L 140 346 L 162 418 L 146 430 L 232 500 H 245 L 200 412 Z" fill="#484848"/>',
+  '<path d="M 320 328 L 360 346 L 338 418 L 354 430 L 268 500 H 255 L 300 412 Z" fill="#484848"/>',
+  '<ellipse cx="155" cy="215" rx="15" ry="32" fill="#fdd2a8"/>',
+  '<ellipse cx="345" cy="215" rx="15" ry="32" fill="#fdd2a8"/>',
+  '<path d="M 158 185 C 158 95 342 95 342 185 C 342 255 318 298 282 314 C 262 322 238 322 218 314',
+  ' C 182 298 158 255 158 185 Z" fill="#fdd2a8"/>',
+  '<path d="M 152 200 C 140 110 185 66 250 66 C 318 66 362 108 348 200 L 336 175 C 330 158 318 150 300 155',
+  ' C 270 165 235 150 210 128 C 185 140 170 165 165 200 Z" fill="#454545"/>',
+  "</svg>",
+].join("");
+const GREY_FACE = [
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">',
+  '<rect width="400" height="400" fill="#c5c5c5"/>',
+  '<ellipse cx="200" cy="540" rx="185" ry="240" fill="#fff"/>',
+  '<circle cx="200" cy="172" r="128" fill="#c5c5c5"/><circle cx="200" cy="172" r="116" fill="#fff"/>',
+  "</svg>",
+].join("");
+
+// The address of a person's picture: their own, or the old site's picture for none.
+export function pictureAddress(personId: string, onWall = false): string {
+  return `/accounts/picture/${encodeURIComponent(personId)}${onWall ? "?wall=1" : ""}`;
+}
+
+// A person's picture, for any page that shows people.
+export function PersonPicture(props: { personId: string; cls?: string; onWall?: boolean }) {
+  return (
+    <img
+      class={props.cls ?? "person-picture"}
+      src={pictureAddress(props.personId, props.onWall === true)}
+      alt="Avatar"
+      loading="lazy"
+    />
+  );
+}
+
+// The biggest picture kept, as on the old site's other picture boxes.
+const MAX_PICTURE_BYTES = 5 * 1024 * 1024;
+
+// The kind of picture file, read from its first bytes, or null when it is not JPEG or PNG.
+function pictureType(bytes: Uint8Array): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+    return "image/png";
+  return null;
+}
 
 // The public name of a person, or null when they have none.
 export async function nameOf(db: Database, personId: string): Promise<string | null> {
@@ -457,6 +516,54 @@ export const room: Room = {
     router.post("/sign-out", async (c) => {
       await kit.auth.signOut(c);
       return c.redirect("/posts", 303);
+    });
+
+    // A person's picture. Anyone may see it, as on the old site. With none, the old default.
+    router.get("/picture/:personId", async (c) => {
+      const rows = await kit.db.sql<{ file_key: string }[]>`
+        select file_key from accounts_pictures where person_id = ${c.req.param("personId")}
+      `;
+      const key = rows[0]?.file_key;
+      const file = key === undefined ? null : await kit.files.get(key);
+      const tag = `"${file === null ? (c.req.query("wall") === "1" ? "suit" : "grey") : key}"`;
+      const head = { etag: tag, "cache-control": "no-cache" };
+      if (c.req.header("if-none-match") === tag) return c.body(null, 304, head);
+      if (file !== null) {
+        return c.body(new Uint8Array(file.bytes), 200, { ...head, "content-type": file.type });
+      }
+      const face = c.req.query("wall") === "1" ? SUIT_FACE : GREY_FACE;
+      return c.body(face, 200, { ...head, "content-type": "image/svg+xml" });
+    });
+
+    // Update Profile Image: the picture from the Wall's camera button. Back to the Wall after.
+    router.post("/picture", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "accounts.edit-profile", { ownerId: me, members: [] })) {
+        return c.redirect("/posts/wall", 303);
+      }
+      const form = await c.req.parseBody();
+      const f = form["profile_image"];
+      if (!(f instanceof File) || f.size === 0) return c.redirect("/posts/wall", 303);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const type = pictureType(bytes);
+      if (f.size > MAX_PICTURE_BYTES || type === null) {
+        const why = "Profile image must be a JPEG or PNG picture of 5 MB or less";
+        return c.redirect(`/posts/wall?note=${encodeURIComponent(why)}`, 303);
+      }
+      const old = await kit.db.sql<{ file_key: string }[]>`
+        select file_key from accounts_pictures where person_id = ${me}
+      `;
+      const key = `accounts/${me}/${newId()}`;
+      await kit.files.put(key, { bytes, type });
+      await kit.db.sql`delete from accounts_pictures where person_id = ${me}`;
+      await kit.db.sql`
+        insert into accounts_pictures (person_id, file_key, file_type) values (${me}, ${key}, ${type})
+      `;
+      for (const o of old) await kit.files.remove(o.file_key);
+      const done = encodeURIComponent("Your profile image has been changed");
+      return c.redirect(`/posts/wall?note=${done}`, 303);
     });
   },
 };

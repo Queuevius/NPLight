@@ -5,7 +5,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
-import { nameOf, peopleMatching, screen } from "../accounts/offers.tsx";
+import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
 import { postsOfGroup } from "../posts/offers.tsx";
 import { topicsSection } from "../topics/offers.tsx";
 import { tasksSection } from "../task-cards/offers.tsx";
@@ -799,7 +799,7 @@ export const room: Room = {
                 {invitable.map((p) => (
                   <li>
                     <span class="person-dot">
-                      <Icon name="user" />
+                      <PersonPicture personId={p.personId} />
                     </span>
                     <div>
                       <h5>{p.name}</h5>
@@ -826,7 +826,7 @@ export const room: Room = {
                 {asking.map((m) => (
                   <li>
                     <span class="person-dot">
-                      <Icon name="user" />
+                      <PersonPicture personId={m.personId} />
                     </span>
                     <div>
                       <h5>{personLink(m.personId)}</h5>
@@ -861,7 +861,7 @@ export const room: Room = {
                 {joined.map((m) => (
                   <li>
                     <span class="person-dot">
-                      <Icon name="user" />
+                      <PersonPicture personId={m.personId} />
                     </span>
                     <h5>{personLink(m.personId)}</h5>
                   </li>

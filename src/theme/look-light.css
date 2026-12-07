@@ -4208,3 +4208,50 @@ a.side-item:hover {
     font-size: 1rem;
   }
 }
+
+/* People's pictures: their own, or the old site's picture for none, filling their frame. */
+.person-picture,
+.side-face-picture {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.side-picture {
+  position: relative;
+  overflow: visible;
+}
+
+.person-dot,
+.chat-face {
+  overflow: hidden;
+}
+
+.side-face-picture {
+  border-radius: 50%;
+}
+
+/* The old camera button sits just past the picture's lower right, a small round blue button. */
+.side-camera {
+  position: absolute;
+  inset-block-start: 106px;
+  inset-inline-start: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 31px;
+  block-size: 31px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-size: 0.875rem;
+}
+
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: var(--space-3);
+  margin-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-line);
+}

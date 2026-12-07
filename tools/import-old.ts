@@ -798,7 +798,7 @@ if (freeCredits.count > 0) add("free credits given", freeCredits.count);
 const pics = await rows(
   "active_storage_attachments",
   () =>
-    old`select count(*)::int as n from active_storage_attachments where record_type in ('Post', 'Gig')`,
+    old`select count(*)::int as n from active_storage_attachments where record_type in ('Post', 'Gig', 'User')`,
 );
 if (num(pics[0]?.["n"] ?? 0) > 0) add("not copied yet: pictures", num(pics[0]?.["n"]));
 
