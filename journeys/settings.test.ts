@@ -42,7 +42,7 @@ async function join(base: string, name: string): Promise<Person> {
   await send(base, p, "/accounts/sign-up", {
     name,
     email: `${name}@example.org`,
-    password: randomBytes(18).toString("base64url"),
+    password: `Aa1!${randomBytes(18).toString("base64url")}`,
   });
   return p;
 }
@@ -138,7 +138,8 @@ test("the Settings page keeps each person's notice choices", async () => {
       select person_id from accounts_people where name = 'ada'
     `;
     page = await open(base, ben, `/users/edit?uuid=${arow?.person_id ?? ""}`);
-    assert.match(page, /<b>ben<\/b>/);
+    assert.match(page, /value="ben"/);
+    assert.doesNotMatch(page, /value="ada"/);
     const [adaDevice] = await db.sql<{ id: string }[]>`
       select id from auth_devices where person_id = ${arow?.person_id ?? ""}
     `;

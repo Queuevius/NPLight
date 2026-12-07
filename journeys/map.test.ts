@@ -44,7 +44,7 @@ async function join(base: string, name: string): Promise<Person> {
   await send(base, p, "/accounts/sign-up", {
     name,
     email: `${name}@example.org`,
-    password: randomBytes(18).toString("base64url"),
+    password: `Aa1!${randomBytes(18).toString("base64url")}`,
   });
   return p;
 }

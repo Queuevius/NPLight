@@ -179,6 +179,51 @@ export async function groupNames(db: Database, ids: string[]): Promise<Map<strin
 
 // The group this person is speaking for, or null for themselves. Only counts while they are
 // still a member.
+// Open flags on groups, newest first, for the admins' Flags page: the group's name and
+// description come along, since an admin sees what was flagged.
+export async function openGroupFlags(db: Database): Promise<
+  {
+    id: string;
+    groupId: string;
+    personId: string;
+    reason: string;
+    at: Date;
+    name: string;
+    about: string;
+  }[]
+> {
+  const rows = await db.sql<
+    {
+      id: string;
+      group_id: string;
+      person_id: string;
+      reason: string;
+      at: Date;
+      name: string;
+      about: string;
+    }[]
+  >`
+    select f.id, f.group_id, f.person_id, f.reason, f.at, g.name, g.about
+    from groups_flags f join groups_groups g on g.id = f.group_id
+    where f.open order by f.at desc, f.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    groupId: r.group_id,
+    personId: r.person_id,
+    reason: r.reason,
+    at: r.at,
+    name: r.name,
+    about: r.about,
+  }));
+}
+
+// Takes a group's flag away once an admin has dealt with it. False when there was none.
+export async function dropGroupFlag(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql`delete from groups_flags where id = ${id} returning id`;
+  return rows.length > 0;
+}
+
 export async function actingGroup(db: Database, personId: string): Promise<string | null> {
   const rows = await db.sql<{ group_id: string }[]>`
     select a.group_id from groups_acting a
@@ -300,6 +345,7 @@ export const room: Room = {
       await kit.db.sql`delete from groups_invites where person_id = ${p}`;
       await kit.db.sql`delete from groups_acting where person_id = ${p}`;
       await kit.db.sql`delete from groups_notices where person_id = ${p}`;
+      await kit.db.sql`delete from groups_flags where person_id = ${p}`;
     });
 
     // The Group List, as on the old site: a table of groups and their admins. Signed in, it
@@ -321,6 +367,15 @@ export const room: Room = {
             where m.group_id = g.id and m.person_id = ${me ?? ""} and m.status = 'member'))
         order by g.created_at, g.id limit 1000
       `;
+      const flagged = new Set(
+        me === null
+          ? []
+          : (
+              await kit.db.sql<{ group_id: string }[]>`
+                select group_id from groups_flags where person_id = ${me} and open
+              `
+            ).map((r) => r.group_id),
+      );
       const owners = new Map<string, string>();
       for (const r of rows)
         if (!owners.has(r.owner_id))
@@ -438,7 +493,27 @@ export const room: Room = {
                         </form>
                       ) : null}
                     </td>
-                    <td></td>
+                    <td>
+                      {me === null || isOwner ? null : flagged.has(g.id) ? (
+                        <form class="inline" method="post" action={`/groups/${g.id}/unflag`}>
+                          <button
+                            class="button button-main"
+                            type="submit"
+                            title="Un-Flag this group"
+                          >
+                            <Icon name="flag" label="Un-Flag this group" />
+                          </button>
+                        </form>
+                      ) : (
+                        <a
+                          class="button button-plain"
+                          href={`#flag-${g.id}`}
+                          title="Flag this group"
+                        >
+                          <Icon name="flag-checkered" label="Flag this group" />
+                        </a>
+                      )}
+                    </td>
                     <td>
                       {me !== null && (member || isOwner)
                         ? acting === g.id
@@ -451,9 +526,59 @@ export const room: Room = {
               })}
             </tbody>
           </table>
+          {me === null
+            ? null
+            : rows
+                .filter((g) => g.owner_id !== me && !flagged.has(g.id))
+                .map((g) => (
+                  <Modal id={`flag-${g.id}`} title="Report this version">
+                    <form method="post" action={`/groups/${g.id}/flag`}>
+                      <TextArea label="Reason" name="reason" quiet id={`flag-reason-${g.id}`} />
+                      <button class="button button-main" type="submit">
+                        Create
+                      </button>
+                    </form>
+                  </Modal>
+                ))}
         </div>
       );
       return screen(c, kit, "Group List", body, { bare: true });
+    });
+
+    // Flag a group from the Group List, with a reason, as on the old site. Not your own group.
+    router.post("/:id/flag", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const group = await groupById(kit.db, c.req.param("id"));
+      if (group === null) return c.notFound();
+      const back = (note: string) => c.redirect(`/groups?note=${encodeURIComponent(note)}`, 303);
+      if (group.ownerId === me) return back("You can't flag your own group.");
+      const form = await c.req.parseBody();
+      const raw = typeof form["reason"] === "string" ? form["reason"].trim().slice(0, 5000) : "";
+      if (raw === "") return back("Reason can't be blank");
+      const checked = await kit.doorIn.takeIn(raw, "profile");
+      if (!checked.ok) return back("That reason is not allowed.");
+      const had = await kit.db.sql`
+        select 1 from groups_flags where group_id = ${group.id} and person_id = ${me} and open
+      `;
+      if (had.length === 0) {
+        await kit.db.sql`
+          insert into groups_flags (id, group_id, person_id, reason)
+          values (${newId()}, ${group.id}, ${me}, ${checked.text})
+        `;
+      }
+      return back("Flag was successfully added.");
+    });
+
+    // Take your flag off a group.
+    router.post("/:id/unflag", async (c) => {
+      const me = (await actorOf(kit.db, c)).personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await kit.db.sql`delete from groups_flags where group_id = ${id} and person_id = ${me}`;
+      return c.redirect(`/groups?note=${encodeURIComponent("You have unflagged this Group")}`, 303);
     });
 
     // Keeps an uploaded logo, replacing the old one. Returns false when the file is not a

@@ -50,7 +50,7 @@ test("Log in and Sign Up work like the old site's", async () => {
     const signup = await open(base, { jar: new Map() }, "/accounts/sign-up");
     for (const want of ["Sign Up</h1>", 'placeholder="Confirm Password"', "Sign up</button>"])
       assert.ok(signup.includes(want), `Sign Up shows ${want}`);
-    const password = randomBytes(18).toString("base64url");
+    const password = `Aa1!${randomBytes(18).toString("base64url")}`;
     const ada: Person = { jar: new Map() };
     const r = await fetch(base + "/accounts/sign-up", {
       method: "POST",

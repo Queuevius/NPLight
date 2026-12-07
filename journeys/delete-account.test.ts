@@ -42,7 +42,7 @@ async function join(base: string, name: string): Promise<Person> {
   await send(base, p, "/accounts/sign-up", {
     name,
     email: `${name}@example.org`,
-    password: randomBytes(18).toString("base64url"),
+    password: `Aa1!${randomBytes(18).toString("base64url")}`,
   });
   return p;
 }
@@ -52,7 +52,7 @@ test("Delete account keeps wiki posts and removes the rest", async () => {
   const base = rig.a.url;
   const db = openDatabase(rig.a.databaseUrl);
   try {
-    const password = "a-long-password-for-ada";
+    const password = "A-long-password-for-ada1";
     const ada: Person = { jar: new Map() };
     await send(base, ada, "/accounts/sign-up", { name: "ada", email: "ada@example.org", password });
     const ben = await join(base, "ben");

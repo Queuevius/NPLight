@@ -130,7 +130,17 @@ export type Auth = {
   setSignOutOnClose(c: Context, on: boolean): Promise<boolean>;
   keepDevice(c: Context, deviceId: string, on: boolean): Promise<boolean>;
   deleteLogin(c: Context): Promise<string | null>;
+  emailOf(c: Context): Promise<string | null>;
+  hasPassword(c: Context): Promise<boolean>;
+  changeEmail(c: Context, email: string, current: string): Promise<Change>;
+  changePassword(c: Context, current: string, next: string): Promise<Change>;
 };
+
+// What a Settings change came to: done, or why not.
+export type Change = "done" | "wrong password" | "bad email" | "email taken" | "signed out";
+
+// The password a copied person starts with: none they know. They sign in by email link.
+const NO_PASSWORD = "imported:";
 
 // Cleans an email once, so every caller treats addresses the same way.
 function cleanEmail(email: string): string {
@@ -262,7 +272,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
   const addLogin = async (email: string, password: string): Promise<string | null> => {
     const clean = cleanEmail(email);
     if (!isEmailAddress(clean)) throw new Error("bad email address");
-    if (password.length < 8 || password.length > 1024) throw new Error("bad password length");
+    if (password.length < 6 || password.length > 128) throw new Error("bad password length");
     const hash = await hashPassword(password);
     const id = newId();
     const rows = await db.sql<{ person_id: string }[]>`
@@ -485,7 +495,58 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return who.personId;
   };
 
+  // The signed-in person's login row, or null.
+  const loginOf = async (c: Context) => {
+    const who = whoIs(c);
+    if (who === null) return null;
+    const rows = await db.sql<{ person_id: string; email: string; password_hash: string }[]>`
+      select person_id, email, password_hash from auth_logins where person_id = ${who.personId}
+    `;
+    return rows[0] ?? null;
+  };
+
+  // Settings: the current password proves it is you. Someone copied over from the old site
+  // has none yet (they came in by an email link), so for them there is nothing to check.
+  const proven = async (stored: string, current: string): Promise<boolean> =>
+    stored.startsWith(NO_PASSWORD) ? true : verifyPassword(current, stored);
+
+  const emailOf = async (c: Context): Promise<string | null> => (await loginOf(c))?.email ?? null;
+
+  const hasPassword = async (c: Context): Promise<boolean> => {
+    const login = await loginOf(c);
+    return login !== null && !login.password_hash.startsWith(NO_PASSWORD);
+  };
+
+  const changeEmail = async (c: Context, email: string, current: string): Promise<Change> => {
+    const login = await loginOf(c);
+    if (login === null) return "signed out";
+    if (!(await proven(login.password_hash, current))) return "wrong password";
+    const clean = cleanEmail(email);
+    if (!isEmailAddress(clean)) return "bad email";
+    if (clean === login.email) return "done";
+    const rows = await db.sql<{ person_id: string }[]>`
+      update auth_logins set email = ${clean}
+      where person_id = ${login.person_id}
+        and not exists (select 1 from auth_logins o where o.email = ${clean})
+      returning person_id
+    `;
+    return rows[0] === undefined ? "email taken" : "done";
+  };
+
+  const changePassword = async (c: Context, current: string, next: string): Promise<Change> => {
+    const login = await loginOf(c);
+    if (login === null) return "signed out";
+    if (!(await proven(login.password_hash, current))) return "wrong password";
+    const hash = await hashPassword(next);
+    await db.sql`update auth_logins set password_hash = ${hash} where person_id = ${login.person_id}`;
+    return "done";
+  };
+
   return {
+    emailOf,
+    hasPassword,
+    changeEmail,
+    changePassword,
     keepDevice,
     deleteLogin,
     middleware,

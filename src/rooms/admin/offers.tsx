@@ -35,6 +35,10 @@ import {
   type PostType,
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
+import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+
+// What a flag can be on: a post, a comment or old version inside one, or a group.
+type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
@@ -54,8 +58,8 @@ function cut(text: string, most = 50): string {
 
 // What a flag is on, as the old admin pages named it: the post's title, or Comment # and
 // PostVersion # with the number.
-function flaggedName(kind: AnyFlag["kind"], itemId: string, title: string): string {
-  if (kind === "post") return title;
+function flaggedName(kind: FlagKind, itemId: string, title: string): string {
+  if (kind === "post" || kind === "group") return title;
   return `${kind === "comment" ? "Comment" : "PostVersion"} #${short(itemId)}`;
 }
 
@@ -782,7 +786,13 @@ export const room: Room = {
 
     // A flag with what it is on, while that thing is still there; null once it is gone (the
     // old site removed a flag with the thing it was on).
-    type Flagged = AnyFlag & { title: string; text: string; number: string; address: string };
+    type Flagged = Omit<AnyFlag, "kind"> & {
+      kind: FlagKind;
+      title: string;
+      text: string;
+      number: string;
+      address: string;
+    };
     const flagged = async (f: AnyFlag): Promise<Flagged | null> => {
       const post = await postById(kit.db, f.postId);
       if (post === null) return null;
@@ -804,7 +814,22 @@ export const room: Room = {
         const g = await flagged(f);
         if (g !== null) out.push(g);
       }
-      return out;
+      for (const f of await openGroupFlags(kit.db)) {
+        out.push({
+          id: f.id,
+          kind: "group",
+          itemId: f.groupId,
+          postId: "",
+          personId: f.personId,
+          reason: f.reason,
+          at: f.at,
+          title: f.name,
+          text: `${f.name}\n\n${f.about}`,
+          number: "",
+          address: `/groups/${f.groupId}`,
+        });
+      }
+      return out.sort((a, b) => b.at.getTime() - a.at.getTime() || a.id.localeCompare(b.id));
     };
     const pageOf = (c: Context) => Math.max(1, Math.min(100000, Number(c.req.query("page")) || 1));
     const Pages = (props: { page: number; more: boolean; path: string }) => (
@@ -889,10 +914,12 @@ export const room: Room = {
                             ? "Post"
                             : f.kind === "comment"
                               ? "Comment"
-                              : "PostVersion"
+                              : f.kind === "group"
+                                ? "Group"
+                                : "PostVersion"
                         }
                         html={f.text}
-                        plain={f.kind === "comment"}
+                        plain={f.kind === "comment" || f.kind === "group"}
                       />
                     </td>
                     {canChange ? (
@@ -957,6 +984,11 @@ export const room: Room = {
       if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
       const found = (await liveFlags()).find((f) => f.id === c.req.param("id"));
       if (found === undefined) return c.notFound();
+      // A group's flag goes; the group stays (only its owner deletes a group).
+      if (found.kind === "group") {
+        await dropGroupFlag(kit.db, found.id);
+        return c.redirect(withNote("/admin/flags", "Flag was destroyed successfully"), 303);
+      }
       const post = await adminPost(kit.db, found.postId);
       if (post === null) return c.notFound();
       let kind = "Post";

@@ -27,7 +27,7 @@ async function send(p: Person, path: string, form: Record<string, string>): Prom
 
 async function person(name: string): Promise<Person | null> {
   const p: Person = { name, jar: new Map() };
-  const password = randomBytes(18).toString("base64url");
+  const password = `Aa1!${randomBytes(18).toString("base64url")}`;
   const to = await send(p, "/accounts/sign-up", {
     name,
     email: `${name}@example.org`,

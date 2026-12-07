@@ -1,10 +1,10 @@
 // Room 1: Accounts. Sign up, sign in and sign out, and each person's public name.
-// The name is also the fediverse handle, so it follows the same shape: a to z, 0 to 9, _.
+// The name is a full name, as on the old site ("Full Name"): capitals and spaces are fine.
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { visitorId, whoIs } from "../../core/auth/offers.ts";
+import { visitorId, whoIs, type Change } from "../../core/auth/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
@@ -13,7 +13,33 @@ import { actingGroup, groupsOf } from "../groups/offers.tsx";
 import { chatMenu, personScreen, profileSidebar } from "../messages/offers.tsx";
 import { toPostHtml } from "../../core/post-text/offers.ts";
 
-export const NAME_SHAPE = /^[a-z0-9_]{1,30}$/;
+// A full name as typed, with runs of spaces made one, or null when it can't be one.
+export function cleanName(raw: string): string | null {
+  const name = raw.replace(/\s+/g, " ").trim();
+  return name.length >= 1 && name.length <= 100 && !/[<>@,/]/.test(name) ? name : null;
+}
+
+// The old site's password rule (users.password_complexity, and Devise's 6 to 128 letters),
+// with its words. Null when the password is fine.
+export function passwordProblem(password: string): string | null {
+  if (password.length < 6) return "Password is too short (minimum is 6 characters)";
+  if (password.length > 128) return "Password is too long (maximum is 128 characters)";
+  const ok = /[A-Z]/.test(password) && /[a-z]/.test(password) && /[0-9]/.test(password);
+  if (!ok || !/[#?!@$%^&*_-]/.test(password))
+    return (
+      "Password Complexity requirement not met. Please use: 1 uppercase, 1 lowercase, 1 digit " +
+      "and 1 special character"
+    );
+  return null;
+}
+
+// Whether someone else already goes by this name (capitals not counted).
+async function nameTaken(db: Database, name: string, personId: string | null): Promise<boolean> {
+  const rows = await db.sql`
+    select 1 from accounts_people where lower(name) = lower(${name}) and person_id <> ${personId ?? ""}
+  `;
+  return rows.length > 0;
+}
 
 // The old site's pictures for someone with no picture of their own. On their Wall: a man in a
 // suit (its img_avatar picture). Everywhere else: a grey square with a white head (profile).
@@ -382,17 +408,37 @@ export async function screen(
 // and the choice to be signed out when the browser closes (otherwise you stay signed in).
 export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
   const name = (await signedInName(c, kit.db)) ?? "";
+  const email = (await kit.auth.emailOf(c)) ?? "";
+  const hasPassword = await kit.auth.hasPassword(c);
   const devices = await kit.auth.devices(c);
+  const current = hasPassword ? (
+    <>
+      <Field label="Current Password" name="current_password" type="password" quiet />
+      <p class="meta">We need your current password to confirm your changes</p>
+    </>
+  ) : (
+    <p class="meta">You have no password yet (you came in by an email link), so none is asked.</p>
+  );
   const onClose = (await kit.auth.signOutOnClose(c)) === true;
   return (
     <>
       <div class="card settings-card">
         <h2>Account</h2>
-        <div class="settings-row">
-          <span>Name</span>
-          <b>{name}</b>
-        </div>
-        <p class="meta">Changing your name, email or password is not on NP Light yet.</p>
+        <form method="post" action="/accounts/account">
+          <Field label="Full Name" name="name" value={name} quiet />
+          <Field label="Email Address" name="email" type="email" value={email} quiet />
+          <Field label="New Password" name="password" type="password" quiet />
+          <p class="meta auth-rule">
+            Leave password blank if you don't want to change it. A new one must include at least one
+            uppercase letter, one lowercase letter, one digit, and one special character from these
+            (#?!@$%^&*_-).
+          </p>
+          <Field label="Confirm Password" name="password_confirmation" type="password" quiet />
+          {current}
+          <button class="button button-main auth-submit" type="submit">
+            Save Changes
+          </button>
+        </form>
         <a class="button button-main auth-submit" href="/survey">
           Provide Feedback
         </a>
@@ -461,10 +507,13 @@ function SignUpForm(props: { name: string; email: string; problem?: string }) {
       <h1 class="center">Sign Up</h1>
       {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
       <form method="post" action="/accounts/sign-up">
-        <Field label="User Name" name="name" value={props.name} quiet />
+        <Field label="Full Name" name="name" value={props.name} quiet />
         <Field label="Email Address" name="email" type="email" value={props.email} quiet />
         <Field label="Password" name="password" type="password" quiet />
-        <p class="meta auth-rule">Password must have at least 8 letters, numbers or signs.</p>
+        <p class="meta auth-rule">
+          Password must include at least one uppercase letter, one lowercase letter, one digit, and
+          one special character from these (#?!@$%^&*_-).
+        </p>
         <Field label="Confirm Password" name="password_confirmation" type="password" quiet />
         <button class="button button-main auth-submit" type="submit">
           Sign up
@@ -529,7 +578,8 @@ export const room: Room = {
     router.post("/sign-up", async (c) => {
       const actor = await actorOf(kit.db, c);
       const form = await c.req.parseBody();
-      const name = text(form, "name").trim().toLowerCase();
+      const typed = text(form, "name");
+      const name = cleanName(typed) ?? typed.trim();
       const email = text(form, "email").trim();
       const password = text(form, "password");
       const again = (problem: string) =>
@@ -538,12 +588,13 @@ export const room: Room = {
         });
       if (!allowed(actor, "accounts.sign-up")) return again("Signing up is closed.");
       if (actor.personId !== null) return again("You are already signed in.");
-      if (!NAME_SHAPE.test(name)) return again("Names use only a to z, 0 to 9 and _ (30 at most).");
+      if (cleanName(typed) === null)
+        return again("Name can't be blank, and has at most 100 letters and no < > @ , /");
       const checked = await kit.doorIn.takeIn(name, "profile");
       if (!checked.ok) return again("That name is not allowed.");
-      if ((await personNamed(kit.db, name)) !== null) return again("That name is taken.");
-      if (password.length < 8 || password.length > 1024)
-        return again("Passwords need 8 or more letters.");
+      if (await nameTaken(kit.db, name, null)) return again("That name is taken.");
+      const weak = passwordProblem(password);
+      if (weak !== null) return again(weak);
       // As on the old site, a confirmation that was sent must match; one not sent is not checked.
       const confirm = form["password_confirmation"];
       if (typeof confirm === "string" && confirm !== password)
@@ -790,6 +841,51 @@ export const room: Room = {
       `;
       await kit.auth.deleteLogin(c);
       return c.redirect("/accounts/sign-in", 303);
+    });
+
+    // Settings: change your name, email or password. Each goes back to Settings with a note.
+    const back = (c: Context, note: string) =>
+      c.redirect(`/users/edit?note=${encodeURIComponent(note)}`, 303);
+    const changed: Record<Change, string> = {
+      done: "",
+      "wrong password": "Current password is invalid",
+      "bad email": "Email is invalid",
+      "email taken": "Email has already been taken",
+      "signed out": "Please sign in again.",
+    };
+
+    // As the old site: any change needs the current password (unless you have none yet).
+    router.post("/account", async (c) => {
+      const who = whoIs(c);
+      if (who === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const typed = text(form, "name");
+      const name = cleanName(typed);
+      const password = text(form, "password");
+      const current = text(form, "current_password");
+      if (name === null)
+        return back(c, "Name can't be blank, and has at most 100 letters and no < > @ , /");
+      if (password !== "") {
+        const weak = passwordProblem(password);
+        if (weak !== null) return back(c, weak);
+        if (text(form, "password_confirmation") !== password)
+          return back(c, "Password confirmation doesn't match Password");
+      }
+      const was = await nameOf(kit.db, who.personId);
+      if (name !== was) {
+        if (!(await kit.doorIn.takeIn(name, "profile")).ok)
+          return back(c, "That name is not allowed.");
+        if (await nameTaken(kit.db, name, who.personId)) return back(c, "That name is taken.");
+      }
+      // The email change checks the current password first, so nothing changes on a wrong one.
+      const said = await kit.auth.changeEmail(c, text(form, "email"), current);
+      if (said !== "done") return back(c, changed[said]);
+      if (password !== "") await kit.auth.changePassword(c, current, password);
+      if (name !== was) {
+        await kit.db
+          .sql`update accounts_people set name = ${name} where person_id = ${who.personId}`;
+      }
+      return back(c, "Your account has been updated successfully.");
     });
 
     // Settings: sign out one of your devices. Signing out this one signs you out here.
