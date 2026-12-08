@@ -447,7 +447,12 @@ export function twilioTexts(key: string): Texts {
   return {
     ready: true,
     async start(phone: string): Promise<boolean> {
-      const form: Record<string, string> = { To: phone, Channel: "sms" };
+      // The name the text says it comes from: "Your Needpedia verification code is: 123456".
+      const form: Record<string, string> = {
+        To: phone,
+        Channel: "sms",
+        CustomFriendlyName: "Needpedia",
+      };
       if (template !== "") form["TemplateSid"] = template;
       const res = await ask("Verifications", form);
       if (!res.ok)
