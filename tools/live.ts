@@ -48,7 +48,9 @@ const data = resolve(folder, "pg");
 const sock = resolve(folder, "sock");
 const user = "postgres";
 mkdirSync(sock, { recursive: true });
-if (!existsSync(join(data, "PG_VERSION"))) {
+// Examples go in only on the very first start, so a wiped copy stays free of them.
+const firstStart = !existsSync(join(data, "PG_VERSION"));
+if (firstStart) {
   console.log("First start: making the database (kept in " + data + ")");
   run(postgresBin("initdb"), ["-D", data, "-A", "trust", "-U", user, "-E", "UTF8"]);
 }
@@ -144,7 +146,9 @@ for (const c of COPIES) {
   }
 }
 // The first start fills copy A with examples of every feature.
-spawnSync("node", ["tools/examples.ts", "http://localhost:8801"], { stdio: "inherit" });
+if (firstStart) {
+  spawnSync("node", ["tools/examples.ts", "http://localhost:8801"], { stdio: "inherit" });
+}
 console.log("Copy A: http://localhost:8801");
 console.log("Copy B: http://localhost:8802");
 console.log("Press Ctrl+C to stop. Accounts and posts are kept.");
