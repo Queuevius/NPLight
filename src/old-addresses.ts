@@ -15,6 +15,11 @@ const one = (kind: string, to: (id: string) => string) => (m: RegExpExecArray) =
 // Old address on the left, this copy's page on the right. Only pages this copy has.
 export const OLD_ADDRESSES: Swap[] = [
   [/^\/about$/, () => "/accounts/about"],
+  [/^\/contact_us$/, () => "/site-pages/contact"],
+  [/^\/about_us$/, () => "/site-pages/about"],
+  [/^\/terms$/, () => "/site-pages/terms"],
+  [/^\/privacy$/, () => "/site-pages/privacy"],
+  [/^\/careers$/, () => "/site-pages/careers"],
   [/^\/pictures$/, () => "/accounts/pictures"],
   [/^\/add_pictures$/, () => "/accounts/pictures?edit=1"],
   [/^\/tracking$/, () => "/notifications/tracking"],

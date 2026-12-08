@@ -71,6 +71,37 @@ footer {
   color: var(--color-text);
   font-size: var(--text-small);
   box-shadow: var(--shadow-menu);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The old footer's links: Contact Us, About Us, Terms of Service, Privacy, Careers. */
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-links a {
+  color: var(--color-text);
+}
+
+.site-page-words {
+  line-height: 1.65;
+}
+
+.site-page-words ul.unstyled {
+  padding: 0;
+  list-style: none;
+}
+
+.site-page-words p {
+  margin: var(--space-2);
 }
 
 h1,

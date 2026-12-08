@@ -35,10 +35,10 @@ area, top to bottom.
 - posts/layers | /posts/:id/layers | done | /posts/:id | layers | Opens the post, whose Layers menu lists its layers (Tony's choice)
 - posts/problems | /posts/:id/problems | done | /posts/:id/problems | problem-page | Sends to Search, as the old site did
 - posts/ideas | /posts/:id/ideas | done | /posts/:id/ideas | problem-page | Sends to Search, as the old site did
-- posts/all_areas | /posts/all_areas | to do | - | - | -
-- posts/all_problems | /posts/all_problems | to do | - | - | -
-- posts/all_ideas | /posts/all_ideas | to do | - | - | -
-- posts/all_layers | /posts/all_layers | to do | - | - | -
+- posts/all_areas | /posts/all_areas | done | /posts/all_areas | all-lists | Not linked from any page on the old site either
+- posts/all_problems | /posts/all_problems | done | /posts/all_problems | all-lists | Not linked from any page on the old site either
+- posts/all_ideas | /posts/all_ideas | done | /posts/all_ideas | all-lists | Not linked from any page on the old site either
+- posts/all_layers | /posts/all_layers | done | /posts/all_layers | all-lists | Not linked from any page on the old site either
 - comments/new | /posts/:id/comments/new | to do | - | - | Comments on post pages are done
 - post_tokens/note | /post_tokens/:id/note | to do | - | - | -
 - post_tokens/debate | /post_tokens/:id/debate | to do | - | - | -
@@ -101,12 +101,12 @@ area, top to bottom.
 - home/index | / | partly | /posts | - | Opens the posts page; the old signed-out front page is not built
 - home/chatbot | /ai | done | /assistants | ai-helper | -
 - feedbacks/new | /feedbacks/new | partly | - | survey | Feedback form built; old address not answered
-- home/about_us | /about_us | to do | - | - | -
-- home/contact_us | /contact_us | to do | - | - | -
+- home/about_us | /about_us | done | /site-pages/about | site-pages | No pictures yet (founder, lead engineer, AI helpers, logo)
+- home/contact_us | /contact_us | done | /site-pages/contact | site-pages | -
 - home/faq | /faq | to do | - | - | -
-- home/privacy | /privacy | to do | - | - | -
-- home/terms | /terms | to do | - | - | -
-- home/careers | /careers | to do | - | - | -
+- home/privacy | /privacy | done | /site-pages/privacy | site-pages | -
+- home/terms | /terms | done | /site-pages/terms | site-pages | -
+- home/careers | /careers | done | /site-pages/careers | site-pages | No VolunteerMatch logo
 - home/chat | /chat | to do | - | - | -
 
 ## Sign-in and accounts

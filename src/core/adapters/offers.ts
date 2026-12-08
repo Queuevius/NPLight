@@ -500,3 +500,6 @@ export function textsFor(key: string, testRig: boolean, site: string) {
   };
   return { texts: none, sent: [] as TextMessage[] };
 }
+
+// The words of the old site's About Us, Terms, Privacy and Careers pages (they link outside).
+export { ABOUT_TEXT, CAREERS_TEXT, PRIVACY_TEXT, TERMS_TEXT } from "./site-texts.ts";

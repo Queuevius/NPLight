@@ -73,6 +73,23 @@ export function Page(props: {
         <main class={props.bare === true ? "bare" : undefined}>{props.children}</main>
         <footer>
           <span>&copy; {new Date().getFullYear()} Needpedia</span>
+          <ul class="footer-links">
+            <li>
+              <a href="/contact_us">Contact Us</a>
+            </li>
+            <li>
+              <a href="/about_us">About Us</a>
+            </li>
+            <li>
+              <a href="/terms">Terms of Service</a>
+            </li>
+            <li>
+              <a href="/privacy">Privacy</a>
+            </li>
+            <li>
+              <a href="/careers">Careers</a>
+            </li>
+          </ul>
         </footer>
       </body>
     </html>

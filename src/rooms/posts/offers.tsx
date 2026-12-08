@@ -1481,6 +1481,15 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
             <br />
             <em>{dayMonthYear(p.createdAt)}</em>
           </a>
+          {p.type === "subject" ? (
+            <a
+              class="icon-button"
+              href={`/posts/${p.number}/problems`}
+              title="See Problems in this Subject"
+            >
+              <Icon name="lightbulb" label="See Problems in this Subject" />
+            </a>
+          ) : null}
           {mine ? (
             <form method="post" action={`/posts/${p.number}/delete`}>
               <Hidden name="back" value={here} />
@@ -3158,6 +3167,54 @@ export const room: Room = {
       if (!allowed(actor, "posts.read-public")) return c.notFound();
       return screen(c, kit, "Map", <MapPage pins={await mapPins(actor, "")} />);
     });
+
+    // The old All Subjects, All Problems, All Ideas and All Layers lists: every post of that
+    // type in the old post list, with the old headings (All Subjects said "Idea", All Layers
+    // said "Layout") and the old Back and Create buttons.
+    const allLists: [string, PostType, string, string, string][] = [
+      ["all_areas", "subject", "Idea", "/posts/new?type=subject", "Create Subject Post"],
+      ["all_problems", "problem", "Problem", "/posts/new?type=problem", "Create Problem Post"],
+      ["all_ideas", "idea", "Idea", "/posts/new?type=idea", "Create Idea Post"],
+      ["all_layers", "layer", "Layout", "", ""],
+    ];
+    for (const [path, type, heading, create, createLabel] of allLists) {
+      router.get(`/${path}`, async (c) => {
+        const actor = await actorOf(kit.db, c);
+        if (!allowed(actor, "posts.read-public")) return c.notFound();
+        const rows = await kit.db.sql<Row[]>`
+          select * from posts_posts p
+          where deleted_at is null and not switched_off and post_type = ${type}
+            and ${seeable(kit.db, viewerOf(actor))}
+          order by created_at limit 1000
+        `;
+        const posts = rows.map(fromRow);
+        const back = `/posts?post_type=${type === "layer" ? "layer" : "subject"}`;
+        const body = (
+          <div>
+            <h1 class="center">
+              <b>{heading}</b>
+            </h1>
+            <div class="toolbar">
+              <a class="button button-main" href={back}>
+                Back
+              </a>
+              {create === "" ? null : (
+                <div class="toolbar-end">
+                  <a class="button button-main" href={create}>
+                    {createLabel}
+                  </a>
+                </div>
+              )}
+            </div>
+            {posts.length === 0 ? (
+              <h4 class="alert-box warning center">There are no {TYPE_NAMES[type]}s created yet</h4>
+            ) : null}
+            {await listCards(kit, actor, posts, `/posts/${path}`)}
+          </div>
+        );
+        return screen(c, kit, heading, body);
+      });
+    }
 
     router.get("/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
