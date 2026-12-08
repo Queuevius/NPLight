@@ -18,9 +18,23 @@ const PAGES: [string, string, string, boolean][] = [
   ["careers", "Careers at Needpedia", CAREERS_TEXT, false],
 ];
 
+const PICTURES = ["logo", "founder", "engineer", "lotte", "florence"];
+
 export const room: Room = {
   key: "site-pages",
   mount(router, kit) {
+    // The About Us pictures, put in the copy's files by tools/site-pictures.ts.
+    router.get("/picture/:name", async (c) => {
+      const name = c.req.param("name");
+      if (!PICTURES.includes(name)) return c.notFound();
+      const file = await kit.files.get(`site-pages/${name}`);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "public, max-age=86400",
+      });
+    });
+
     for (const [path, heading, words, centred] of PAGES) {
       router.get(`/${path}`, (c) =>
         screen(

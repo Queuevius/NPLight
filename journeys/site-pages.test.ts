@@ -34,6 +34,9 @@ test("the footer pages open with the old site's words", async () => {
     assert.match(page, /Our\s+Mission/);
     assert.match(page, /Anthony\s+Brasher/);
     assert.match(page, /Lotte\s+Bergtel-Schleif/);
+    assert.match(page, /src="\/site-pages\/picture\/founder"/);
+    const missing = await fetch(`${base}/site-pages/picture/nobody`);
+    assert.equal(missing.status, 404);
 
     page = await open("/terms");
     assert.match(page, /<b>Terms of Service<\/b>/);

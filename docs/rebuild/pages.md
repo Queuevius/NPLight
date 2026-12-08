@@ -101,7 +101,7 @@ area, top to bottom.
 - home/index | / | partly | /posts | - | Opens the posts page; the old signed-out front page is not built
 - home/chatbot | /ai | done | /assistants | ai-helper | -
 - feedbacks/new | /feedbacks/new | partly | - | survey | Feedback form built; old address not answered
-- home/about_us | /about_us | done | /site-pages/about | site-pages | No pictures yet (founder, lead engineer, AI helpers, logo)
+- home/about_us | /about_us | done | /site-pages/about | site-pages | Pictures put in place by tools/site-pictures.ts
 - home/contact_us | /contact_us | done | /site-pages/contact | site-pages | -
 - home/faq | /faq | to do | - | - | -
 - home/privacy | /privacy | done | /site-pages/privacy | site-pages | -

@@ -352,11 +352,13 @@ data within 30 days, except where retention is required by law, security, fraud 
 operational purposes.</p><p><strong><b>CONTACT US</b></strong></p><p>If you have questions or comments about
 this Privacy Policy, please contact us at:</p><p>Needpedia@gmail.com</p>`;
 
-// About Us (the pictures are not copied yet).
+// About Us. Its pictures are put in place by tools/site-pictures.ts.
 export const ABOUT_TEXT = `<h2>Our Mission</h2><p>To create the world's greatest archive for all ideas for all problems in human
 existence.</p><p>The world faces countless challenges, yet there is still no centralized place to collect and
 refine solutions. Needpedia exists to change that &#8212; empowering people everywhere to share, improve, and
-build upon ideas that can shape a better future for humanity.</p><h2>Our History</h2><p>During the Occupy Wall
+build upon ideas that can shape a better future for humanity.</p>
+<p class="center"><img class="about-logo" src="/site-pages/picture/logo" alt="Needpedia Logo" /></p>
+<h2>Our History</h2><p>During the Occupy Wall
 Street movement, it became clear that people needed a more efficient way to share ideas for the problems they
 were facing. Meeting in person took too much energy, so creating a digital archive made sense.</p><p>In the
 beginning, we tried obtaining funding by applying for grants. Sadly, we were unable to secure financial
@@ -367,25 +369,31 @@ management. With support from fiscal sponsors like the Know Agenda Foundation, N
 community service hours, accept tax-deductible donations, and provide other services.</p><p>While the platform
 still doesn&#8217;t have a huge user base or content library, even a single news article could instantly
 change that. Our focus remains on building the best possible technology to empower people everywhere to share
-ideas and solve real-world problems.</p><h2>Project Founder<br>Anthony Brasher</h2><blockquote>"Half
+ideas and solve real-world problems.</p><img class="about-person" src="/site-pages/picture/founder" alt="Anthony Brasher" />
+<h2>Project Founder<br>Anthony Brasher</h2><blockquote>"Half
 Middle-Eastern and raised in post-9/11 America, I've been an activist my entire life. I was inspired by the
 Occupy Wall Street movement around the same time I began studying a conflict resolution language called
 Nonviolent Communication in college, which I later chose to major in. It has always been clear to me that
 people need better ways of coming together &#8212; making smarter decisions, identifying objectives, and
 actually achieving results. Time and again, activists repeat the same processes, burn out, and watch the next
 generation do the exact same thing. I want to live in a world where all that knowledge is archived &#8212;
-where people can continuously build on it and see all their options side by side."</blockquote><h2>Lead
+where people can continuously build on it and see all their options side by side."</blockquote>
+<img class="about-person" src="/site-pages/picture/engineer" alt="Murtaza Zarkhwan" />
+<h2>Lead
 Engineer<br>Murtaza Zarkhwan</h2><blockquote>"I live in a remote area in Pakistan far away from cities where I
 enjoy the peace and quiet and can focus on my work. I prefer having few people around me who are pure rather
 than a crowd where nobody cares. I am a problem solver and help people solve their problems using my skills in
 web development. I had a hard background, so I now work to make sure others don't have to. I've seen too much
 from a very young age, I have survived terrorism, wars, floods, and earthquakes. That's why I appreciate every
 day of my life."</blockquote><h2>Our Digital Assistants</h2><p><em>All our AI systems are named in honor of
-civil servants who dared to oppose fascism</em></p><h3>Lotte Bergtel-Schleif</h3><p><em>Anti-Nazi Resister |
+civil servants who dared to oppose fascism</em></p><img class="about-helper" src="/site-pages/picture/lotte" alt="Lotte Bergtel-Schleif" />
+<h3>Lotte Bergtel-Schleif</h3><p><em>Anti-Nazi Resister |
 Knowledge Protector</em></p><p>A German librarian and anti-Nazi resistance agent. In the early 1930s, she
 risked her life by aiding those persecuted by the Nazis and disseminating anti-Nazi literature. Even after
 being imprisoned by the Gestapo, her resolve never wavered. Her work as a librarian and a resister reminds us
-that protecting knowledge and fighting oppression often go hand in hand.</p><h3>Florence
+that protecting knowledge and fighting oppression often go hand in hand.</p>
+<img class="about-helper" src="/site-pages/picture/florence" alt="Florence Mendheim" />
+<h3>Florence
 Mendheim</h3><p><em>Undercover Defender | Democracy Guardian</em></p><p>A Jewish librarian at the New York
 Public Library during the 1930s. As the Nazi movement gained traction in the United States, she infiltrated
 pro-Nazi organizations under the pseudonym "Gertrude Mueller," gathering intelligence and documenting their
