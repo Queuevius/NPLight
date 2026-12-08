@@ -6,7 +6,7 @@
 // blocks and messages.
 // Safe to run again: every old record always gets the same ID here, so a second run updates
 // what the first one made instead of making copies. Things made here are never removed.
-// Pictures are not copied (the files live on the old server, not in its database).
+// Pictures are copied afterwards by tools/import-pictures.ts (they live in Amazon storage).
 // Use: OLD_DATABASE_URL=... NP_DATABASE_URL=... NP_PUBLIC_URL=... node tools/import-old.ts
 import postgres from "postgres";
 import { openDatabase } from "../src/core/db/offers.ts";
