@@ -400,3 +400,98 @@ export const MAPS = {
   credit:
     'Map data &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
 };
+
+// ---- Text messages: a one-time code to a phone, checked when the person types it in ----
+
+// Sends a code by text and checks the code typed in. ready is false on a copy with no key.
+export interface Texts {
+  ready: boolean;
+  start(phone: string): Promise<boolean>;
+  check(phone: string, code: string): Promise<boolean>;
+}
+
+export type TextMessage = { to: string; text: string };
+
+// A phone number in the world-wide form (+ then the country code and number), or null.
+// Ten digits, or eleven starting with 1, are taken as a United States or Canada number.
+export function phoneNumber(typed: string): string | null {
+  const plus = typed.trim().startsWith("+");
+  const digits = typed.replace(/[^0-9]/g, "");
+  if (!plus && digits.length === 10) return `+1${digits}`;
+  if (!plus && digits.length === 11 && digits.startsWith("1")) return `+${digits}`;
+  if (plus && digits.length >= 8 && digits.length <= 15 && !digits.startsWith("0"))
+    return `+${digits}`;
+  return null;
+}
+
+// The last line lets phones fill the code in by themselves, but only on this copy's own site.
+export function codeText(code: string, site: string): string {
+  const host = site.replace(/^[a-z]+:\/\//, "").replace(/[:/].*$/, "");
+  return `Your Needpedia code is ${code}\n\n@${host} #${code}`;
+}
+
+// Codes go out through Twilio Verify. The key is the account ID, the secret and the Verify
+// service ID joined by colons, and optionally a fourth part: the ID of a message template.
+const TEXT_ADDRESS = "https://verify.twilio.com/v2/Services/";
+
+export function twilioTexts(key: string): Texts {
+  const [account = "", secret = "", service = "", template = ""] = key.split(":");
+  const auth = "Basic " + Buffer.from(`${account}:${secret}`).toString("base64");
+  const ask = async (path: string, form: Record<string, string>) =>
+    fetch(`${TEXT_ADDRESS}${service}/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", authorization: auth },
+      body: new URLSearchParams(form).toString(),
+      signal: AbortSignal.timeout(30000),
+    });
+  return {
+    ready: true,
+    async start(phone: string): Promise<boolean> {
+      const form: Record<string, string> = { To: phone, Channel: "sms" };
+      if (template !== "") form["TemplateSid"] = template;
+      const res = await ask("Verifications", form);
+      if (!res.ok)
+        console.log(`Text service said ${res.status}: ${(await res.text()).slice(0, 200)}`);
+      return res.ok;
+    },
+    async check(phone: string, code: string): Promise<boolean> {
+      const res = await ask("VerificationCheck", { To: phone, Code: code });
+      if (!res.ok) return false;
+      const answer = (await res.json()) as { status?: string };
+      return answer.status === "approved";
+    },
+  };
+}
+
+// The test rig's texting: makes its own six-digit code and keeps each text it would send.
+export function standInTexts(site: string): { texts: Texts; sent: TextMessage[] } {
+  const sent: TextMessage[] = [];
+  const codes = new Map<string, string>();
+  const texts: Texts = {
+    ready: true,
+    start(phone: string): Promise<boolean> {
+      const code = String(100000 + Math.floor(Math.random() * 900000));
+      codes.set(phone, code);
+      sent.push({ to: phone, text: codeText(code, site) });
+      return Promise.resolve(true);
+    },
+    check(phone: string, code: string): Promise<boolean> {
+      const ok = codes.get(phone) === code;
+      if (ok) codes.delete(phone);
+      return Promise.resolve(ok);
+    },
+  };
+  return { texts, sent };
+}
+
+// The real texting service when a key is set, the stand-in on the test rig, else none.
+export function textsFor(key: string, testRig: boolean, site: string) {
+  if (key.split(":").length >= 3) return { texts: twilioTexts(key), sent: [] as TextMessage[] };
+  if (testRig) return standInTexts(site);
+  const none: Texts = {
+    ready: false,
+    start: () => Promise.resolve(false),
+    check: () => Promise.resolve(false),
+  };
+  return { texts: none, sent: [] as TextMessage[] };
+}

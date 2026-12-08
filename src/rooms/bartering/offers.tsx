@@ -9,7 +9,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { cleanHtml, textOf } from "../../core/post-text/offers.ts";
 import { NoPicture } from "../../theme/offers.tsx";
-import { isChecked, nameOf, screen } from "../accounts/offers.tsx";
+import { needsCheck, nameOf, screen } from "../accounts/offers.tsx";
 import type { Database } from "../../core/db/offers.ts";
 
 type Gig = {
@@ -422,7 +422,7 @@ export const room: Room = {
       const personId = await me(c);
       if (personId === null) return c.redirect("/accounts/sign-in", 303);
       // A first gig waits for the one-time check (it pops up on the Add Gig page).
-      if (!(await isChecked(kit.db, personId))) return c.redirect("/bartering/gigs/new", 303);
+      if (await needsCheck(kit, personId)) return c.redirect("/bartering/gigs/new", 303);
       const credit = await creditOf(kit.db, personId);
       if (credit <= 0)
         return back(c, "/bartering", "You dont have enough credit hours to Post a gig");

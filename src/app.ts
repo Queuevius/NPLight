@@ -13,7 +13,7 @@ import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
-import { aiFor, emailFor, filesFor } from "./core/adapters/offers.ts";
+import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 
@@ -147,6 +147,9 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
   const mail = emailFor(settings.mailKey, settings.testRig);
   // On the test rig only: the emails this copy sent, so journeys can open their links.
   if (settings.testRig) app.get("/test-rig/emails", (c) => c.json(mail.sent));
+  const texting = textsFor(settings.textKey, settings.testRig, settings.publicUrl);
+  // On the test rig only: the texts this copy sent, so journeys can read their codes.
+  if (settings.testRig) app.get("/test-rig/texts", (c) => c.json(texting.sent));
   const kit = {
     home: settings.publicUrl,
     look: settings.look,
@@ -158,6 +161,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     files: filesFor(settings.filesDir),
     ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
     email: mail.email,
+    texts: texting.texts,
     every,
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },

@@ -13,6 +13,8 @@ export type Settings = {
   aiKey: string;
   // The Mailjet key and secret, joined by a colon; empty for no emails.
   mailKey: string;
+  // The texting service's key (see textsFor in the adapters); empty for no texts.
+  textKey: string;
   // The AI model asked through OpenRouter; empty for the usual one.
   aiModel: string;
   testRig: boolean;
@@ -41,6 +43,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     filesDir: env["NP_FILES_DIR"] ?? "",
     aiKey: (env["NP_AI_KEY"] ?? "").trim(),
     mailKey: (env["NP_MAIL_KEY"] ?? "").trim(),
+    textKey: (env["NP_TEXT_KEY"] ?? "").trim(),
     aiModel: env["NP_AI_MODEL"] ?? "",
     testRig: env["NP_TEST_RIG"] === "1",
     chatbotUrl: env["NP_CHATBOT_URL"] ?? "",

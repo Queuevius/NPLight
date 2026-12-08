@@ -5,6 +5,9 @@ import {
   isEmailAddress,
   isFileKey,
   standInAdapters,
+  codeText,
+  phoneNumber,
+  textsFor,
   type EmailMessage,
   type PhoneAlert,
   type Provider,
@@ -138,4 +141,30 @@ test("each standInAdapters call is fresh", () => {
   assert.notEqual(a.record.emails, b.record.emails);
   assert.notEqual(a.record.alerts, b.record.alerts);
   assert.notEqual(a.record.ai, b.record.ai);
+});
+
+test("phone numbers come out in the world-wide form", () => {
+  assert.equal(phoneNumber("(503) 555-0142"), "+15035550142");
+  assert.equal(phoneNumber("1 503 555 0142"), "+15035550142");
+  assert.equal(phoneNumber("+44 20 7946 0958"), "+442079460958");
+  assert.equal(phoneNumber("555-0142"), null);
+  assert.equal(phoneNumber("+0123456789"), null);
+  assert.equal(phoneNumber("call me"), null);
+});
+
+test("the code text ends with the line phones fill the code in from", () => {
+  assert.equal(
+    codeText("123456", "https://l.needpedia.org"),
+    "Your Needpedia code is 123456\n\n@l.needpedia.org #123456",
+  );
+  assert.equal(textsFor("", false, "https://a.example").texts.ready, false);
+});
+
+test("the stand-in texting service checks the code it sent", async () => {
+  const s = textsFor("", true, "http://localhost:4000");
+  assert.ok(await s.texts.start("+15035550142"));
+  const code = /#(\d{6})$/.exec(s.sent[0]?.text ?? "")?.[1] ?? "";
+  assert.equal(await s.texts.check("+15035550142", "000000" === code ? "111111" : "000000"), false);
+  assert.equal(await s.texts.check("+15035550142", code), true);
+  assert.equal(await s.texts.check("+15035550142", code), false);
 });

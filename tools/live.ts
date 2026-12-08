@@ -90,6 +90,17 @@ const stop = (): void => {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
+// The texting key (Twilio Verify): NP_TEXT_KEY, or the file text-key in the data folder.
+// Only copy A sends texts.
+let textKey = process.env["NP_TEXT_KEY"] ?? "";
+if (textKey === "" && existsSync(resolve(folder, "text-key"))) {
+  try {
+    textKey = readFileSync(resolve(folder, "text-key"), "utf8").trim();
+  } catch {
+    console.log("The text-key file could not be read; copy A runs without texts.");
+  }
+}
+
 // The AI key: NP_AI_KEY, or the file ai-key in the data folder (kept out of GitHub).
 let aiKey = process.env["NP_AI_KEY"] ?? "";
 if (aiKey === "" && existsSync(resolve(folder, "ai-key"))) {
@@ -116,6 +127,7 @@ for (const c of COPIES) {
       NP_FILES_DIR: resolve(folder, `files-${c.name}`),
       NP_AI_KEY: aiKey,
       NP_MAIL_KEY: c.name === "a" ? mailKey : "",
+      NP_TEXT_KEY: c.name === "a" ? textKey : "",
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

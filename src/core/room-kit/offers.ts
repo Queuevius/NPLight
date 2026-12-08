@@ -9,7 +9,7 @@ import type { Auth } from "../auth/offers.ts";
 import type { DoorIn } from "../door-in/offers.ts";
 import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
-import type { AiService, Email, FileStore } from "../adapters/offers.ts";
+import type { AiService, Email, FileStore, Texts } from "../adapters/offers.ts";
 import type { Fediverse } from "../federation/offers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
@@ -27,6 +27,8 @@ export type Kit = {
   ai: AiService | null;
   // Sends emails (through Mailjet on a copy with a mail key).
   email: Email;
+  // Texts a one-time code to a phone and checks it (Twilio Verify on a copy with a text key).
+  texts: Texts;
   // Runs a job again and again, this many milliseconds apart (at least one second). A run
   // never starts while the last one is still going, and a failed run is noted, not fatal.
   every(ms: number, job: () => Promise<void>): void;

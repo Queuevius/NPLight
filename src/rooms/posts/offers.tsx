@@ -21,7 +21,7 @@ import {
   STAMP,
   TextArea,
 } from "../../theme/offers.tsx";
-import { isChecked, nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
+import { needsCheck, nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
 import { blockedIds, profileSidebar } from "../messages/offers.tsx";
 import {
   PreviousEditions,
@@ -2714,7 +2714,7 @@ export const room: Room = {
       const body = text(form, "body");
       const type = asType(text(form, "type"));
       // Have and Want posts wait for the one-time check (it pops up on the form).
-      if ((type === "have" || type === "want") && !(await isChecked(kit.db, actor.personId)))
+      if ((type === "have" || type === "want") && (await needsCheck(kit, actor.personId)))
         return c.redirect(`/posts/new?type=${type}`, 303);
       const parent = await parentFor(actor, type, form);
       const values: FormValues = {

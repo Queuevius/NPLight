@@ -6,8 +6,9 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { visitorId, whoIs, type Change } from "../../core/auth/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
+import { phoneNumber } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
-import { Field, Icon, LinkButton, Page } from "../../theme/offers.tsx";
+import { Field, Icon, LinkButton, Page, STAMP } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
 import { actingGroup, groupsOf } from "../groups/offers.tsx";
 import { chatMenu, personScreen, profileSidebar } from "../messages/offers.tsx";
@@ -394,7 +395,7 @@ function checkBack(raw: string): string {
   return checkedPage(path ?? "", type)?.back ?? "/posts";
 }
 
-// Whether a person has passed the check. Rooms that make these posts ask before saving.
+// Whether a person has passed the check.
 export async function isChecked(db: Database, personId: string): Promise<boolean> {
   const rows = await db.sql`
     select 1 from accounts_checks where person_id = ${personId} and checked_at is not null
@@ -402,19 +403,42 @@ export async function isChecked(db: Database, personId: string): Promise<boolean
   return rows.length > 0;
 }
 
-// Six digits, picked with the copy's own random record IDs.
-function sixDigits(): string {
-  return [...newId()]
-    .slice(0, 6)
-    .map((ch) => String(ch.charCodeAt(0) % 10))
-    .join("");
+// Whether a person must pass the check first. A copy that cannot send texts asks no one.
+// Rooms that make these posts ask before saving.
+export async function needsCheck(kit: Kit, personId: string): Promise<boolean> {
+  return kit.texts.ready && !(await isChecked(kit.db, personId));
 }
 
 const CHECK_WORDS =
   "Before your first Have, Want or Time Bank post, we just need to make sure no one is using " +
-  "Needpedia for anything illegal. It's a one-time thing.";
+  "Needpedia for anything unethical or illegal. If you see anything questionable on our " +
+  "platform please immediately let us know.";
+const CHECK_HOW =
+  "We'll text a code to your phone, one time only. Your account is verified from then on.";
 
-function CheckPopUp(props: { back: string; leave: string; email: string }) {
+function PhoneForm(props: { back: string; leave: string }) {
+  return (
+    <form method="post" action="/accounts/check/send">
+      <input type="hidden" name="back" value={props.back} />
+      <div class="field quiet">
+        <label for="field-phone">Phone number</label>
+        <input
+          id="field-phone"
+          name="phone"
+          type="tel"
+          autocomplete="tel"
+          placeholder="Phone number"
+        />
+      </div>
+      <button class="button button-main" type="submit">
+        Text me the code
+      </button>{" "}
+      <a href={props.leave}>Not now</a>
+    </form>
+  );
+}
+
+function CheckPopUp(props: { back: string; leave: string }) {
   return (
     <div class="modal tutorial-pop-up" id="checkModal" role="dialog" aria-label="One quick check">
       <div class="modal-dialog">
@@ -426,44 +450,69 @@ function CheckPopUp(props: { back: string; leave: string; email: string }) {
         <div class="modal-body">
           <h5>One quick check</h5>
           <p>{CHECK_WORDS}</p>
-          <p>
-            We'll email a code to {props.email}. Type it in once, and your account is verified from
-            then on.
-          </p>
-          <form method="post" action="/accounts/check/send">
-            <input type="hidden" name="back" value={props.back} />
-            <button class="button button-main" type="submit">
-              Email me the code
-            </button>{" "}
-            <a href={props.leave}>Not now</a>
-          </form>
+          <p>{CHECK_HOW}</p>
+          <PhoneForm back={props.back} leave={props.leave} />
         </div>
       </div>
     </div>
   );
 }
 
-function CheckForm(props: { back: string; email: string; note?: string | undefined }) {
+// The code page. The box tells phones a texted code goes here, so they offer to fill it in.
+function CheckForm(props: {
+  back: string;
+  leave: string;
+  phone: string | null;
+  note?: string | undefined;
+}) {
+  const note =
+    props.note === undefined || props.note === "" ? null : <p class="notice">{props.note}</p>;
+  if (props.phone === null)
+    return (
+      <div class="card auth-card">
+        <h1 class="center">One quick check</h1>
+        {note}
+        <p>{CHECK_WORDS}</p>
+        <p>{CHECK_HOW}</p>
+        <PhoneForm back={props.back} leave={props.leave} />
+      </div>
+    );
   return (
     <div class="card auth-card">
       <h1 class="center">One quick check</h1>
-      {props.note === undefined || props.note === "" ? null : <p class="notice">{props.note}</p>}
-      <p class="center">
-        We emailed a 6-digit code to {props.email}. It works for 30 minutes. Type it here, once.
-      </p>
+      {note}
+      <p class="center">We texted a code to {props.phone}. Your phone may fill it in for you.</p>
       <form method="post" action="/accounts/check">
         <input type="hidden" name="back" value={props.back} />
-        <Field label="Code" name="code" quiet />
+        <div class="field quiet">
+          <label for="field-code">Code</label>
+          <input
+            id="field-code"
+            name="code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="Code"
+            autofocus
+          />
+        </div>
         <button class="button button-main auth-submit" type="submit">
           Check my code
         </button>
       </form>
       <form method="post" action="/accounts/check/send" class="auth-links">
         <input type="hidden" name="back" value={props.back} />
+        <input type="hidden" name="phone" value={props.phone} />
         <button class="as-link" type="submit">
           Send a new code
         </button>
       </form>
+      <div class="auth-links">
+        <a href={`/accounts/check?back=${encodeURIComponent(props.back)}&change=1`}>
+          Use a different number
+        </a>
+      </div>
+      <script src={`/browser/one-time-code.js?v=${STAMP}`} defer></script>
     </div>
   );
 }
@@ -499,9 +548,7 @@ export async function screen(
   // The one-time check pops up on the pages that need it, until the person has passed it.
   const toCheck =
     who === null ? null : checkedPage(url.pathname, url.searchParams.get("type") ?? "");
-  const askCheck = toCheck !== null && who !== null && !(await isChecked(kit.db, who.personId));
-  const email =
-    askCheck && who !== null ? ((await kit.auth.emailOfPerson(who.personId)) ?? "") : "";
+  const askCheck = toCheck !== null && who !== null && (await needsCheck(kit, who.personId));
   const thanks =
     toCheck !== null && url.searchParams.get("checked") === "1"
       ? "Thanks, your account is verified. You won't be asked again."
@@ -518,7 +565,7 @@ export async function screen(
         {thanks === null ? null : <p class="notice">{thanks}</p>}
         {body}
         {askCheck && toCheck !== null ? (
-          <CheckPopUp back={toCheck.back} leave={toCheck.leave} email={email} />
+          <CheckPopUp back={toCheck.back} leave={toCheck.leave} />
         ) : null}
         {tour === null ? null : <TourPanel step={tour} here={old === "" ? url.pathname : old} />}
         {tutorial === null || askCheck ? null : (
@@ -886,31 +933,53 @@ export const room: Room = {
       return c.redirect(`/posts?note=${encodeURIComponent(said)}`, 303);
     });
 
-    // The one-time check: email a code, then type it in once.
-    const checkPage = async (c: Context, back: string, note?: string) => {
+    // The one-time check: a code texted to the person's phone, typed in (or filled in) once.
+    const leaveFor = (back: string): string =>
+      back.includes("type=have")
+        ? "/posts/have"
+        : back.includes("type=want")
+          ? "/posts/want"
+          : "/bartering";
+    const checkPage = async (c: Context, back: string, note?: string, change = false) => {
       const who = whoIs(c);
       if (who === null) return c.redirect("/accounts/sign-in", 303);
-      if (await isChecked(kit.db, who.personId))
+      if (!(await needsCheck(kit, who.personId)))
         return c.redirect(`${back}${back.includes("?") ? "&" : "?"}checked=1`, 303);
-      const email = (await kit.auth.emailOfPerson(who.personId)) ?? "";
-      return screen(
-        c,
-        kit,
-        "One quick check",
-        <CheckForm back={back} email={email} note={note} />,
-        {
-          bare: true,
-        },
-      );
+      const [row] = await kit.db.sql<{ phone: string | null }[]>`
+        select phone from accounts_checks where person_id = ${who.personId}
+      `;
+      const phone = change ? null : (row?.phone ?? null);
+      const body = <CheckForm back={back} leave={leaveFor(back)} phone={phone} note={note} />;
+      return screen(c, kit, "One quick check", body, { bare: true });
     };
     router.get("/check", (c) =>
-      checkPage(c, checkBack(c.req.query("back") ?? ""), c.req.query("note")),
+      checkPage(
+        c,
+        checkBack(c.req.query("back") ?? ""),
+        c.req.query("note"),
+        c.req.query("change") === "1",
+      ),
     );
     router.post("/check/send", async (c) => {
       const who = whoIs(c);
       if (who === null) return c.redirect("/accounts/sign-in", 303);
-      const back = checkBack(text(await c.req.parseBody(), "back"));
-      if (await isChecked(kit.db, who.personId)) return checkPage(c, back);
+      const form = await c.req.parseBody();
+      const back = checkBack(text(form, "back"));
+      if (!(await needsCheck(kit, who.personId))) return checkPage(c, back);
+      const phone = phoneNumber(text(form, "phone").slice(0, 40));
+      if (phone === null)
+        return checkPage(
+          c,
+          back,
+          "Please type a phone number, with its country code if outside the US.",
+          true,
+        );
+      const taken = await kit.db.sql`
+        select 1 from accounts_checks
+        where phone = ${phone} and person_id <> ${who.personId} and checked_at is not null
+      `;
+      if (taken.length > 0)
+        return checkPage(c, back, "That phone number is already used by another account.", true);
       const [last] = await kit.db.sql<{ recent: boolean }[]>`
         select sent_at > now() - interval '1 minute' as recent
         from accounts_checks where person_id = ${who.personId}
@@ -921,24 +990,25 @@ export const room: Room = {
           back,
           "A code was just sent. Please wait a minute before asking again.",
         );
-      const email = await kit.auth.emailOfPerson(who.personId);
-      if (email === null) return checkPage(c, back, "This account has no email address.");
-      const code = sixDigits();
+      let sent = false;
+      try {
+        sent = await kit.texts.start(phone);
+      } catch (e) {
+        console.log(`Text not sent: ${String(e)}`);
+      }
+      if (!sent)
+        return checkPage(
+          c,
+          back,
+          "We couldn't text that number. Please check it and try again.",
+          true,
+        );
       await kit.db.sql`delete from accounts_checks where person_id = ${who.personId}`;
       await kit.db.sql`
-        insert into accounts_checks (person_id, code, sent_at, tries)
-        values (${who.personId}, ${code}, now(), 0)
+        insert into accounts_checks (person_id, phone, sent_at, tries)
+        values (${who.personId}, ${phone}, now(), 0)
       `;
-      const sent = await mail({
-        to: email,
-        subject: "Your Needpedia code",
-        text:
-          `Hello ${email}!\n\nYour code is ${code}\n\nType it on Needpedia to finish the one-time ` +
-          "check. It works for 30 minutes.\n\nIf you didn't ask for this, you can ignore this email.",
-      });
-      const note = sent
-        ? "We sent you a code."
-        : "The email could not be sent. Please try again soon.";
+      const note = "We sent you a code.";
       return c.redirect(
         `/accounts/check?back=${encodeURIComponent(back)}&note=${encodeURIComponent(note)}`,
         303,
@@ -950,23 +1020,28 @@ export const room: Room = {
       const form = await c.req.parseBody();
       const back = checkBack(text(form, "back"));
       const typed = text(form, "code").replace(/\s/g, "").slice(0, 20);
-      const [row] = await kit.db.sql<{ code: string | null; tries: number; fresh: boolean }[]>`
-        select code, tries, sent_at > now() - interval '30 minutes' as fresh
+      const [row] = await kit.db.sql<{ phone: string | null; tries: number; fresh: boolean }[]>`
+        select phone, tries, sent_at > now() - interval '10 minutes' as fresh
         from accounts_checks where person_id = ${who.personId}
       `;
-      if (row === undefined || row.code === null)
+      if (row === undefined || row.phone === null)
         return checkPage(c, back, "Please ask for a code first.");
       if (row.tries >= 5) return checkPage(c, back, "Too many tries. Please ask for a new code.");
       if (!row.fresh)
         return checkPage(c, back, "That code has run out. Please ask for a new code.");
-      if (typed !== row.code) {
+      let right = false;
+      try {
+        right = /^\d{4,10}$/.test(typed) && (await kit.texts.check(row.phone, typed));
+      } catch (e) {
+        console.log(`Code not checked: ${String(e)}`);
+      }
+      if (!right) {
         await kit.db
           .sql`update accounts_checks set tries = tries + 1 where person_id = ${who.personId}`;
         return checkPage(c, back, "That code is not right. Please try again.");
       }
-      await kit.db.sql`
-        update accounts_checks set checked_at = now(), code = null where person_id = ${who.personId}
-      `;
+      await kit.db
+        .sql`update accounts_checks set checked_at = now() where person_id = ${who.personId}`;
       return c.redirect(`${back}${back.includes("?") ? "&" : "?"}checked=1`, 303);
     });
 
