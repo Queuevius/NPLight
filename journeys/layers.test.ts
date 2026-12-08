@@ -71,6 +71,12 @@ test("the Layers menu works like the old site's", async () => {
       page.includes(`<a href="/posts/${layer}">What renters say</a>`),
       "layer listed by title",
     );
+    // The old Layers list address opens the main post with its Layers menu.
+    const oldList = await open(base, ada, `/posts/${subject}/layers`);
+    assert.ok(
+      oldList.includes(`<a href="/posts/${layer}">What renters say</a>`),
+      "old layers address",
+    );
     const onLayer = await open(base, ada, `/posts/${layer}`);
     assert.ok(
       onLayer.includes(`href="/posts/${subject}">Public / Main Layer</a>`),

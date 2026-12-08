@@ -152,6 +152,9 @@ test("the Problem page and its Ideas list work like the old site's", async () =>
     assert.match(search, /13 posts/);
     search = await open(base, dana, `/posts?tab=people&name=da`);
     assert.match(search, /href="\/posts\/by\/dana"/);
+    // The old Search results address opens the same page.
+    search = await open(base, dana, `/posts/search_result?q=number+3&tab=posts`);
+    assert.match(search, /Idea number 3 for the drains/);
     search = await open(base, dana, `/posts?q=nothing+like+this`);
     assert.match(search, /would you like to be/);
   } finally {

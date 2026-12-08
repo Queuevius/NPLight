@@ -27,14 +27,14 @@ area, top to bottom.
 - posts/new | /posts/new | done | /posts/new | post-form | -
 - posts/edit | /posts/:id/edit | done | /posts/:id/edit | post-form | -
 - posts/index | /tags/:tag | done | /posts?tag=NAME | tag-page | Also the /posts page; tag links still say /posts?tag=
-- posts/search_result | /posts/search_result | partly | /posts?q=WORDS | problem-page | Built; the old address does not open it yet
+- posts/search_result | /posts/search_result | done | /posts?q=WORDS | problem-page | -
 - posts/have | /posts/have | done | /posts/have | have-want | -
 - posts/want | /posts/want | done | /posts/want | have-want | -
 - posts/geo_maxing_posts | /posts/geo_maxing_posts | done | /posts/geo_maxing_posts | map | -
 - posts/map | /posts/:id/map | done | /posts/:id/map | map | -
-- posts/layers | /posts/:id/layers | partly | /posts/:id/layer | layers | Layers menu built; old address not answered
-- posts/problems | /posts/:id/problems | to do | - | - | -
-- posts/ideas | /posts/:id/ideas | to do | - | - | -
+- posts/layers | /posts/:id/layers | done | /posts/:id | layers | Opens the post, whose Layers menu lists its layers (Tony's choice)
+- posts/problems | /posts/:id/problems | done | /posts/:id/problems | problem-page | Sends to Search, as the old site did
+- posts/ideas | /posts/:id/ideas | done | /posts/:id/ideas | problem-page | Sends to Search, as the old site did
 - posts/all_areas | /posts/all_areas | to do | - | - | -
 - posts/all_problems | /posts/all_problems | to do | - | - | -
 - posts/all_ideas | /posts/all_ideas | to do | - | - | -

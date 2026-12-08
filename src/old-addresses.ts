@@ -37,6 +37,9 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],
   [/^\/wall$/, () => "/posts/wall"],
+  // The old Search results page, and a post's Layers list (its Layers menu is on the post here).
+  [/^\/posts\/search_result$/, () => "/posts"],
+  [/^\/posts\/([0-9a-z]+)\/layers$/, (m) => `/posts/${m[1] ?? ""}`],
   [/^\/feed$/, () => "/posts/feed"],
   [/^\/friends$/, () => "/messages/friends"],
   [/^\/friend_request$/, () => "/messages/requests"],
