@@ -55,6 +55,8 @@ test("Have and Want pages work like the old site's", async () => {
   try {
     const ada = await join(base, "ada");
     const ben = await join(base, "ben");
+    // Both have passed the one-time check for Have, Want and Time Bank posts (its own journey).
+    await db.sql`insert into accounts_checks (person_id, checked_at) select person_id, now() from accounts_people`;
 
     let page = await open(base, ada, "/posts/have");
     assert.match(page, /href="\/posts\/new\?type=have"[^>]*>\s*Add New Post/);

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
 
 type Person = { jar: Map<string, string> };
 
@@ -52,12 +53,15 @@ function noteOf(to: string): string {
 test("the Time Bank and Time Gigs work like the old site's", async () => {
   const rig = await startRig();
   const base = rig.a.url;
+  const db = openDatabase(rig.a.databaseUrl);
   try {
     const visitor = await fetch(`${base}/bartering`, { redirect: "manual" });
     assert.equal(visitor.headers.get("location"), "/accounts/sign-in", "signed-in people only");
 
     const ann = await join(base, "ann");
     const ben = await join(base, "ben");
+    // Both have passed the one-time check for Have, Want and Time Bank posts (its own journey).
+    await db.sql`insert into accounts_checks (person_id, checked_at) select person_id, now() from accounts_people`;
     let page = await open(base, ann, "/bartering");
     for (const b of ["Offer Time Gigs", "Search Time Gigs", "My Time Gigs"])
       assert.ok(page.includes(b), b);
@@ -174,6 +178,7 @@ test("the Time Bank and Time Gigs work like the old site's", async () => {
     page = await open(base, ann, "/bartering/gigs");
     assert.match(page, /There are no gig created yet/);
   } finally {
+    await db.close();
     await rig.stop();
   }
 });
