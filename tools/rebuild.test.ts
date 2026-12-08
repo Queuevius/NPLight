@@ -1,0 +1,64 @@
+// Tests for the rebuild helper, and checks that the page list stays true.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { pageLine, readPages, roomFor, STATUSES, taskFor, waiting } from "./rebuild.ts";
+
+const LIST = readFileSync("docs/rebuild/pages.md", "utf8");
+const pages = readPages(LIST);
+
+// The old addresses this copy answers, read from the list in src/old-addresses.ts.
+function oldAddressPatterns(): RegExp[] {
+  const text = readFileSync("src/old-addresses.ts", "utf8");
+  return [...text.matchAll(/^\s*\[\s*\/(\^.*?\$)\/,/gm)].map((m) => new RegExp(m[1] ?? ""));
+}
+
+test("the page list reads, and every line has a known status", () => {
+  assert.ok(pages.length > 100, "every old page is listed");
+  for (const p of pages) {
+    assert.ok(STATUSES.includes(p.status), `${p.name}: unknown status ${p.status}`);
+    assert.ok(p.old.startsWith("/"), `${p.name}: old address`);
+    assert.equal(pageLine(p), LIST.split("\n")[p.line], `${p.name}: line shape`);
+  }
+  const names = pages.map((p) => p.name);
+  assert.equal(new Set(names).size, names.length, "each page listed once");
+});
+
+test("each done page names a journey that tests it, and its old address opens it", () => {
+  const patterns = oldAddressPatterns();
+  const wrong: string[] = [];
+  const stem = (a: string): string => (a.split(/[?:]/)[0] ?? "").replace(/\/$/, "");
+  for (const p of pages.filter((x) => x.status === "done")) {
+    const file = `journeys/${p.journey}.test.ts`;
+    if (p.journey === "" || !existsSync(file)) {
+      wrong.push(`${p.name}: no journey ${file}`);
+      continue;
+    }
+    const text = readFileSync(file, "utf8");
+    const room = `/${p.here.split("/")[1] ?? ""}`;
+    const opens = [stem(p.here), stem(p.old), room].some(
+      (a) => a.length > 1 && (text.includes(`"${a}`) || text.includes(`\`${a}`)),
+    );
+    if (!opens && stem(p.here) !== "") wrong.push(`${p.name}: ${file} never opens ${p.here}`);
+    const sample = p.old.replace(/:id/g, "12").replace(/:tag/g, "water");
+    if (p.old !== p.here && !patterns.some((r) => r.test(sample))) {
+      wrong.push(`${p.name}: ${p.old} is not in OLD_ADDRESSES`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("the next page is the first one to do, and its task carries the rules", () => {
+  const first = waiting(pages)[0];
+  assert.ok(first !== undefined);
+  assert.equal(first.status, "to do");
+  const task = taskFor(first, "/nowhere");
+  assert.match(task, /OLD_ADDRESSES/);
+  assert.match(task, /GATE PASSED/);
+  assert.match(task, /Rules every task follows/);
+  assert.match(task, /clone it there first/);
+  assert.equal(roomFor("admin/users/index"), "admin");
+  assert.equal(roomFor("master_admin/chat_threads/show"), "assistants");
+  assert.equal(roomFor("gigs/my_accepted"), "bartering");
+  assert.equal(waiting(pages, "admin area")[0]?.area, "Admin Area");
+});

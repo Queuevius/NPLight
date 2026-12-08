@@ -1,0 +1,200 @@
+# Every page of needpedia.org, and how far NP Light has got
+
+One line per page of the old site (needpedia.org, Ruby on Rails, github.com/Queuevius/Needpedia).
+People read this list on GitHub; `node tools/rebuild.ts` reads it too, so keep each line's shape.
+Building your own copy? `node tools/rebuild.ts fresh --to my-pages.md` makes a copy of this list
+with every page set back to "to do". See docs/automate-your-rebuild.md.
+
+Each page is one line, its parts split by | marks, in this order:
+
+- Page: a short name, the old view file without its folder and ending (posts/show is
+  app/views/posts/show.html.erb). Admin lists that the old site drew with the Administrate gem
+  have no view file; they are named after their dashboard (dashboards/group is
+  app/dashboards/group_dashboard.rb).
+- Old address: the address on needpedia.org. `:id` stands for a number.
+- Status: `done` (built, a journey proves it, and the old address opens it), `partly` (built,
+  something in Notes is missing), `look over` (an AI built it; a person has not checked it yet),
+  `to do`, `ask first` (the owner wants to be asked before it is built), `not needed`.
+- NP Light: this copy's own address for the page.
+- Journey: the test in journeys/ that presses its buttons (journeys/NAME.test.ts).
+
+An empty part is a - mark. Areas are in the order the next page is picked from; inside an
+area, top to bottom.
+
+## Wiki posts
+
+- posts/show | /posts/:id | done | /posts/:id | problem-page | Subject, Problem, Idea, Layer pages
+- posts/new | /posts/new | done | /posts/new | post-form | -
+- posts/edit | /posts/:id/edit | done | /posts/:id/edit | post-form | -
+- posts/index | /tags/:tag | done | /posts?tag=NAME | tag-page | Also the /posts page; tag links still say /posts?tag=
+- posts/search_result | /posts/search_result | partly | /posts?q=WORDS | problem-page | Built; the old address does not open it yet
+- posts/have | /posts/have | done | /posts/have | have-want | -
+- posts/want | /posts/want | done | /posts/want | have-want | -
+- posts/geo_maxing_posts | /posts/geo_maxing_posts | done | /posts/geo_maxing_posts | map | -
+- posts/map | /posts/:id/map | done | /posts/:id/map | map | -
+- posts/layers | /posts/:id/layers | partly | /posts/:id/layer | layers | Layers menu built; old address not answered
+- posts/problems | /posts/:id/problems | to do | - | - | -
+- posts/ideas | /posts/:id/ideas | to do | - | - | -
+- posts/all_areas | /posts/all_areas | to do | - | - | -
+- posts/all_problems | /posts/all_problems | to do | - | - | -
+- posts/all_ideas | /posts/all_ideas | to do | - | - | -
+- posts/all_layers | /posts/all_layers | to do | - | - | -
+- comments/new | /posts/:id/comments/new | to do | - | - | Comments on post pages are done
+- post_tokens/note | /post_tokens/:id/note | to do | - | - | -
+- post_tokens/debate | /post_tokens/:id/debate | to do | - | - | -
+- post_tokens/question | /post_tokens/:id/question | to do | - | - | -
+- share/create | /shares | to do | - | - | Quick Share itself is done
+- nuclear_note/index | /nuclear_note | to do | - | - | -
+
+## People and profiles
+
+- profile/wall | /wall | done | /posts/wall | wall | -
+- profile/feed | /feed | done | /posts/feed | wall | -
+- profile/about | /about | done | /accounts/about | about-page | -
+- profile/pictures | /pictures | done | /accounts/pictures | person-pages | Also /add_pictures
+- profile/friends | /friends | done | /messages/friends | friends-and-messages | -
+- profile/friend_request | /friend_request | done | /messages/requests | friends-and-messages | -
+- profile/impacts | /impacts | done | /impacts | person-pages | -
+- profile/tracking | /tracking | done | /notifications/tracking | person-pages | -
+- profile/tutorials | /user_tutorials | done | /onboarding/tutorials | tutorials | -
+- profile/note_tokens | /note_tokens | done | /tokens/dropped/note | person-pages | -
+- profile/question_tokens | /question_tokens | done | /tokens/dropped/question | person-pages | -
+- profile/debate_tokens | /debate_tokens | done | /tokens/dropped/debate | person-pages | -
+- profile/search_results | /search_results | to do | - | - | -
+- profile/my_connections | /connections | to do | - | - | -
+- connection_requests/index | /connection_requests | to do | - | - | -
+- connection_requests/new | /connection_requests/new | to do | - | - | -
+- activities/index | /activities | to do | - | - | -
+
+## Messages, groups, notifications
+
+- conversations/index | /conversations | done | /messages | friends-and-messages | -
+- conversations/show | /conversations/:id | done | /messages/c/:id | friends-and-messages | -
+- groups/index | /groups | done | /groups | groups-list | -
+- groups/show | /groups/:id | done | /groups/:id | group-page | Redone on purpose (owner's choice, LNP9)
+- groups/new | /groups/new | done | /groups/new | group-page | -
+- groups/edit | /groups/:id/edit | done | /groups/:id/edit | group-page | -
+- groups/group_notifications | /groups/:id/group_notifications | done | /groups/:id/notifications | group-page | -
+- notifications/index | /notifications | done | /notifications | comments-and-admin-posts | -
+- announcements/index | /announcements | to do | - | - | -
+- federated_posts/index | /federated_inbox | to do | - | - | -
+- home/fediverse_feed | /fediverse/feed | done | /fediverse/feed | fediverse-feed | -
+- remote_follows/new | /fediverse | done | /fediverse | fediverse-follow | -
+
+## Time bank and tasks
+
+- home/time_bank | /time_bank | done | /bartering | time-gigs | -
+- gigs/index | /gigs | done | /bartering/gigs | time-gigs | -
+- gigs/new | /gigs/new | done | /bartering/gigs/new | time-gigs | -
+- gigs/show | /gigs/:id | done | /bartering/gigs/:id | time-gigs | -
+- gigs/edit | /gigs/:id/edit | done | /bartering/gigs/:id/edit | time-gigs | -
+- gigs/search | /gigs/search | done | /bartering/search | time-gigs | -
+- gigs/search_result | /gigs/search_result | done | /bartering/search-results | time-gigs | -
+- transactions/award | /transactions/award | partly | /bartering/gigs/:id/award | time-gigs | Built; old address not answered
+- gigs/my_accepted | /gigs/my_accepted | to do | - | - | -
+- tasks/show | /tasks/:id | done | /task-cards/:id | group-page | -
+- tasks/edit | /tasks/:id/edit | done | /task-cards/:id/edit | group-page | -
+- tasks/new | /tasks/new | partly | - | group-page | New task is a pop-up on the group page
+
+## Site pages
+
+- home/index | / | partly | /posts | - | Opens the posts page; the old signed-out front page is not built
+- home/chatbot | /ai | done | /assistants | ai-helper | -
+- feedbacks/new | /feedbacks/new | partly | - | survey | Feedback form built; old address not answered
+- home/about_us | /about_us | to do | - | - | -
+- home/contact_us | /contact_us | to do | - | - | -
+- home/faq | /faq | to do | - | - | -
+- home/privacy | /privacy | to do | - | - | -
+- home/terms | /terms | to do | - | - | -
+- home/careers | /careers | to do | - | - | -
+- home/chat | /chat | to do | - | - | -
+
+## Sign-in and accounts
+
+- devise/sessions/new | /users/sign_in | done | /accounts/sign-in | sign-in | -
+- devise/registrations/new | /users/sign_up | done | /accounts/sign-up | sign-in | -
+- devise/registrations/edit | /users/edit | done | /notifications/settings | settings | Built better on purpose (owner's choice)
+- devise/passwords/new | /users/password/new | done | /accounts/password/new | emails | -
+- devise/passwords/edit | /users/password/edit | done | /accounts/password/edit | emails | -
+- devise/confirmations/new | /users/confirmation/new | to do | - | - | -
+- devise/unlocks/new | /users/unlock/new | to do | - | - | -
+- devise/invitations/new | /users/invitation/new | to do | - | - | -
+- devise/invitations/edit | /users/invitation/accept | to do | - | - | -
+- users/invitations/new | /users/invitation/new | to do | - | - | Same page as devise/invitations/new
+- users/invitations/edit | /users/invitation/accept | to do | - | - | Same page as devise/invitations/edit
+- profile/otp | /otp | ask first | - | - | Two-step sign-in; ask the owner first
+- users/show_otp | /users/otp | ask first | - | - | Two-step sign-in; ask the owner first
+- otp_verifications/new | /otp_verifications/new | ask first | - | - | Two-step sign-in; ask the owner first
+
+## Admin Area
+
+- admin/flags/index | /admin/flags | done | /admin/flags | admin-flags | -
+- admin/deletion_requests/index | /admin/deletion_requests | done | /admin/deletion_requests | admin-flags | -
+- admin/posts/index | /admin/posts | done | /admin/posts | comments-and-admin-posts | -
+- admin/posts/show | /admin/posts/:id | done | /admin/posts/:id | comments-and-admin-posts | -
+- admin/users/index | /admin/users | to do | - | - | -
+- admin/users/show | /admin/users/:id | to do | - | - | -
+- admin/users/new | /admin/users/new | to do | - | - | -
+- admin/users/edit | /admin/users/:id/edit | to do | - | - | -
+- admin/users/user_history | /admin/users/:id/user_history | to do | - | - | -
+- admin/deletions/show | /admin/deletions/:id | to do | - | - | -
+- admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
+- admin/answers/index | /admin/answers | to do | - | - | -
+- admin/answers/show | /admin/answers/:id | to do | - | - | -
+- admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
+- admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -
+- admin/blocked_ips/new | /admin/blocked_ips/new | to do | - | - | -
+- admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | to do | - | - | -
+- dashboards/comment | /admin/comments | to do | - | - | -
+- dashboards/gig | /admin/gigs | to do | - | - | -
+- dashboards/group | /admin/groups | to do | - | - | -
+- dashboards/banned_term | /admin/banned_terms | to do | - | - | -
+- dashboards/notification | /admin/notifications | to do | - | - | -
+- dashboards/post_version | /admin/post_versions | to do | - | - | -
+- dashboards/post_token | /admin/post_tokens | to do | - | - | -
+- dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
+- dashboards/connection | /admin/connections | to do | - | - | -
+- dashboards/user_gig | /admin/user_gigs | to do | - | - | -
+- dashboards/invitation | /admin/invitations | to do | - | - | -
+- dashboards/membership | /admin/membership | to do | - | - | -
+- dashboards/request | /admin/request | to do | - | - | -
+- dashboards/button_image | /admin/button_images | to do | - | - | -
+- dashboards/email_template | /admin/email_templates | to do | - | - | -
+
+## Master Admin Area
+
+- master_admin/chat_threads/index | /master_admin/chat_threads | done | /assistants/admin | ai-helper | -
+- master_admin/chat_threads/show | /master_admin/chat_threads/:id | partly | /assistants/admin/:id | ai-helper | Built; old address not answered
+- dashboards/ai_prompt | /master_admin/ai_prompts | done | /assistants/prompts | ai-helper | -
+- master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | partly | /assistants/prompts/:id | ai-helper | Built; old address not answered
+- dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
+- master_admin/users/index | /master_admin/users | to do | - | - | -
+- master_admin/users/show | /master_admin/users/:id | to do | - | - | -
+- master_admin/posts/index | /master_admin/posts | to do | - | - | -
+- master_admin/flags/index | /master_admin/flags | to do | - | - | -
+- master_admin/feedbacks/index | /master_admin/feedbacks | to do | - | - | -
+- master_admin/answers/index | /master_admin/answers | to do | - | - | -
+- master_admin/answers/show | /master_admin/answers/:id | to do | - | - | -
+- master_admin/guests/index | /master_admin/guests | to do | - | - | -
+- master_admin/guests/show | /master_admin/guests/:id | to do | - | - | -
+- master_admin/questionnaires/show | /master_admin/questionnaires/:id | to do | - | - | -
+- master_admin/admin_histories/show | /master_admin/admin_histories/:id | to do | - | - | -
+- master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | to do | - | - | -
+- master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -
+- master_admin/webhooks/index | /master_admin/webhooks | to do | - | - | -
+- dashboards/impact | /master_admin/impacts | to do | - | - | -
+- dashboards/question | /master_admin/questions | to do | - | - | -
+- dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -
+- dashboards/faq | /master_admin/faqs | to do | - | - | -
+- dashboards/how_to | /master_admin/how_tos | to do | - | - | -
+- dashboards/home_video | /master_admin/home_videos | to do | - | - | -
+- dashboards/announcement | /master_admin/announcements | to do | - | - | -
+- dashboards/admin_notification | /master_admin/admin_notifications | to do | - | - | -
+- dashboards/admin_notice | /master_admin/admin_notices | to do | - | - | -
+- dashboards/preformatted_message | /master_admin/preformatted_messages | to do | - | - | -
+- dashboards/setting | /master_admin/settings | to do | - | - | -
+- dashboards/deletion | /master_admin/deletions | to do | - | - | -
+- dashboards/webhook_configuration | /master_admin/webhook_configurations | to do | - | - | -
+- dashboards/user_assistant_document | /master_admin/user_assistant_documents | to do | - | - | -
+- dashboards/like | /admin/likes | not needed | - | - | Taken out of the old site's addresses
+- dashboards/service | /admin/services | not needed | - | - | Taken out of the old site's addresses

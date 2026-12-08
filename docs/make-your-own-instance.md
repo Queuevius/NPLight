@@ -45,3 +45,10 @@ More of these are added as each page is rebuilt.
   offers files, so a contributor can work on one room without touching the rest.
 - To fill a new copy with needpedia.org's public posts, tools/import-old.ts reads the old
   database and keeps every post number.
+
+## Automating it
+
+docs/automate-your-rebuild.md shows how to have an AI coding helper copy the pages for you, one
+at a time with a look after each or many overnight, and how to look over what it made. Its page
+list, docs/rebuild/pages.md, says which needpedia.org pages are done here and which test proves
+each one.

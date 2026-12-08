@@ -1,0 +1,552 @@
+// The rebuild helper. Reads the page list in docs/rebuild/pages.md, picks the next needpedia.org
+// page to copy, and writes a task any AI coding helper can follow. It can also run that helper
+// page after page, check each result with the gate, and keep each page on its own branch.
+// Use: node tools/rebuild.ts COMMAND   (commands and examples: docs/automate-your-rebuild.md)
+import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { createInterface } from "node:readline/promises";
+
+export const STATUSES = ["done", "partly", "look over", "to do", "ask first", "not needed"];
+
+export type Page = {
+  area: string;
+  name: string;
+  old: string;
+  status: string;
+  here: string;
+  journey: string;
+  notes: string;
+  line: number;
+};
+
+const LIST = "docs/rebuild/pages.md";
+const LOOK_OVER = "docs/rebuild/look-over.md";
+const GUIDE = "docs/automate-your-rebuild.md";
+
+function value(name: string): string | undefined {
+  const i = process.argv.indexOf(name);
+  return i === -1 ? undefined : process.argv[i + 1];
+}
+
+const has = (name: string): boolean => process.argv.includes(name);
+
+// Every page line of the list, with the area heading it sits under.
+export function readPages(text: string): Page[] {
+  const pages: Page[] = [];
+  let area = "";
+  text.split("\n").forEach((line, i) => {
+    if (line.startsWith("## ")) area = line.slice(3).trim();
+    if (area === "" || !line.startsWith("- ")) return;
+    const parts = line
+      .slice(2)
+      .split(" | ")
+      .map((p) => p.trim());
+    if (parts.length !== 6) return;
+    const [name, old, status, here, journey, notes] = parts.map((p) => (p === "-" ? "" : p));
+    pages.push({
+      area,
+      name: name ?? "",
+      old: old ?? "",
+      status: status ?? "",
+      here: here ?? "",
+      journey: journey ?? "",
+      notes: notes ?? "",
+      line: i,
+    });
+  });
+  return pages;
+}
+
+export function pageLine(p: Page): string {
+  const parts = [p.name, p.old, p.status, p.here, p.journey, p.notes].map((x) => x || "-");
+  return `- ${parts.join(" | ")}`;
+}
+
+function listFile(): string {
+  return value("--list") ?? LIST;
+}
+
+function load(): { text: string; pages: Page[] } {
+  const text = readFileSync(listFile(), "utf8");
+  return { text, pages: readPages(text) };
+}
+
+function save(text: string, changed: Page[]): void {
+  const lines = text.split("\n");
+  for (const p of changed) lines[p.line] = pageLine(p);
+  writeFileSync(listFile(), lines.join("\n"));
+}
+
+// Pages still to build, in the order they are picked.
+export function waiting(pages: Page[], area?: string): Page[] {
+  const want = (area ?? "").toLowerCase();
+  return pages.filter(
+    (p) => p.status === "to do" && (want === "" || p.area.toLowerCase().includes(want)),
+  );
+}
+
+function status(): void {
+  const { pages } = load();
+  const areas = [...new Set(pages.map((p) => p.area))];
+  for (const a of areas) {
+    const inArea = pages.filter((p) => p.area === a);
+    const counts = STATUSES.map((s) => [s, inArea.filter((p) => p.status === s).length] as const)
+      .filter(([, n]) => n > 0)
+      .map(([s, n]) => `${n} ${s}`);
+    console.log(`${a}: ${counts.join(", ")}`);
+  }
+  const all = STATUSES.map((s) => `${pages.filter((p) => p.status === s).length} ${s}`);
+  console.log(`All ${pages.length} pages: ${all.join(", ")}`);
+  const next = waiting(pages)[0];
+  if (next !== undefined) console.log(`Next: ${next.name} (${next.old})`);
+}
+
+// The old site's code folder: --old, or a Needpedia folder next to this one.
+function oldFolder(): string {
+  return resolve(value("--old") ?? join("..", "Needpedia"));
+}
+
+function findFile(folder: string, stem: string): string | undefined {
+  if (!existsSync(folder)) return undefined;
+  const hit = readdirSync(folder).find((f) => f.startsWith(`${stem}.`));
+  return hit === undefined ? undefined : join(folder, hit);
+}
+
+// The files that draw a page: its view, then every piece it renders, three levels deep.
+export function viewFiles(old: string, name: string): string[] {
+  const views = join(old, "app", "views");
+  const first = findFile(join(views, dirname(name)), basename(name));
+  if (first === undefined) return [];
+  const found = [first];
+  const render = /render\s*\(?\s*(?:partial:\s*)?["']([a-z0-9_/]+)["']/g;
+  for (let depth = 0, from = 0; depth < 3; depth += 1) {
+    const now = found.length;
+    for (const file of found.slice(from)) {
+      const here = dirname(file);
+      for (const m of readFileSync(file, "utf8").matchAll(render)) {
+        const ref = m[1] ?? "";
+        const folder = ref.includes("/") ? join(views, dirname(ref)) : here;
+        const piece = findFile(folder, `_${basename(ref)}`);
+        if (piece !== undefined && !found.includes(piece)) found.push(piece);
+      }
+    }
+    from = now;
+  }
+  return found;
+}
+
+// The controller that answers a page, and the line where its action starts.
+export function controllerFor(old: string, name: string): { file: string; line: number } | null {
+  const isBoard = name.startsWith("dashboards/");
+  const action = isBoard ? "index" : basename(name);
+  let folder = dirname(name);
+  if (folder.startsWith("devise/")) folder = `users/${basename(folder)}`;
+  const tries = isBoard ? [] : [folder];
+  if (isBoard) {
+    const one = basename(name);
+    for (const area of ["admin", "master_admin"]) tries.push(`${area}/${one}s`, `${area}/${one}`);
+  }
+  for (const t of tries) {
+    const file = join(old, "app", "controllers", `${t}_controller.rb`);
+    if (!existsSync(file)) continue;
+    const lines = readFileSync(file, "utf8").split("\n");
+    const at = lines.findIndex((l) => new RegExp(`^\\s*def ${action}\\b`).test(l));
+    return { file, line: at + 1 };
+  }
+  return null;
+}
+
+// Which NP Light room a page most likely belongs in, from the old code's folder.
+const ROOMS: [RegExp, string][] = [
+  [
+    /^master_admin\/(chat_threads|ai_prompts|user_ai_histories|user_assistant_documents)/,
+    "assistants",
+  ],
+  [/^(admin|master_admin|dashboards)\//, "admin"],
+  [/^profile\/(wall|feed)$/, "posts"],
+  [/^profile\/(about|pictures|search_results)$/, "accounts"],
+  [/^profile\/(friends|friend_request|my_connections)$/, "messages"],
+  [/^profile\/(impacts)$/, "impacts"],
+  [/^profile\/(tracking)$/, "notifications"],
+  [/^profile\/(tutorials)$/, "onboarding"],
+  [/^profile\/.*tokens$|^post_tokens\//, "tokens"],
+  [/^(profile\/otp|users\/|otp_verifications|devise)/, "accounts"],
+  [/^(posts|comments|share|nuclear_note)\//, "posts"],
+  [/^(conversations|connection_requests)\//, "messages"],
+  [/^groups\//, "groups"],
+  [/^tasks\//, "task-cards"],
+  [/^(gigs|transactions)\/|^home\/time_bank$/, "bartering"],
+  [/^(notifications|activities|announcements)\//, "notifications"],
+  [/^(federated_posts|remote_follows)\/|^home\/fediverse_feed$/, "fediverse"],
+  [/^home\/(chatbot|chat)$/, "assistants"],
+  [/^feedbacks\//, "survey"],
+  [/^home\//, "onboarding"],
+];
+
+export function roomFor(name: string): string {
+  return ROOMS.find(([pattern]) => pattern.test(name))?.[1] ?? "posts";
+}
+
+// One section of the guide, by its heading, so the task and the guide never disagree.
+function guideSection(heading: string): string {
+  const text = existsSync(GUIDE) ? readFileSync(GUIDE, "utf8") : "";
+  const start = text.indexOf(`## ${heading}`);
+  if (start === -1) return "";
+  const end = text.indexOf("\n## ", start + 3);
+  return text.slice(start, end === -1 ? undefined : end).trim();
+}
+
+function journeyName(p: Page): string {
+  return p.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+}
+
+// The task for one page, written for any AI coding helper.
+export function taskFor(p: Page, old: string): string {
+  const show = (f: string): string => f.slice(old.length + 1);
+  const files = viewFiles(old, p.name).map(show);
+  const folder = dirname(p.name);
+  const one = p.name.startsWith("dashboards/")
+    ? basename(p.name)
+    : basename(folder).replace(/s$/, "");
+  const board = join(old, "app", "dashboards", `${one}_dashboard.rb`);
+  const isAdmin = /^(dashboards|admin|master_admin)\//.test(p.name);
+  if (isAdmin && existsSync(board)) files.unshift(show(board));
+  const ctl = controllerFor(old, p.name);
+  if (ctl !== null)
+    files.push(
+      `${show(ctl.file)}${ctl.line > 0 ? ` (the action starts at line ${ctl.line})` : ""}`,
+    );
+  const room = roomFor(p.name);
+  const test = `journeys/${journeyName(p)}.test.ts`;
+  const oldNote = existsSync(old) ? "" : `\n(The old code is not at ${old}: clone it there first.)`;
+  return [
+    `# Copy one needpedia.org page onto NP Light: ${p.name}`,
+    "",
+    `Old address: ${p.old}   Area: ${p.area}`,
+    p.notes === "" ? "" : `Notes from the page list: ${p.notes}`,
+    "",
+    "## Read these old files first (the old site's code)" + oldNote,
+    "",
+    ...(files.length > 0
+      ? files.map((f) => `- ${f}`)
+      : ["- (no view file found; search the old code)"]),
+    "- config/routes.rb (the lines that name this page)",
+    "",
+    "## Where it goes here",
+    "",
+    `- Most likely room: src/rooms/${room} (its offers.tsx holds the pages). This is a guess from`,
+    "  the old folder; if another room already has the closest pages, use that one instead.",
+    `- Add the old address to OLD_ADDRESSES in src/old-addresses.ts, so ${p.old} opens it here.`,
+    `- Write the journey ${test}: open the page, press every button and send`,
+    "  every form, and check the page after each step. Copy a journey that tests a similar page.",
+    "",
+    "## Done means",
+    "",
+    "- `pnpm run build` then `node tools/gate.ts` prints GATE PASSED.",
+    `- Your line in ${LIST} reads: ${pageLine({ ...p, status: "look over", journey: journeyName(p), here: p.here || "ADDRESS" })}`,
+    "  with ADDRESS replaced by this copy's own address for the page.",
+    "",
+    "## When you have to choose",
+    "",
+    "Do not stop to ask. Build your best guess, then add a line under a heading for this page",
+    `(## ${p.name}) in ${LOOK_OVER}: what you chose, what else it could have been,`,
+    "and the file.",
+    "A person looks these over afterwards and changes what they want.",
+    "",
+    guideSection("Rules every task follows"),
+    "",
+  ]
+    .filter((l, i, all) => !(l === "" && all[i - 1] === ""))
+    .join("\n");
+}
+
+function pick(): Page {
+  const { pages } = load();
+  const name = value("--page");
+  const found =
+    name !== undefined ? pages.find((p) => p.name === name) : waiting(pages, value("--area"))[0];
+  if (found === undefined) {
+    console.log(
+      name !== undefined ? `No page named ${name} in ${listFile()}` : "No pages left to do.",
+    );
+    process.exit(1);
+  }
+  return found;
+}
+
+function next(): void {
+  const task = taskFor(pick(), oldFolder());
+  const out = value("--out");
+  if (out === undefined) {
+    console.log(task);
+    return;
+  }
+  writeFileSync(out, task);
+  console.log(`Task written to ${out}`);
+}
+
+function mark(): void {
+  const name = process.argv[3];
+  const to = process.argv[4] ?? "";
+  if (name === undefined || !STATUSES.includes(to)) {
+    console.log(
+      `Use: node tools/rebuild.ts mark PAGE "STATUS" [--journey NAME] [--at ADDRESS] (STATUS: ${STATUSES.join(", ")})`,
+    );
+    process.exit(1);
+  }
+  const { text, pages } = load();
+  const p = pages.find((x) => x.name === name);
+  if (p === undefined) {
+    console.log(`No page named ${name}`);
+    process.exit(1);
+  }
+  p.status = to;
+  p.journey = value("--journey") ?? p.journey;
+  p.here = value("--at") ?? p.here;
+  save(text, [p]);
+  console.log(pageLine(p));
+}
+
+// Adds any old page file the list does not have yet, under a heading of its own.
+function refresh(): void {
+  const old = oldFolder();
+  const views = join(old, "app", "views");
+  if (!existsSync(views)) {
+    console.log(`No old code at ${old}. Clone it, or give its folder with --old FOLDER.`);
+    process.exit(1);
+  }
+  const names: string[] = [];
+  const walk = (dir: string): void => {
+    for (const f of readdirSync(dir)) {
+      const full = join(dir, f);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (/\.html\.(erb|haml|slim)$/.test(f) && !f.startsWith("_")) {
+        names.push(full.slice(views.length + 1).replace(/\.html\.(erb|haml|slim)$/, ""));
+      }
+    }
+  };
+  walk(views);
+  const boards = join(old, "app", "dashboards");
+  if (existsSync(boards)) {
+    for (const f of readdirSync(boards))
+      names.push(`dashboards/${f.replace(/_dashboard\.rb$/, "")}`);
+  }
+  const skip = /(^|\/)(layouts|kaminari|shared)\/|mailer/;
+  const { text, pages } = load();
+  const known = new Set(pages.map((p) => p.name));
+  // A dashboard whose pages have their own view files is already listed under those.
+  const drawn = (n: string): boolean =>
+    n.startsWith("dashboards/") &&
+    pages.some((p) => p.name.includes(`/${basename(n).replace(/y$/, "ie")}s/`));
+  const fresh = names.filter((n) => !known.has(n) && !skip.test(n) && !drawn(n)).sort();
+  if (fresh.length === 0) {
+    console.log("The list already has every old page file.");
+    return;
+  }
+  const heading = "## Not sorted yet";
+  const add = fresh.map(
+    (n) => `- ${n} | - | to do | - | - | found by refresh; fill in the old address`,
+  );
+  const body = text.includes(heading)
+    ? `${text.trimEnd()}\n${add.join("\n")}\n`
+    : `${text.trimEnd()}\n\n${heading}\n\n${add.join("\n")}\n`;
+  writeFileSync(listFile(), body);
+  console.log(`Added ${fresh.length} pages under "Not sorted yet": ${fresh.join(", ")}`);
+}
+
+// A copy of the list for someone starting their own rebuild: every page back to "to do".
+function freshList(): void {
+  const to = value("--to");
+  if (to === undefined || existsSync(to)) {
+    console.log(
+      to === undefined
+        ? "Use: node tools/rebuild.ts fresh --to FILE"
+        : `${to} already exists; nothing changed.`,
+    );
+    process.exit(1);
+  }
+  const { text, pages } = load();
+  const lines = text.split("\n");
+  for (const p of pages) {
+    const keep = p.status === "ask first" || p.status === "not needed";
+    const reset = {
+      ...p,
+      status: keep ? p.status : "to do",
+      here: "",
+      journey: "",
+      notes: keep ? p.notes : "",
+    };
+    lines[p.line] = pageLine(reset);
+  }
+  writeFileSync(to, lines.join("\n"));
+  console.log(`Wrote ${to} with ${pages.length} pages. Use it with --list ${to}`);
+}
+
+function review(): void {
+  const { pages } = load();
+  const waitingLook = pages.filter((p) => p.status === "look over");
+  console.log(
+    waitingLook.length === 0
+      ? "No pages waiting to be looked over."
+      : "Built by an AI, waiting for a look:",
+  );
+  for (const p of waitingLook)
+    console.log(`- ${p.name}: ${p.here || p.old} (journey ${p.journey || "none"})`);
+  if (existsSync(LOOK_OVER)) {
+    console.log(`\nChoices the AI made (${LOOK_OVER}):\n`);
+    console.log(readFileSync(LOOK_OVER, "utf8").trim());
+  }
+  const branches = git(["branch", "--list", "--format=%(refname:short)", "rebuild/*"])
+    .out.split("\n")
+    .filter((b) => b !== "");
+  if (branches.length > 0) console.log("\nPages a run built, each on its own branch:");
+  for (const b of branches) {
+    const what = git(["log", "-1", "--format=%s", b]).out.trim();
+    console.log(`\n${b}: ${what}`);
+    const added = git(["diff", `${b}~1`, b, "--", LOOK_OVER]).out.split("\n");
+    for (const l of added.filter((x) => /^\+[^+]/.test(x) && !/^\+\s*$/.test(x))) {
+      console.log(`  ${l.slice(1)}`);
+    }
+  }
+  if (branches.length > 0) console.log("\nTo keep one: git merge BRANCH, then mark its page done.");
+}
+
+function git(args: string[]): { ok: boolean; out: string } {
+  const r = spawnSync("git", args, { encoding: "utf8" });
+  return { ok: r.status === 0, out: `${r.stdout}${r.stderr}` };
+}
+
+const say = (line: string): void => console.log(`[rebuild] ${line}`);
+
+// The helper command, with {task} swapped for the task file. The task also goes in on stdin.
+function runHelper(command: string, taskFile: string, task: string, minutes: number): boolean {
+  const cmd = command.includes("{task}") ? command.split("{task}").join(taskFile) : command;
+  const r = spawnSync("sh", ["-c", cmd], {
+    input: task,
+    stdio: ["pipe", "inherit", "inherit"],
+    timeout: minutes * 60 * 1000,
+  });
+  return r.status === 0;
+}
+
+function gatePasses(): { ok: boolean; tail: string } {
+  const r = spawnSync("node", ["tools/gate.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  return {
+    ok: r.status === 0 && out.includes("GATE PASSED"),
+    tail: out.trim().split("\n").slice(-12).join("\n"),
+  };
+}
+
+// Runs the AI helper page after page. Each page gets a branch of its own, so nothing is lost
+// and nothing joins the main line until a person says so.
+async function run(): Promise<void> {
+  const helper = value("--helper");
+  if (helper === undefined) {
+    console.log(
+      'Use: node tools/rebuild.ts run --helper "COMMAND" [--pages N] [--look each] [--stack]',
+    );
+    process.exit(1);
+  }
+  if (git(["status", "--porcelain"]).out.trim() !== "") {
+    say("There are unsaved changes in this folder. Commit or stash them first; nothing was run.");
+    process.exit(1);
+  }
+  const start = git(["rev-parse", "--abbrev-ref", "HEAD"]).out.trim();
+  const most = Number(value("--pages") ?? "1");
+  const minutes = Number(value("--minutes") ?? "60");
+  const until = Date.now() + Number(value("--hours") ?? "12") * 3600 * 1000;
+  const lookEach = value("--look") === "each";
+  const report = resolve(value("--report") ?? join("..", "rebuild-report.md"));
+  const ask = createInterface({ input: process.stdin, output: process.stdout });
+  let base = start;
+  let failsInRow = 0;
+  const tried = new Set<string>();
+  for (let n = 0; n < most && Date.now() < until; n += 1) {
+    git(["switch", "-q", base]);
+    const p = waiting(load().pages, value("--area")).find((x) => !tried.has(x.name));
+    if (p === undefined) break;
+    tried.add(p.name);
+    const branch = `rebuild/${journeyName(p)}`;
+    if (!git(["switch", "-q", "-c", branch, base]).ok) {
+      say(`${p.name}: branch ${branch} already exists, so this page was tried before; skipped.`);
+      continue;
+    }
+    const task = taskFor(p, oldFolder());
+    const taskFile = join(tmpdir(), `rebuild-${journeyName(p)}.md`);
+    writeFileSync(taskFile, task);
+    say(`${p.name}: helper started (${minutes} minutes at most).`);
+    const helperOk = runHelper(helper, taskFile, task, minutes);
+    if (git(["status", "--porcelain"]).out.trim() === "") {
+      say(
+        `${p.name}: the helper changed nothing${helperOk ? "" : " (it stopped early)"}; no branch kept.`,
+      );
+      git(["switch", "-q", base]);
+      git(["branch", "-q", "-D", branch]);
+      failsInRow += 1;
+      if (failsInRow >= 3) say("Three pages in a row came to nothing, so the run stopped.");
+      if (failsInRow >= 3) break;
+      continue;
+    }
+    const now = load();
+    const row = now.pages.find((x) => x.name === p.name);
+    if (row !== undefined && row.status === "to do") {
+      row.status = "look over";
+      save(now.text, [row]);
+    }
+    git(["add", "-A"]);
+    const gate = gatePasses();
+    const word = gate.ok ? "gate passed" : "gate FAILED";
+    git([
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      `rebuild: ${p.name} (AI built, ${word}, look over)`,
+    ]);
+    const line = `- ${new Date().toISOString()} ${p.name}: ${word}${helperOk ? "" : " (helper stopped early)"}, branch ${branch}`;
+    writeFileSync(
+      report,
+      `${existsSync(report) ? readFileSync(report, "utf8") : "# Rebuild runs\n\n"}${line}\n`,
+    );
+    say(line.slice(2));
+    if (!gate.ok) console.log(gate.tail);
+    failsInRow = gate.ok ? 0 : failsInRow + 1;
+    if (gate.ok && has("--stack")) base = branch;
+    if (gate.ok && lookEach) {
+      say(
+        `Look it over: in another window, node tools/rig.ts, then open copy A plus ${p.here || p.old}`,
+      );
+      const answer = (await ask.question("[rebuild] Enter to carry on, q to stop: ")).trim();
+      if (answer === "q") break;
+    }
+    if (failsInRow >= 3) {
+      say("Three pages in a row failed the gate, so the run stopped. Read the report.");
+      break;
+    }
+  }
+  ask.close();
+  git(["switch", "-q", start]);
+  say(`Finished. Report: ${report}. See what was built: node tools/rebuild.ts review`);
+}
+
+const commands: Record<string, () => void | Promise<void>> = {
+  status,
+  next,
+  mark,
+  review,
+  refresh,
+  fresh: freshList,
+  run,
+};
+
+if (import.meta.main) {
+  const command = commands[process.argv[2] ?? ""];
+  if (command === undefined) {
+    console.log(`Use: node tools/rebuild.ts ${Object.keys(commands).join(" | ")}   (see ${GUIDE})`);
+    process.exit(1);
+  }
+  await command();
+}
