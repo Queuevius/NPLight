@@ -11,9 +11,9 @@ import { createEvents } from "./core/events/offers.ts";
 import { createAdminRecord } from "./core/admin-record/offers.ts";
 import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
-import { mountRooms, type Room } from "./core/room-kit/offers.ts";
+import { every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
-import { aiFor, filesFor } from "./core/adapters/offers.ts";
+import { aiFor, emailFor, filesFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 
@@ -144,6 +144,9 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.notFound();
     }
   });
+  const mail = emailFor(settings.mailKey, settings.testRig);
+  // On the test rig only: the emails this copy sent, so journeys can open their links.
+  if (settings.testRig) app.get("/test-rig/emails", (c) => c.json(mail.sent));
   const kit = {
     home: settings.publicUrl,
     look: settings.look,
@@ -154,6 +157,8 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     adminRecord,
     files: filesFor(settings.filesDir),
     ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
+    email: mail.email,
+    every,
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
   };

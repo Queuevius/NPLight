@@ -14,6 +14,8 @@ export const KEEP_DAYS = 30;
 
 const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const BROWSER_CLOSE_MS = 24 * 60 * 60 * 1000;
+// Password reset codes work for six hours, as on the old site.
+const RESET_MS = 6 * 60 * 60 * 1000;
 const DEVICE_KEEP_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_KEEP_SECONDS = 30 * 24 * 60 * 60;
 const RENEW_AFTER_MS = 60 * 60 * 1000;
@@ -134,6 +136,21 @@ export type Auth = {
   hasPassword(c: Context): Promise<boolean>;
   changeEmail(c: Context, email: string, current: string): Promise<Change>;
   changePassword(c: Context, current: string, next: string): Promise<Change>;
+  // The email address a person signs in with, or null.
+  emailOfPerson(personId: string): Promise<string | null>;
+  // Forgot your password: a one-time code for the account with this email, or null for none.
+  startReset(email: string): Promise<{ personId: string; email: string; code: string } | null>;
+  // Sets a new password with a reset code and signs in. Gives back who, or null for a bad code.
+  finishReset(c: Context, code: string, next: string): Promise<string | null>;
+  // A new email address, kept waiting until it is confirmed from its own inbox. Gives back
+  // the code to send there, or why not ("done" with no code when the address is unchanged).
+  startEmailChange(
+    c: Context,
+    email: string,
+    current: string,
+  ): Promise<{ said: Change; code?: string; email?: string }>;
+  // Confirms a new email address. Gives back who, or null for a used-up or old code.
+  finishEmailChange(code: string): Promise<string | null>;
 };
 
 // What a Settings change came to: done, or why not.
@@ -542,7 +559,85 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return "done";
   };
 
+  const emailOfPerson = async (personId: string): Promise<string | null> => {
+    const rows = await db.sql<{ email: string }[]>`
+      select email from auth_logins where person_id = ${personId}
+    `;
+    return rows[0]?.email ?? null;
+  };
+
+  const startReset = async (email: string) => {
+    const clean = cleanEmail(email);
+    if (!isEmailAddress(clean)) return null;
+    const rows = await db.sql<{ person_id: string }[]>`
+      select person_id from auth_logins where email = ${clean}
+    `;
+    const personId = rows[0]?.person_id;
+    if (personId === undefined) return null;
+    const code = freshSecret();
+    await db.sql`
+      insert into auth_reset_codes (code_hash, person_id) values (${sha256Hex(code)}, ${personId})
+    `;
+    return { personId, email: clean, code };
+  };
+
+  const finishReset = async (c: Context, code: string, next: string): Promise<string | null> => {
+    if (next.length < 6 || next.length > 128) return null;
+    const rows = await db.sql<{ person_id: string }[]>`
+      delete from auth_reset_codes
+      where code_hash = ${sha256Hex(code)} and made_at > ${new Date(now().getTime() - RESET_MS)}
+      returning person_id
+    `;
+    const personId = rows[0]?.person_id;
+    if (personId === undefined) return null;
+    const hash = await hashPassword(next);
+    await db.sql`update auth_logins set password_hash = ${hash} where person_id = ${personId}`;
+    await db.sql`delete from auth_reset_codes where person_id = ${personId}`;
+    await startSession(c, personId, false);
+    return personId;
+  };
+
+  const startEmailChange = async (c: Context, email: string, current: string) => {
+    const login = await loginOf(c);
+    if (login === null) return { said: "signed out" as Change };
+    if (!(await proven(login.password_hash, current))) return { said: "wrong password" as Change };
+    const clean = cleanEmail(email);
+    if (!isEmailAddress(clean)) return { said: "bad email" as Change };
+    if (clean === login.email) return { said: "done" as Change };
+    const taken = await db.sql`select 1 from auth_logins where email = ${clean}`;
+    if (taken.length > 0) return { said: "email taken" as Change };
+    const code = freshSecret();
+    await db.sql`delete from auth_email_changes where person_id = ${login.person_id}`;
+    await db.sql`
+      insert into auth_email_changes (code_hash, person_id, email)
+      values (${sha256Hex(code)}, ${login.person_id}, ${clean})
+    `;
+    return { said: "done" as Change, code, email: clean };
+  };
+
+  const finishEmailChange = async (code: string): Promise<string | null> => {
+    const rows = await db.sql<{ person_id: string; email: string }[]>`
+      delete from auth_email_changes
+      where code_hash = ${sha256Hex(code)} and made_at > ${new Date(now().getTime() - BROWSER_CLOSE_MS)}
+      returning person_id, email
+    `;
+    const row = rows[0];
+    if (row === undefined) return null;
+    const done = await db.sql<{ person_id: string }[]>`
+      update auth_logins set email = ${row.email}
+      where person_id = ${row.person_id}
+        and not exists (select 1 from auth_logins o where o.email = ${row.email})
+      returning person_id
+    `;
+    return done[0]?.person_id ?? null;
+  };
+
   return {
+    emailOfPerson,
+    startReset,
+    finishReset,
+    startEmailChange,
+    finishEmailChange,
     emailOf,
     hasPassword,
     changeEmail,

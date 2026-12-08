@@ -543,7 +543,7 @@ function SignUpForm(props: { name: string; email: string; problem?: string }) {
 }
 
 // The old site's Log in box (devise/sessions/new), with the links NP Light has under OR.
-function SignInForm(props: { email: string; problem?: string }) {
+function SignInForm(props: { email: string; problem?: string | undefined }) {
   return (
     <div class="card auth-card">
       <h1 class="center">Log in</h1>
@@ -560,9 +560,73 @@ function SignInForm(props: { email: string; problem?: string }) {
       </div>
       <div class="auth-links">
         <a href="/accounts/sign-up">Sign up</a>
+        <br />
+        <a href="/accounts/password/new">Forgot your password?</a>
       </div>
     </div>
   );
+}
+
+// The old Forgot your password page: Reset your password, with Log in and Sign up below.
+function ResetForm(props: { email: string; problem?: string }) {
+  return (
+    <div class="card auth-card">
+      <h1 class="center">Reset your password</h1>
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <form method="post" action="/accounts/password/new">
+        <p class="center">
+          Enter your email address below and we will send you a link to reset your password.
+        </p>
+        <Field label="Email Address" name="email" type="email" value={props.email} quiet />
+        <button class="button button-main auth-submit" type="submit">
+          Send password reset email
+        </button>
+      </form>
+      <div class="auth-links">
+        <a href="/accounts/sign-in">Log in</a>
+        <br />
+        <a href="/accounts/sign-up">Sign up</a>
+      </div>
+    </div>
+  );
+}
+
+// The page the reset email links to: Change your password.
+function NewPasswordForm(props: { code: string; problem?: string }) {
+  return (
+    <div class="card auth-card">
+      <h1 class="center">Change your password</h1>
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <form method="post" action="/accounts/password/edit">
+        <input type="hidden" name="reset_password_token" value={props.code} />
+        <Field label="Password" name="password" type="password" quiet />
+        <p class="meta">6 characters minimum</p>
+        <Field label="Confirm Password" name="password_confirmation" type="password" quiet />
+        <button class="button button-main auth-submit" type="submit">
+          Change my password
+        </button>
+      </form>
+      <div class="auth-links">
+        <a href="/accounts/sign-in">Log in</a>
+        <br />
+        <a href="/accounts/sign-up">Sign up</a>
+      </div>
+    </div>
+  );
+}
+
+// The old site's emails about an account, word for word, as plain text.
+const SAYS_CHANGED = "We're contacting you to notify you that your password has been changed.";
+function resetEmail(email: string, link: string) {
+  return {
+    to: email,
+    subject: "Reset password instructions",
+    text:
+      `Hello ${email},\n\nSomeone has requested a link to change your password. ` +
+      `You can do this through the link below.\n\nChange my password: ${link}\n\n` +
+      "If you didn't request this, please ignore this email.\n\n" +
+      "Your password won't change until you access the link above and create a new one.",
+  };
 }
 
 export const room: Room = {
@@ -636,9 +700,96 @@ export const room: Room = {
       return c.redirect("/posts", 303);
     });
 
-    router.get("/sign-in", (c) =>
-      screen(c, kit, "Log in", <SignInForm email="" />, { bare: true }),
+    router.get("/sign-in", (c) => {
+      const note = c.req.query("note");
+      return screen(c, kit, "Log in", <SignInForm email="" problem={note} />, { bare: true });
+    });
+
+    // Sends an email, noting in the copy's output (never on the page) when it could not go.
+    const mail = async (m: { to: string; subject: string; text: string }): Promise<boolean> => {
+      try {
+        await kit.email.send(m);
+        return true;
+      } catch (e) {
+        console.log(`Email "${m.subject}" not sent: ${String(e)}`);
+        return false;
+      }
+    };
+    const passwordChanged = async (email: string | null) => {
+      if (email !== null)
+        await mail({
+          to: email,
+          subject: "Password Changed",
+          text: `Hello ${email}!\n\n${SAYS_CHANGED}`,
+        });
+    };
+
+    // Forgot your password, as on the old site.
+    router.get("/password/new", (c) =>
+      screen(c, kit, "Reset your password", <ResetForm email="" />, { bare: true }),
     );
+    router.post("/password/new", async (c) => {
+      const form = await c.req.parseBody();
+      const email = text(form, "email").trim();
+      const made = await kit.auth.startReset(email);
+      if (made === null)
+        return screen(
+          c,
+          kit,
+          "Reset your password",
+          <ResetForm email={email} problem="Email not found" />,
+          {
+            bare: true,
+          },
+        );
+      const link = `${kit.home}/accounts/password/edit?reset_password_token=${made.code}`;
+      await mail(resetEmail(made.email, link));
+      const said =
+        "You will receive an email with instructions on how to reset your password in a few minutes.";
+      return c.redirect(`/accounts/sign-in?note=${encodeURIComponent(said)}`, 303);
+    });
+    router.get("/password/edit", (c) => {
+      const code = (c.req.query("reset_password_token") ?? "").slice(0, 100);
+      return screen(c, kit, "Change your password", <NewPasswordForm code={code} />, {
+        bare: true,
+      });
+    });
+    router.post("/password/edit", async (c) => {
+      const form = await c.req.parseBody();
+      const code = text(form, "reset_password_token").slice(0, 100);
+      const password = text(form, "password");
+      const again = (problem: string) =>
+        screen(c, kit, "Change your password", <NewPasswordForm code={code} problem={problem} />, {
+          bare: true,
+        });
+      const weak = passwordProblem(password);
+      if (weak !== null) return again(weak);
+      if (text(form, "password_confirmation") !== password)
+        return again("Password confirmation doesn't match Password");
+      const personId = await kit.auth.finishReset(c, code, password);
+      if (personId === null) return again("Reset password token is invalid");
+      await passwordChanged(await kit.auth.emailOfPerson(personId));
+      const said = "Your password has been changed successfully. You are now signed in.";
+      return c.redirect(`/posts?note=${encodeURIComponent(said)}`, 303);
+    });
+
+    // The link in the email sent to a new address: the change takes effect now.
+    router.get("/confirm-email", async (c) => {
+      const code = (c.req.query("confirmation_token") ?? "").slice(0, 100);
+      const personId = await kit.auth.finishEmailChange(code);
+      if (personId === null) {
+        const body = (
+          <div class="card auth-card">
+            <h1 class="center">Resend confirmation instructions</h1>
+            <p class="notice">Confirmation token is invalid</p>
+          </div>
+        );
+        return screen(c, kit, "Confirmation", body, { bare: true });
+      }
+      const said = "Your email address has been successfully confirmed.";
+      const to = whoIs(c) === null ? "/accounts/sign-in" : "/posts";
+      return c.redirect(`${to}?note=${encodeURIComponent(said)}`, 303);
+    });
 
     router.post("/sign-in", async (c) => {
       const form = await c.req.parseBody();
@@ -894,12 +1045,31 @@ export const room: Room = {
         if (await nameTaken(kit.db, name, who.personId)) return back(c, "That name is taken.");
       }
       // The email change checks the current password first, so nothing changes on a wrong one.
-      const said = await kit.auth.changeEmail(c, text(form, "email"), current);
-      if (said !== "done") return back(c, changed[said]);
-      if (password !== "") await kit.auth.changePassword(c, current, password);
+      // A new address waits until it is confirmed from its own inbox, as on the old site.
+      const asked = await kit.auth.startEmailChange(c, text(form, "email"), current);
+      if (asked.said !== "done") return back(c, changed[asked.said]);
+      if (password !== "") {
+        await kit.auth.changePassword(c, current, password);
+        await passwordChanged(await kit.auth.emailOf(c));
+      }
       if (name !== was) {
         await kit.db
           .sql`update accounts_people set name = ${name} where person_id = ${who.personId}`;
+      }
+      if (asked.code !== undefined && asked.email !== undefined) {
+        const link = `${kit.home}/accounts/confirm-email?confirmation_token=${asked.code}`;
+        await mail({
+          to: asked.email,
+          subject: "Confirmation instructions",
+          text:
+            `Welcome ${asked.email}!\n\nYou can confirm your account email through the link below:` +
+            `\n\nConfirm my account: ${link}`,
+        });
+        return back(
+          c,
+          "You updated your account successfully, but we need to verify your new email address. " +
+            "Please check your email and follow the confirm link to confirm your new email address.",
+        );
       }
       return back(c, "Your account has been updated successfully.");
     });

@@ -423,7 +423,7 @@ export async function chatMenu(db: Database, personId: string): Promise<Child> {
 
 type Item = { id: string; personId: string; body: string; at: Date };
 
-async function membersOf(db: Database, conversationId: string): Promise<string[]> {
+export async function membersOf(db: Database, conversationId: string): Promise<string[]> {
   const rows = await db.sql<{ person_id: string }[]>`
     select person_id from messages_members where conversation_id = ${conversationId}
   `;

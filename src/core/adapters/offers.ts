@@ -209,6 +209,51 @@ export function standInAdapters(): StandIns {
   };
 }
 
+// Emails go out through Mailjet, as needpedia.org's do, from the same address. The key is
+// the Mailjet key and secret joined by a colon.
+const MAIL_ADDRESS = "https://api.mailjet.com/v3.1/send";
+export const MAIL_FROM = { Email: "support@needpedia.org", Name: "Needpedia" };
+
+export function mailjetEmail(key: string): Email {
+  const auth = "Basic " + Buffer.from(key).toString("base64");
+  return {
+    async send(m: EmailMessage): Promise<void> {
+      checkEmail(m);
+      const res = await fetch(MAIL_ADDRESS, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: auth },
+        body: JSON.stringify({
+          Messages: [
+            { From: MAIL_FROM, To: [{ Email: m.to }], Subject: m.subject, TextPart: m.text },
+          ],
+        }),
+        signal: AbortSignal.timeout(30000),
+      });
+      if (!res.ok) throw new Error(`Mail service said ${res.status}`);
+    },
+  };
+}
+
+// Emails with nowhere to go: noted in the copy's output, not sent.
+function noEmail(): Email {
+  return {
+    send(m: EmailMessage): Promise<void> {
+      checkEmail(m);
+      console.log(`Email not sent (this copy has no mail key): "${m.subject}"`);
+      return Promise.resolve();
+    },
+  };
+}
+
+// The real mail service when a key is set, the stand-in (which keeps what it was given) on
+// the test rig, else none. sent lists the stand-in's emails, newest last.
+export function emailFor(key: string, testRig: boolean): { email: Email; sent: EmailMessage[] } {
+  if (key.includes(":")) return { email: mailjetEmail(key), sent: [] };
+  if (!testRig) return { email: noEmail(), sent: [] };
+  const s = standInAdapters();
+  return { email: s.email, sent: s.record.emails };
+}
+
 // Pictures and other files kept in a folder on disk, one file per key plus its type.
 export function diskFiles(dir: string): FileStore {
   const where = (key: string): string => {

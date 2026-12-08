@@ -99,9 +99,27 @@ test("Sign Up takes a full name, and Settings changes name, email and password",
       current_password: password,
     });
     settings = await open(base, grace, back);
-    assert.ok(settings.includes("updated successfully"), "saved");
+    assert.ok(settings.includes("verify your new email address"), "saved, new email to confirm");
     assert.ok(settings.includes('value="Rear Admiral Grace"'), "new name");
-    assert.ok(settings.includes('value="admiral@example.org"'), "new email");
+    assert.ok(settings.includes('value="grace@example.org"'), "old email kept until confirmed");
+
+    // As on the old site: Password Changed to the old address, a confirm link to the new one.
+    const sent = (await (await fetch(base + "/test-rig/emails")).json()) as {
+      to: string;
+      subject: string;
+      text: string;
+    }[];
+    assert.ok(sent.some((m) => m.to === "grace@example.org" && m.subject === "Password Changed"));
+    const confirm = sent.find((m) => m.to === "admiral@example.org");
+    assert.equal(confirm?.subject, "Confirmation instructions");
+    const link = /https?:\/\/\S+confirmation_token=\S+/.exec(confirm?.text ?? "")?.[0] ?? "";
+    const opened = await fetch(link.replace(/^https?:\/\/[^/]+/, base), {
+      redirect: "manual",
+      headers: { cookie: cookie(grace) },
+    });
+    assert.match(opened.headers.get("location") ?? "", /successfully%20confirmed/);
+    settings = await open(base, grace, "/users/edit");
+    assert.ok(settings.includes('value="admiral@example.org"'), "new email once confirmed");
 
     const fresh: Person = { jar: new Map() };
     const old = await send(base, fresh, "/accounts/sign-in", {

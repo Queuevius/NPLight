@@ -9,7 +9,7 @@ import type { Auth } from "../auth/offers.ts";
 import type { DoorIn } from "../door-in/offers.ts";
 import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
-import type { AiService, FileStore } from "../adapters/offers.ts";
+import type { AiService, Email, FileStore } from "../adapters/offers.ts";
 import type { Fediverse } from "../federation/offers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
@@ -25,6 +25,11 @@ export type Kit = {
   // Where pictures are kept, and the AI service (null when this copy has none).
   files: FileStore;
   ai: AiService | null;
+  // Sends emails (through Mailjet on a copy with a mail key).
+  email: Email;
+  // Runs a job again and again, this many milliseconds apart (at least one second). A run
+  // never starts while the last one is still going, and a failed run is noted, not fatal.
+  every(ms: number, job: () => Promise<void>): void;
   // Following people on other servers (Mastodon and other Needpedia copies).
   fediverse: Fediverse;
   // An outside AI helper's address, for signed-in people and for visitors; empty for this
@@ -33,6 +38,23 @@ export type Kit = {
 };
 
 export type Room = { key: string; mount(router: Hono, kit: Kit): void };
+
+// The timer behind kit.every. It never keeps a stopping copy running.
+export function every(ms: number, job: () => Promise<void>): void {
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      await job();
+    } catch (e) {
+      console.log(`A timed job failed: ${String(e)}`);
+    } finally {
+      busy = false;
+    }
+  };
+  setInterval(() => void run(), Math.max(1000, ms)).unref();
+}
 
 const KEY = /^[a-z][a-z0-9-]*$/;
 

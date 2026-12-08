@@ -62,6 +62,17 @@ run(postgresBin("pg_ctl"), [
   `-c listen_addresses=127.0.0.1 -c port=${DB_PORT} -c unix_socket_directories=${sock}`,
   "start",
 ]);
+// The mail key (Mailjet key:secret): NP_MAIL_KEY, or the file mail-key in the data folder.
+// Only copy A sends emails, so copy B's test people are never written to.
+let mailKey = process.env["NP_MAIL_KEY"] ?? "";
+if (mailKey === "" && existsSync(resolve(folder, "mail-key"))) {
+  try {
+    mailKey = readFileSync(resolve(folder, "mail-key"), "utf8").trim();
+  } catch {
+    console.log("The mail-key file could not be read; copy A runs without emails.");
+  }
+}
+
 for (const c of COPIES) {
   run(postgresBin("createdb"), ["-h", sock, "-p", String(DB_PORT), "-U", user, c.db], true);
 }
@@ -104,6 +115,7 @@ for (const c of COPIES) {
       NP_LOOK: "light",
       NP_FILES_DIR: resolve(folder, `files-${c.name}`),
       NP_AI_KEY: aiKey,
+      NP_MAIL_KEY: c.name === "a" ? mailKey : "",
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

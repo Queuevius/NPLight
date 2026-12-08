@@ -9,7 +9,7 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { accountSettings, nameOf, screen } from "../accounts/offers.tsx";
 import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
-import { personScreen } from "../messages/offers.tsx";
+import { membersOf, personScreen } from "../messages/offers.tsx";
 
 // True when this person tracks this post.
 export async function isTracking(db: Database, personId: string, postId: string): Promise<boolean> {
@@ -147,8 +147,24 @@ export async function howFor(db: Database, personId: string, kind: string): Prom
   return rows[0]?.how ?? "bell";
 }
 
-// Leaves a notice on one person's bell, unless they turned this kind off. Emails for the
-// email choices come once this copy sends emails; the choices are kept until then.
+// Puts a notice in line for an email: right away, or in the person's daily email.
+async function queueEmail(
+  db: Database,
+  personId: string,
+  kind: string,
+  text: string,
+  link: string,
+  how: How,
+) {
+  if (how !== "instant" && how !== "daily") return;
+  await db.sql`
+    insert into notifications_emails (id, person_id, kind, text, link, how)
+    values (${newId()}, ${personId}, ${kind}, ${text}, ${link}, ${how})
+  `;
+}
+
+// Leaves a notice on one person's bell, unless they turned this kind off, and puts it in line
+// for an email when they chose one.
 async function leave(
   db: Database,
   personId: string,
@@ -157,12 +173,34 @@ async function leave(
   link: string,
   extra: { buttons?: unknown; settle?: string | null } = {},
 ): Promise<void> {
-  if ((await howFor(db, personId, kind)) === "off") return;
+  const how = await howFor(db, personId, kind);
+  if (how === "off") return;
   const buttons = extra.buttons === undefined ? null : db.sql.json(extra.buttons as never);
   await db.sql`
     insert into notifications_items (id, person_id, text, link, buttons, settle_key)
     values (${newId()}, ${personId}, ${text}, ${link}, ${buttons}, ${extra.settle ?? null})
   `;
+  await queueEmail(db, personId, kind, text, link, how);
+}
+
+// The old site's emails end with this line.
+const FOOT = "If you have any questions or other feedback let us know at Needpedia@gmail.com";
+
+// The time now in a time zone, as 09:05 (24 hours), and as minutes after midnight.
+function minutesIn(zone: string, at: Date): number {
+  let shown: string;
+  try {
+    shown = new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone,
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    }).format(at);
+  } catch {
+    shown = at.toISOString().slice(11, 16);
+  }
+  const [h, m] = shown.split(":").map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
 }
 
 // Leaves a notice for one person. Kind is one of the kinds in NOTICE_ROWS.
@@ -416,6 +454,100 @@ export const room: Room = {
       if (typeof key !== "string") return;
       await kit.db.sql`update notifications_items set buttons = null where settle_key = ${key}`;
     });
+    // Messages always show at the message icon; an email comes too when the person chose one.
+    kit.events.on("messages.sent", async (event) => {
+      const conversation = event.data["conversationId"];
+      const from = event.actor.personId;
+      if (typeof conversation !== "string" || from === null) return;
+      const who = (await nameOf(kit.db, from)) ?? "Someone";
+      for (const to of await membersOf(kit.db, conversation)) {
+        if (to === from) continue;
+        const how = await howFor(kit.db, to, "messages");
+        const says = `You received a new message from ${who}`;
+        await queueEmail(kit.db, to, "messages", says, `/messages/c/${conversation}`, how);
+      }
+    });
+
+    // Sends the emails waiting in line, as the old site worded them: each one right away, and
+    // each person's daily email at the time they chose in their time zone (10:00 UTC until
+    // they choose). A send that fails is marked and not tried again.
+    const send = async (to: string, subject: string, text: string): Promise<boolean> => {
+      try {
+        await kit.email.send({ to, subject, text });
+        return true;
+      } catch (e) {
+        console.log(`Email "${subject}" not sent: ${String(e)}`);
+        return false;
+      }
+    };
+    type Waiting = { id: string; person_id: string; kind: string; text: string; link: string };
+    const sendNow = async () => {
+      const rows = await kit.db.sql<Waiting[]>`
+        update notifications_emails set sent_at = now()
+        where id in (
+          select id from notifications_emails where how = 'instant' and sent_at is null
+          order by at limit 50
+        )
+        returning id, person_id, kind, text, link
+      `;
+      for (const r of rows) {
+        const email = await kit.auth.emailOfPerson(r.person_id);
+        if (email === null) continue;
+        const name = (await nameOf(kit.db, r.person_id)) ?? "";
+        const link = kit.home + r.link;
+        const ok =
+          r.kind === "messages"
+            ? await send(email, "New Message", `Hello ${name}!\n\n${r.text}\n${link}\n\n${FOOT}`)
+            : await send(
+                email,
+                "Notification",
+                `Hi ${name}!\n\nyou have a notification\n\n${r.text}\n${link}\n\n${FOOT}`,
+              );
+        if (!ok) await kit.db.sql`update notifications_emails set failed = true where id = ${r.id}`;
+      }
+    };
+    const sendDaily = async () => {
+      const at = new Date();
+      const people = await kit.db.sql<
+        { person_id: string; at_time: string | null; tz: string | null }[]
+      >`
+        select w.person_id, d.at_time, d.tz from
+          (select distinct person_id from notifications_emails where how = 'daily' and sent_at is null) w
+          left join notifications_daily d on d.person_id = w.person_id
+      `;
+      for (const p of people) {
+        const [h, m] = (p.at_time ?? "10:00").split(":").map(Number);
+        const due = (h ?? 10) * 60 + (m ?? 0);
+        // Due within the half hour after the chosen time, and not already sent today.
+        if ((minutesIn(p.tz ?? "UTC", at) - due + 1440) % 1440 >= 30) continue;
+        const last = await kit.db.sql<{ n: number }[]>`
+          select count(*)::int as n from notifications_emails
+          where person_id = ${p.person_id} and how = 'daily' and sent_at > now() - interval '2 hours'
+        `;
+        if ((last[0]?.n ?? 0) > 0) continue;
+        const rows = await kit.db.sql<Waiting[]>`
+          update notifications_emails set sent_at = now()
+          where person_id = ${p.person_id} and how = 'daily' and sent_at is null
+          returning id, person_id, kind, text, link
+        `;
+        const email = await kit.auth.emailOfPerson(p.person_id);
+        if (email === null || rows.length === 0) continue;
+        const name = (await nameOf(kit.db, p.person_id)) ?? "";
+        const lines = rows.map((r) => `${r.text}\n${kit.home}${r.link}`).join("\n\n");
+        const text =
+          `Hi ${name}!\n\nToday's Activity:\n\n${lines}\n\n` +
+          `See all your notification by clicking here: ${kit.home}/notifications\n\n${FOOT}`;
+        if (!(await send(email, "Today's Notifications", text)))
+          await kit.db
+            .sql`update notifications_emails set failed = true where person_id = ${p.person_id}
+            and sent_at > now() - interval '1 minute' and how = 'daily'`;
+      }
+    };
+    kit.every(5000, async () => {
+      await sendNow();
+      await sendDaily();
+    });
+
     kit.events.on("posts.created", async (event) => {
       const postId = event.ref?.id;
       const personId = event.actor.personId;
