@@ -5,10 +5,10 @@
 // that removes it) and Deletion Requests (asks to delete an old version, with a Destroy).
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
-import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, setLevel, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { everyone, makePerson, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -211,6 +211,10 @@ export const room: Room = {
             <li>
               <a href="/admin/deletion_requests">Deletion Requests</a>
               <div class="meta">Asks to delete an old version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/users">Users</a>
+              <div class="meta">Make a new user, or look at the ones already here.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1136,6 +1140,76 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The New User form, as the old admin/users/new page: a name, an email, a password twice,
+    // and the two admin ticks. Only master admins may make another admin.
+    const userForm = async (
+      c: Context,
+      actor: Actor,
+      v: { name: string; email: string; admin: boolean; master: boolean },
+      problem = "",
+    ) => {
+      const master = allowed(actor, "admin.master-open");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/users">Users</a>
+          </p>
+          <div class="admin-head">
+            <h1>New User</h1>
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this user from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action="/admin/users/new">
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Email" name="email" type="email" value={v.email} />
+            <Field label="Password" name="password" type="password" />
+            <Field label="Password confirmation" name="password_confirmation" type="password" />
+            {master ? <Check label="Admin" name="admin" checked={v.admin} /> : null}
+            {master ? <Check label="Master admin" name="master_admin" checked={v.master} /> : null}
+            <Button label="Create User" />
+          </form>
+        </>
+      );
+      return screen(c, kit, "New User", body);
+    };
+
+    router.get("/users/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      return userForm(c, actor, { name: "", email: "", admin: false, master: false });
+    });
+
+    router.post("/users/new", async (c) => {
+      console.log("USERS NEW POST HIT");
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const f = await c.req.parseBody();
+      console.log("USERS NEW BODY", JSON.stringify(f));
+      const box = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      const v = {
+        name: box("name"),
+        email: box("email").trim(),
+        admin: f["admin"] === "yes",
+        master: f["master_admin"] === "yes",
+      };
+      const password = box("password");
+      if (password !== box("password_confirmation"))
+        return userForm(c, actor, v, "Password confirmation doesn't match Password");
+      const made = await makePerson(kit, v.name, v.email, password);
+      if ("problem" in made) return userForm(c, actor, v, made.problem);
+      const master = allowed(actor, "admin.master-open");
+      if (master && v.master) await setLevel(kit.db, made.personId, "master_admin");
+      else if (master && v.admin) await setLevel(kit.db, made.personId, "admin");
+      await record(actor, "user-create", null, v.name);
+      return c.redirect(withNote("/admin/users", "User was successfully created."), 303);
     });
 
     router.post("/deletion_requests/:id/delete_post_version/:versionId", async (c) => {

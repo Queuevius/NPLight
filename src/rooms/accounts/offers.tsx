@@ -140,6 +140,42 @@ export async function everyone(db: Database): Promise<{ personId: string; name: 
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
+// Make a person with a name, email and password, as the admin New User form does. The name
+// and password are checked the same way Sign up checks them. Returns the new person's ID, or
+// the words to show when something was wrong.
+export async function makePerson(
+  kit: Kit,
+  name: string,
+  email: string,
+  password: string,
+): Promise<{ personId: string } | { problem: string }> {
+  if (cleanName(name) === null)
+    return { problem: "Name can't be blank, and has at most 100 letters and no < > @ , /" };
+  const checked = await kit.doorIn.takeIn(name, "profile");
+  if (!checked.ok) return { problem: "That name is not allowed." };
+  if (await nameTaken(kit.db, name, null)) return { problem: "That name is taken." };
+  const weak = passwordProblem(password);
+  if (weak !== null) return { problem: weak };
+  let personId: string | null;
+  try {
+    personId = await kit.auth.addLogin(email, password);
+  } catch {
+    return { problem: "That email address does not look right." };
+  }
+  if (personId === null) return { problem: "Email has already been taken" };
+  try {
+    await kit.db.sql`
+      insert into accounts_people (person_id, name) values (${personId}, ${name})
+    `;
+  } catch {
+    return { problem: "That name is taken." };
+  }
+  await kit.events.emit("accounts.signed-up", { personId, throughAssistant: false }, null, {
+    name,
+  });
+  return { personId };
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,
