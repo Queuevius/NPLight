@@ -161,6 +161,23 @@ export async function adminAnswers(db: Database): Promise<AdminAnswer[]> {
   }));
 }
 
+// One answer, for the admin Answers show page: the same fields as the list, looked up by id.
+export async function adminAnswer(db: Database, id: string): Promise<AdminAnswer | null> {
+  const rows = await db.sql<
+    { id: string; person_id: string; question: string; comment: string; at: Date }[]
+  >`
+    select a.id, f.person_id, q.body as question, a.comment,
+           a.created_at as at
+    from survey_answers a
+    join survey_feedbacks f on f.id = a.feedback_id
+    join survey_questions q on q.id = a.question_id
+    where a.id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, personId: r.person_id, question: r.question, body: r.comment, at: r.at };
+}
+
 // Bulk Delete and Delete All Answers on the old admin page remove the chosen answers.
 export async function deleteAnswers(db: Database, ids: string[]): Promise<number> {
   let gone = 0;

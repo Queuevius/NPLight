@@ -36,7 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
-import { adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
+import { adminAnswer, adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1442,6 +1442,68 @@ export const room: Room = {
         withNote("/admin/answers", "All answers have been deleted successfully."),
         303,
       );
+    });
+
+    // One answer's page, as the old admin Answers show page: the answer's fields, an Edit
+    // button and a Destroy button. The old page read an Answer row (user, body); this copy
+    // keeps survey answers, so the question's words stand in for the old body (see
+    // docs/rebuild/look-over.md).
+    router.get("/answers/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "survey.read-answers")) return c.notFound();
+      const answer = await adminAnswer(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      const who = await names([answer.personId]);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Show Answer ${short(answer.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>{title}</h1>
+            {canChange ? (
+              <a class="button button-main" href={`/admin/answers/${answer.id}/edit`}>
+                Edit Answer
+              </a>
+            ) : null}
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/answers/${answer.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(answer.id))}
+            {field("User", who.get(answer.personId) ?? "")}
+            {field("Question", answer.question)}
+            {field("Body", answer.body)}
+            {field("Created at", adminTime(answer.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // Destroy on an answer's page removes it, as the old controller did, and goes back to the
+    // Answers list with a notice.
+    router.post("/answers/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const answer = await adminAnswer(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      await deleteAnswers(kit.db, [answer.id]);
+      await record(actor, "answer-destroy", null, answer.id);
+      return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
     });
   },
 };

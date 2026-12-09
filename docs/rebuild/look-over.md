@@ -50,3 +50,20 @@ Each line: what was chosen, what else it could have been, and the file.
   checkbox (this copy's scripts are tiny inline event attributes only).
 - The old address /admin/answers is already this copy's own address, so it is not listed in
   OLD_ADDRESSES (listing it would loop). /master_admin/answers is a separate task.
+
+## admin/answers/show
+
+- The old page showed one Answer row (a user's answer to a question: Id, User, Body) with an
+  Edit button and a Destroy button. This copy keeps no answers table of its own; the closest
+  record is a survey answer (survey_answers in the survey room), so the page shows the answer's
+  Id, User, Question, Body and Created at, and the question's words stand in for the old Body.
+  Could instead have shown nothing, or built a new answers table (a bigger change). The
+  function is adminAnswer in src/rooms/survey/offers.tsx; the page is in
+  src/rooms/admin/offers.tsx.
+- The old page's Edit button points at /admin/answers/:id/edit, which is a separate page not
+  built here yet (the new/edit forms are their own tasks). The button is kept as the old site
+  had it.
+- The old page's Destroy form posted to a master_admin path; here it posts to
+  /admin/answers/:id/destroy and comes back to /admin/answers with the old notice. The old
+  address /admin/answers/:id is listed in OLD_ADDRESSES (the old id is a number, mapped through
+  oldSiteId with the "answer" kind). /master_admin/answers/:id is a separate task.
