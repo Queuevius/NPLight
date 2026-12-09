@@ -193,7 +193,7 @@ area, top to bottom.
 - dashboards/admin_notice | /master_admin/admin_notices | to do | - | - | -
 - dashboards/preformatted_message | /master_admin/preformatted_messages | to do | - | - | -
 - dashboards/setting | /master_admin/settings | to do | - | - | -
-- dashboards/deletion | /master_admin/deletions | to do | - | - | -
+- dashboards/deletion | /master_admin/deletions | look over | /admin/deletions | dashboards-deletion | -
 - dashboards/webhook_configuration | /master_admin/webhook_configurations | to do | - | - | -
 - dashboards/user_assistant_document | /master_admin/user_assistant_documents | to do | - | - | -
 - dashboards/like | /admin/likes | not needed | - | - | Taken out of the old site's addresses

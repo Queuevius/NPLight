@@ -2254,6 +2254,55 @@ export async function deletionsOf(
   return rows.map((r) => ({ personId: r.person_id, reason: r.reason }));
 }
 
+// One Deletions line, as the old master admin Deletions list shows it: the post it was about,
+// who deleted it, the reason line and when.
+export type AdminDeletion = {
+  id: string;
+  postId: string;
+  postNumber: string;
+  postTitle: string;
+  personId: string;
+  reason: string;
+  at: Date;
+};
+
+// Every Deletions line, newest first, for the master admin Deletions list.
+export async function deletionsForAdmin(db: Database): Promise<AdminDeletion[]> {
+  const rows = await db.sql<
+    {
+      id: string;
+      post_id: string;
+      number: string;
+      title: string;
+      person_id: string;
+      reason: string;
+      at: Date;
+    }[]
+  >`
+    select d.id, d.post_id, p.number, p.title, d.person_id, d.reason, d.at
+    from posts_deletions d
+    left join posts_posts p on p.id = d.post_id
+    order by d.at desc, d.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    postNumber: r.number ?? "",
+    postTitle: r.title ?? "",
+    personId: r.person_id,
+    reason: r.reason,
+    at: r.at,
+  }));
+}
+
+// Removes one Deletions line, as the old master admin Destroy did.
+export async function dropDeletion(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from posts_deletions where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
 // A post's long ID and every post under it (problems, ideas, layers), deleted or not.
 async function treeOf(db: Database, id: string): Promise<string[]> {
   const rows = await db.sql<{ id: string }[]>`

@@ -89,3 +89,18 @@ Each line: what was chosen, what else it could have been, and the file.
   announcements table (notifications_announcements) was added there, since the old site's
   announcements are site-wide news and the notifications room is the closest home for them.
 - File: src/rooms/admin/offers.tsx (routes /announcements, /announcements/:id/destroy).
+
+## dashboards/deletion
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/announcements, admin/questions) and the standard Rails admin list: columns Id,
+  Post, User, Reason and Created at, with a Destroy form and 20 a page. The old Administrate
+  dashboard may also have had a New button and per-row Show/Edit links; those belong to the
+  separate deletion show/edit/new pages, so they are left out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users, Answers and Questions lists.
+- The data comes from the posts room through deletionsForAdmin and dropDeletion in
+  src/rooms/posts/offers.tsx; the admin room never touches those tables. The old site's
+  Deletion model is the posts_deletions table (each line is one post deletion, with who did it
+  and the old site's reason line).
+- File: src/rooms/admin/offers.tsx (routes /deletions, /deletions/:id/destroy).

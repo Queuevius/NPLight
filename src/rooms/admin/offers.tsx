@@ -27,7 +27,9 @@ import {
   adminSave,
   commentById,
   deleteTree,
+  deletionsForAdmin,
   deletionsOf,
+  dropDeletion,
   destroyTree,
   oldTypeOf,
   postById,
@@ -1977,6 +1979,86 @@ export const room: Room = {
         withNote("/admin/announcements", "Announcement was successfully destroyed."),
         303,
       );
+    });
+
+    // Deletions, as the old master admin Deletions list (dashboards/deletion): Id, Post, User,
+    // Reason and Created at, with a Destroy that removes the Deletions line. Newest first,
+    // 20 a page.
+    router.get("/deletions", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await deletionsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((d) => d.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Deletions</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Post</th>
+                  <th>User</th>
+                  <th>Reason</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((d) => (
+                  <tr>
+                    <td>{short(d.id)}</td>
+                    <td>
+                      {d.postNumber === "" ? (
+                        short(d.postId)
+                      ) : (
+                        <a href={`/admin/posts/${d.postNumber}`}>{d.postTitle}</a>
+                      )}
+                    </td>
+                    <td>{who.get(d.personId) ?? ""}</td>
+                    <td>{d.reason}</td>
+                    <td>{adminTime(d.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/deletions/${d.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/deletions" />
+        </>
+      );
+      return screen(c, kit, "Deletions", body);
+    });
+
+    // Destroy on a Deletions line removes it, as the old master admin Destroy did.
+    router.post("/deletions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropDeletion(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "deletion-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/deletions", "Deletion was successfully destroyed."), 303);
     });
   },
 };
