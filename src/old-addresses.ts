@@ -84,6 +84,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],
   [/^\/master_admin\/user_ai_histories\/show$/, () => "/assistants/ai-histories"],
   [/^\/master_admin\/admin_notifications$/, () => "/admin/admin_notifications"],
+  [/^\/master_admin\/webhook_configurations$/, () => "/admin/webhook_configurations"],
 ];
 
 // This copy's page for an old address, or null when the address is not an old one.

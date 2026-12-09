@@ -74,3 +74,22 @@ Each line: what was chosen, what else it could have been, and the file.
   the old dashboard showed the user's name rather than the raw id.
 - Files: src/rooms/admin/offers.tsx, src/rooms/notifications/offers.tsx,
   src/rooms/notifications/migrations/0008-admin-notices.sql, src/old-addresses.ts.
+
+## dashboards/webhook_configuration
+
+- The old master admin dashboard is over the `webhook_configurations` table. This copy keeps
+  those rows in the webhooks-api room's `webhooks_api_configurations` table, and the admin page
+  calls that room's functions (webhookConfigurations, webhookConfiguration,
+  addWebhookConfiguration, saveWebhookConfiguration, removeWebhookConfiguration) rather than
+  reading the table itself.
+- The old site's source files (app/dashboards/webhook_configuration_dashboard.rb and its
+  controller) were not in this folder, so the columns were guessed from the standard Administrate
+  dashboard shape used by the other admin pages here: Id, Url, Created at, Updated at, with Show,
+  Edit and Destroy and a New webhook configuration button. The old dashboard may have had other
+  columns (for example a name or a secret); a person can add them.
+- The old address `/master_admin/webhook_configurations` is not this copy's address, so a line
+  was added to OLD_ADDRESSES mapping it to `/admin/webhook_configurations`.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/webhooks-api/offers.tsx,
+  src/rooms/webhooks-api/migrations/0001-webhook-configurations.sql, src/old-addresses.ts.

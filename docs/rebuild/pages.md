@@ -194,7 +194,7 @@ area, top to bottom.
 - dashboards/preformatted_message | /master_admin/preformatted_messages | to do | - | - | -
 - dashboards/setting | /master_admin/settings | to do | - | - | -
 - dashboards/deletion | /master_admin/deletions | to do | - | - | -
-- dashboards/webhook_configuration | /master_admin/webhook_configurations | to do | - | - | -
+- dashboards/webhook_configuration | /master_admin/webhook_configurations | look over | /admin/webhook_configurations | dashboards-webhook-configuration | -
 - dashboards/user_assistant_document | /master_admin/user_assistant_documents | to do | - | - | -
 - dashboards/like | /admin/likes | not needed | - | - | Taken out of the old site's addresses
 - dashboards/service | /admin/services | not needed | - | - | Taken out of the old site's addresses

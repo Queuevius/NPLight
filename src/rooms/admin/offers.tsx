@@ -51,6 +51,13 @@ import {
   removeAdminNotice,
   saveAdminNotice,
 } from "../notifications/offers.tsx";
+import {
+  addWebhookConfiguration,
+  removeWebhookConfiguration,
+  saveWebhookConfiguration,
+  webhookConfiguration,
+  webhookConfigurations,
+} from "../webhooks-api/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1584,6 +1591,255 @@ export const room: Room = {
       await record(actor, "email-template-destroy", null, t.id);
       return c.redirect(
         withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Webhook Configurations, as the old master admin dashboard over the webhook_configurations
+    // table: a table of every webhook (Id, Url, Created at, Updated at), with Show, Edit and
+    // Destroy, and a New webhook configuration button. The addresses are kept by the
+    // webhooks-api room.
+    const WEBHOOK_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["url", "Url"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/webhook_configurations", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await webhookConfigurations(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Webhook Configurations</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/webhook_configurations/new">
+                New webhook configuration
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {WEBHOOK_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((w) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{short(w.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{cut(w.url)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{adminTime(w.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{adminTime(w.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/webhook_configurations/${w.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/webhook_configurations/${w.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/webhook_configurations" />
+        </>
+      );
+      return screen(c, kit, "Webhook Configurations", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Url.
+    const webhookForm = async (
+      c: Context,
+      w: { id: string; url: string } | null,
+      v: { url: string },
+      problem = "",
+    ) => {
+      const heading = w === null ? "New Webhook Configuration" : "Edit Webhook Configuration";
+      const action =
+        w === null ? "/admin/webhook_configurations/new" : `/admin/webhook_configurations/${w.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/webhook_configurations">Webhook Configurations</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {w === null ? null : (
+              <a class="button button-main" href={`/admin/webhook_configurations/${w.id}`}>
+                Show Webhook Configuration
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this webhook configuration from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Field label="Url" name="url" value={v.url} />
+            <Button
+              label={w === null ? "Create Webhook configuration" : "Update Webhook configuration"}
+            />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentWebhook = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      return { url: at("url") };
+    };
+
+    router.get("/webhook_configurations/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return webhookForm(c, null, { url: "" });
+    });
+
+    router.post("/webhook_configurations/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentWebhook(c);
+      if (v.url === "") return webhookForm(c, null, v, "Url can't be blank");
+      const id = await addWebhookConfiguration(kit.db, v);
+      await record(actor, "webhook-configuration-create", null, id);
+      return c.redirect(
+        withNote(
+          `/admin/webhook_configurations/${id}`,
+          "Webhook configuration was successfully created.",
+        ),
+        303,
+      );
+    });
+
+    router.get("/webhook_configurations/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/webhook_configurations">Webhook Configurations</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Webhook Configuration</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/webhook_configurations/${w.id}/edit`}>
+                  Edit Webhook Configuration
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/webhook_configurations/${w.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(w.id))}
+            {field("Url", w.url)}
+            {field("Created at", adminTime(w.at))}
+            {field("Updated at", adminTime(w.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Webhook Configuration", body);
+    });
+
+    router.get("/webhook_configurations/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      return webhookForm(c, w, { url: w.url });
+    });
+
+    router.post("/webhook_configurations/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      const v = await sentWebhook(c);
+      if (v.url === "") return webhookForm(c, w, v, "Url can't be blank");
+      await saveWebhookConfiguration(kit.db, w.id, v);
+      await record(actor, "webhook-configuration-update", null, w.id);
+      return c.redirect(
+        withNote(
+          `/admin/webhook_configurations/${w.id}`,
+          "Webhook configuration was successfully updated.",
+        ),
+        303,
+      );
+    });
+
+    router.post("/webhook_configurations/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      await removeWebhookConfiguration(kit.db, w.id);
+      await record(actor, "webhook-configuration-destroy", null, w.id);
+      return c.redirect(
+        withNote(
+          "/admin/webhook_configurations",
+          "Webhook configuration was successfully destroyed.",
+        ),
         303,
       );
     });
