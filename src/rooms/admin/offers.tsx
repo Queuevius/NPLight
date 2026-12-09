@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { receivingEnabled, setReceivingEnabled } from "../webhooks-api/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -244,6 +245,10 @@ export const room: Room = {
                   <div class="meta">
                     What people flagged, with a look at it and a Destroy button.
                   </div>
+                </li>
+                <li>
+                  <a href="/master_admin/webhooks">Webhooks</a>
+                  <div class="meta">Whether this copy takes in posts sent by other copies.</div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -1302,6 +1307,44 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // The master admin Webhook Settings page, as the old master_admin/webhooks page: one
+    // card with a tick box for taking in posts and a Save button. The old address
+    // /master_admin/webhooks opens it here.
+    router.get("/webhooks", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "webhooks-api.manage")) return c.notFound();
+      const on = await receivingEnabled(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="card align-content-around text-center">
+            <h2>Webhook Settings</h2>
+            <form method="post" action="/admin/webhooks/update_settings">
+              <div>
+                <Check label="Enable receiving posts" name="receiving_enabled" checked={on} />
+              </div>
+              <div>
+                <Button label="Save" />
+              </div>
+            </form>
+          </div>
+        </>
+      );
+      return screen(c, kit, "Webhook Settings", body);
+    });
+
+    // The old Save turns taking in posts on or off, then says the settings were updated.
+    router.post("/webhooks/update_settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "webhooks-api.manage")) return c.notFound();
+      const form = await c.req.parseBody();
+      await setReceivingEnabled(kit.db, form.receiving_enabled === "yes");
+      return c.redirect(withNote("/admin/webhooks", "Webhook settings updated."), 303);
     });
   },
 };

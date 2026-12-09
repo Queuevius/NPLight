@@ -30,3 +30,15 @@ Each line: what was chosen, what else it could have been, and the file.
   the groups room's openGroupFlags for a group's flag). Could have reused the admin room's
   local liveFlags only, but the task asks for a small function in the room that keeps the data.
 - File: src/rooms/admin/offers.tsx, src/rooms/reactions/offers.tsx, src/old-addresses.ts.
+
+## master_admin/webhooks/index
+
+The old page is one card, "Webhook Settings", with a tick box "Enable receiving posts" and a
+Save button; Save turns the setting on or off and says "Webhook settings updated." I put the
+page in src/rooms/admin/offers.tsx (routes /webhooks and /webhooks/update_settings) since that
+room holds the other master admin pages, and kept the setting itself in the webhooks-api room
+(src/rooms/webhooks-api/offers.tsx, functions receivingEnabled and setReceivingEnabled, with a
+new webhooks_api_settings table) because the data belongs to that room. The old controller also
+read @logging_enabled but the view never showed it, so nothing is shown for it. The old
+navigation had a "Webhooks" link, so I added one to the Master Admin Area list. The old address
+/master_admin/webhooks opens it here.

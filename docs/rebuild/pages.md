@@ -181,7 +181,7 @@ area, top to bottom.
 - master_admin/admin_histories/show | /master_admin/admin_histories/:id | to do | - | - | -
 - master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | to do | - | - | -
 - master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -
-- master_admin/webhooks/index | /master_admin/webhooks | to do | - | - | -
+- master_admin/webhooks/index | /master_admin/webhooks | look over | /admin/webhooks | master-admin-webhooks-index | -
 - dashboards/impact | /master_admin/impacts | to do | - | - | -
 - dashboards/question | /master_admin/questions | to do | - | - | -
 - dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -

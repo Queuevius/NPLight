@@ -34,6 +34,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/question_tokens$/, () => "/tokens/dropped/question"],
   [/^\/note_tokens$/, () => "/tokens/dropped/note"],
   [/^\/user_tutorials$/, () => "/onboarding/tutorials"],
+  [/^\/master_admin\/webhooks$/, () => "/admin/webhooks"],
   [/^\/master_admin\/flags$/, () => "/admin/master-flags"],
   [/^\/master_admin\/flags\/([0-9a-z]{26})$/, (m) => `/admin/master-flags/${m[1] ?? ""}`],
   [/^\/master_admin\/tutorials$/, () => "/onboarding/admin"],
