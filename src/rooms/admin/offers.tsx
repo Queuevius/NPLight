@@ -254,9 +254,7 @@ export const room: Room = {
     });
 
     // The Posts list, or Deleted Posts with ?deleted_at=true.
-    router.get("/posts", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "admin.open")) return c.notFound();
+    const postsList = async (c: Context, actor: Actor, base: string) => {
       const search = (c.req.query("search") ?? "").trim().slice(0, 200);
       const deleted = c.req.query("deleted_at") === "true";
       const orderRaw = c.req.query("order") ?? "";
@@ -285,7 +283,7 @@ export const room: Room = {
         }
         for (const [k, v] of Object.entries(changes)) p.set(k, v);
         const q = p.toString();
-        return q === "" ? "/admin/posts" : `/admin/posts?${q}`;
+        return q === "" ? base : `${base}?${q}`;
       };
       const heads: [string, string][] = [
         ["post_type", "Post Type"],
@@ -311,7 +309,7 @@ export const room: Room = {
           </div>
           <div class="admin-head">
             <h1>{deleted ? "Deleted Posts" : "Posts"}</h1>
-            <form class="admin-search" method="get" action="/admin/posts" role="search">
+            <form class="admin-search" method="get" action={base} role="search">
               {deleted ? <input type="hidden" name="deleted_at" value="true" /> : null}
               <label for="admin-search" title="Search">
                 <Icon name="search" label="Search" />
@@ -324,7 +322,7 @@ export const room: Room = {
                 placeholder="Search Posts"
               />
               {search === "" ? null : (
-                <a href={deleted ? "/admin/posts?deleted_at=true" : "/admin/posts"}>Clear search</a>
+                <a href={deleted ? `${base}?deleted_at=true` : base}>Clear search</a>
               )}
             </form>
             {canChange ? (
@@ -333,7 +331,7 @@ export const room: Room = {
               </a>
             ) : null}
             {deleted ? null : (
-              <a class="button button-main" href="/admin/posts?deleted_at=true">
+              <a class="button button-main" href={`${base}?deleted_at=true`}>
                 Deleted Posts
               </a>
             )}
@@ -446,6 +444,20 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, deleted ? "Deleted Posts" : "Posts", body);
+    };
+
+    router.get("/posts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      return postsList(c, actor, "/admin/posts");
+    });
+
+    // The master admin Posts list, as the old master_admin/posts dashboard: the same columns,
+    // search, New post, Deleted Posts, Upload, Edit and Destroy as the admin list.
+    router.get("/master-posts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      return postsList(c, actor, "/admin/master-posts");
     });
 
     // The New and Edit forms, as the old admin form: Content, User, Post type, the three

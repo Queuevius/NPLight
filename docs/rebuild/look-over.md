@@ -31,3 +31,22 @@ Each line: what was chosen, what else it could have been, and the file.
 - The Destroy asks "Are you sure?" as the other admin Destroy buttons do.
 - The old address /admin/invitations is the same as this copy's address, so no OLD_ADDRESSES
   line was added (a swap to the same path would loop).
+
+## master_admin/posts/index
+
+- The old master_admin/posts dashboard is the Administrate Posts list, the same columns and
+  buttons as the admin/posts dashboard already built here. Built as a second Posts list at
+  /admin/master-posts in src/rooms/admin/offers.tsx, gated to master admins (admin.master-open),
+  reusing the plain list layout of the admin pages. The list rendering was pulled out of the
+  /admin/posts route into a shared `postsList(c, actor, base)` function that both routes call.
+- The old address /master_admin/posts maps to /admin/master-posts in src/old-addresses.ts.
+- The list's own links (search form, sort headings, Clear search, Deleted Posts, Prev/Next) use
+  the page's own address. The action buttons (New post, Upload, Edit, Destroy, and a row's show
+  link) point at the existing /admin/posts/... routes, which do the same work; the old site's
+  master_admin dashboard had its own show/edit/destroy pages, but only the index was asked for.
+- The data lives in the posts room, so the admin room calls posts/offers.tsx's adminPosts,
+  adminPost, adminSave, destroyTree, restoreTree and setSwitches (a room may only touch its own
+  tables). No new posts-room function was needed: the admin room already calls those.
+- The old dashboard's columns are Post Type, Title, Deletions, Private, User, Disabled, Editing
+  Disabled, Layering Disabled, with a search box, New post, Deleted Posts, Upload, Edit and
+  Destroy, as the admin list has.

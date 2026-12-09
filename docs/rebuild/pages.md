@@ -170,7 +170,7 @@ area, top to bottom.
 - dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
 - master_admin/users/index | /master_admin/users | to do | - | - | -
 - master_admin/users/show | /master_admin/users/:id | to do | - | - | -
-- master_admin/posts/index | /master_admin/posts | to do | - | - | -
+- master_admin/posts/index | /master_admin/posts | look over | /admin/master-posts | master-admin-posts-index | -
 - master_admin/flags/index | /master_admin/flags | to do | - | - | -
 - master_admin/feedbacks/index | /master_admin/feedbacks | to do | - | - | -
 - master_admin/answers/index | /master_admin/answers | to do | - | - | -
