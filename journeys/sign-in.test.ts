@@ -47,6 +47,7 @@ test("Log in and Sign Up work like the old site's", async () => {
       "OR",
     ])
       assert.ok(login.includes(want), `Log in shows ${want}`);
+    assert.ok(login.includes('class="password-show"'), "the password box has a Show button");
     assert.ok(login.includes('href="/accounts/sign-up">Sign up</a>'), "Sign up link");
     const signup = await open(base, { jar: new Map() }, "/accounts/sign-up");
     for (const want of ["Sign Up</h1>", 'placeholder="Confirm Password"', "Sign up</button>"])

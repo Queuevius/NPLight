@@ -137,19 +137,36 @@ export function Field(props: {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
   const type = props.type ?? "text";
+  const box = (
+    <input
+      id={id}
+      name={props.name}
+      type={type}
+      value={props.value}
+      placeholder={props.quiet === true ? props.label : undefined}
+    />
+  );
   return (
     <div class={props.quiet === true ? "field quiet" : "field"}>
       <label for={id}>{props.label}</label>
-      <input
-        id={id}
-        name={props.name}
-        type={type}
-        value={props.value}
-        placeholder={props.quiet === true ? props.label : undefined}
-      />
+      {type === "password" ? (
+        <div class="password-box">
+          {box}
+          <button type="button" class="password-show" aria-pressed="false" onclick={SHOW_PASSWORD}>
+            Show
+          </button>
+        </div>
+      ) : (
+        box
+      )}
     </div>
   );
 }
+
+// Tony's choice (LNP13), not on the old site: a password box can show what was typed in it.
+const SHOW_PASSWORD =
+  "var i=this.previousElementSibling,s=i.type==='password';i.type=s?'text':'password';" +
+  "this.textContent=s?'Hide':'Show';this.setAttribute('aria-pressed',String(s))";
 
 // A label and a large box for long text, such as the body of a post.
 export function TextArea(props: {

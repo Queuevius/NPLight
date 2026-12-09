@@ -308,6 +308,27 @@ a:hover {
   line-height: 1.5;
 }
 
+/* A password box with its Show button inside, on the right. */
+.password-box {
+  position: relative;
+}
+
+.field .password-box input {
+  padding-inline-end: 4.5rem;
+}
+
+.password-show {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  padding-inline: 0.75rem;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  font-size: var(--text-button);
+  cursor: pointer;
+}
+
 .field input[type="file"] {
   border: 0;
   padding-inline: 0;
