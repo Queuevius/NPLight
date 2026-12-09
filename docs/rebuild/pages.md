@@ -132,7 +132,7 @@ area, top to bottom.
 - admin/deletion_requests/index | /admin/deletion_requests | done | /admin/deletion_requests | admin-flags | -
 - admin/posts/index | /admin/posts | done | /admin/posts | comments-and-admin-posts | -
 - admin/posts/show | /admin/posts/:id | done | /admin/posts/:id | comments-and-admin-posts | -
-- admin/users/index | /admin/users | to do | - | - | -
+- admin/users/index | /admin/users | look over | - | - | -
 - admin/users/show | /admin/users/:id | to do | - | - | -
 - admin/users/new | /admin/users/new | to do | - | - | -
 - admin/users/edit | /admin/users/:id/edit | to do | - | - | -

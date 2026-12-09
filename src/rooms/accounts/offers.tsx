@@ -140,6 +140,85 @@ export async function everyone(db: Database): Promise<{ personId: string; name: 
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
+// The admin Users list: one row per person, newest first, with the columns the old admin
+// dashboard showed. A search keeps people whose name has these letters in it.
+export type AdminUser = {
+  personId: string;
+  name: string;
+  joinedAt: Date | null;
+  deleted: boolean;
+};
+
+export async function adminUsers(
+  db: Database,
+  opts: { words: string; page: number },
+): Promise<{ users: AdminUser[]; more: boolean }> {
+  const like = `%${opts.words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.sql<
+    { person_id: string; name: string; joined_at: Date | null; gone: boolean }[]
+  >`
+    select person_id, name, joined_at, deleted_at is not null as gone
+    from accounts_people
+    where ${opts.words === "" ? db.sql`true` : db.sql`name ilike ${like}`}
+    order by joined_at desc nulls last, person_id
+    limit 21 offset ${(opts.page - 1) * 20}
+  `;
+  const users = rows.slice(0, 20).map((r) => ({
+    personId: r.person_id,
+    name: r.name,
+    joinedAt: r.joined_at,
+    deleted: r.gone,
+  }));
+  return { users, more: rows.length > 20 };
+}
+
+// One person for the admin Users pages, or null.
+export async function adminUserById(db: Database, personId: string): Promise<AdminUser | null> {
+  const rows = await db.sql<
+    { person_id: string; name: string; joined_at: Date | null; gone: boolean }[]
+  >`
+    select person_id, name, joined_at, deleted_at is not null as gone
+    from accounts_people where person_id = ${personId}
+  `;
+  const r = rows[0];
+  return r === undefined
+    ? null
+    : { personId: r.person_id, name: r.name, joinedAt: r.joined_at, deleted: r.gone };
+}
+
+// The admin Users form: make a person, or change one's name. The old admin dashboard let an
+// admin set a name and nothing else here.
+export async function adminSaveUser(
+  db: Database,
+  personId: string | null,
+  name: string,
+): Promise<{ ok: true; personId: string } | { ok: false; problem: string }> {
+  const clean = cleanName(name);
+  if (clean === null)
+    return { ok: false, problem: "Name can't be blank, and has at most 100 letters and no < > @ , /" };
+  if (personId === null) {
+    const made = await db.sql<{ person_id: string }[]>`
+      insert into accounts_people (person_id, name) values (${newId()}, ${clean})
+      returning person_id
+    `;
+    return { ok: true, personId: made[0]?.person_id ?? "" };
+  }
+  const taken = await db.sql<{ person_id: string }[]>`
+    select person_id from accounts_people where name = ${clean} and person_id <> ${personId}
+  `;
+  if (taken.length > 0) return { ok: false, problem: "Name has already been taken" };
+  await db.sql`update accounts_people set name = ${clean} where person_id = ${personId}`;
+  return { ok: true, personId };
+}
+
+// The admin Users Destroy: end a person's account, as the old admin dashboard did.
+export async function adminEndUser(db: Database, personId: string): Promise<void> {
+  await db.sql`
+    update accounts_people set about = '', location = '', deleted_at = now()
+    where person_id = ${personId}
+  `;
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,
