@@ -3,6 +3,7 @@
 // list. Open to everyone, signed in or not.
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
@@ -26,6 +27,40 @@ const PAGES: [string, string, string, boolean][] = [
 ];
 
 type Faq = { id: string; question: string; answer: string; created_at: Date };
+
+// One home page video, as the old site's master admin list showed it: a title and the video's
+// address.
+export type HomeVideo = {
+  id: string;
+  title: string;
+  url: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+// Every home video, oldest first, as the old admin list showed them.
+export async function homeVideos(db: Database): Promise<HomeVideo[]> {
+  return db.sql<HomeVideo[]>`
+    select id, title, url, created_at, updated_at from site_pages_home_videos
+    order by created_at, id limit 500
+  `;
+}
+
+// One home video by its id, or null.
+export async function homeVideoById(db: Database, id: string): Promise<HomeVideo | null> {
+  const rows = await db.sql<HomeVideo[]>`
+    select id, title, url, created_at, updated_at from site_pages_home_videos where id = ${id}
+  `;
+  return rows[0] ?? null;
+}
+
+// Removes one home video. True when a record was there to remove.
+export async function removeHomeVideo(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from site_pages_home_videos where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
 
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];

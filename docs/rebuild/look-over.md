@@ -107,3 +107,21 @@ Each line: what was chosen, what else it could have been, and the file.
   copy's own address is /admin/impacts (admin pages live under /admin/SECTION). The show page's
   old address /master_admin/impacts/:id is answered too, through the record's own id.
 - File: src/rooms/admin/offers.tsx.
+
+## dashboards/home_video
+
+- The old page is the Administrate index for HomeVideo records: every home page video, 20 a
+  page, with a Destroy on each row. This copy had no home video table, so one was added to the
+  site-pages room (site_pages_home_videos), which already keeps the site's own content (the
+  FAQs), and the page reads it through new homeVideos, homeVideoById and removeHomeVideo
+  functions in src/rooms/site-pages/offers.tsx (the room that owns the table).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a HomeVideo: Id, Title, Url, Created at,
+  Updated at. A person may want to check the old dashboard for extra columns (the old site's
+  HomeVideo may have had a description or a position, which this copy's table does not keep).
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/home_videos is answered by a new line in src/old-addresses.ts, and
+  the copy's own address is /admin/home_videos (admin pages live under /admin/SECTION). The show
+  page's old address /master_admin/home_videos/:id is not answered, as the old site's routes
+  only named the list.
+- File: src/rooms/admin/offers.tsx.

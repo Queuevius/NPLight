@@ -187,7 +187,7 @@ area, top to bottom.
 - dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -
 - dashboards/faq | /master_admin/faqs | done | /site-pages/admin | faqs | No Show page (Edit shows it all)
 - dashboards/how_to | /master_admin/how_tos | to do | - | - | -
-- dashboards/home_video | /master_admin/home_videos | to do | - | - | -
+- dashboards/home_video | /master_admin/home_videos | look over | /admin/home_videos | dashboards-home-video | -
 - dashboards/announcement | /master_admin/announcements | to do | - | - | -
 - dashboards/admin_notification | /master_admin/admin_notifications | to do | - | - | -
 - dashboards/admin_notice | /master_admin/admin_notices | to do | - | - | -

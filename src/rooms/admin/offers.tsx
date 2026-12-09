@@ -47,6 +47,7 @@ import {
   removeFeedback,
   removeQuestionnaire,
 } from "../survey/offers.tsx";
+import { homeVideoById, homeVideos, removeHomeVideo } from "../site-pages/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1421,6 +1422,138 @@ export const room: Room = {
       await removeFeedback(kit.db, f.id);
       await record(actor, "feedback-destroy", null, f.id);
       return c.redirect(withNote("/admin/feedbacks", "Feedback was successfully destroyed."), 303);
+    });
+
+    // The old master admin Home Video list (dashboards/home_video): every home page video, 20 a
+    // page, with a Destroy that removes it. The old page's exact columns were not in this repo,
+    // so the fields follow the Administrate default for a HomeVideo: Id, Title, Url, Created at,
+    // Updated at.
+    router.get("/home_videos", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await homeVideos(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Home Videos</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Title</th>
+                  <th>Url</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((v) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{short(v.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{v.title}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{cut(v.url)}</a>
+                    </td>
+                    <td>{adminTime(v.created_at)}</td>
+                    <td>{adminTime(v.updated_at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/home_videos/${v.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/home_videos" />
+        </>
+      );
+      return screen(c, kit, "Home Videos", body);
+    });
+
+    // One home video's page, as the old Administrate show page: Id, Title, Url, Created at,
+    // Updated at, with a Destroy button.
+    router.get("/home_videos/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const v = await homeVideoById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      const title = `Home Video #${short(v.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const field = (label: string, value: unknown) => (
+        <>
+          <dt class="attribute-label">{label}</dt>
+          <dd class="attribute-data">{value}</dd>
+        </>
+      );
+      const body = (
+        <>
+          <p>
+            <a href="/admin/home_videos">Home Videos</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/home_videos/${v.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(v.id))}
+            {field("Title", v.title)}
+            {field("Url", v.url)}
+            {field("Created at", adminTime(v.created_at))}
+            {field("Updated at", adminTime(v.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a home video removes the record and returns to the list.
+    router.post("/home_videos/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await homeVideoById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      await removeHomeVideo(kit.db, v.id);
+      await record(actor, "home-video-destroy", null, v.id);
+      return c.redirect(
+        withNote("/admin/home_videos", "Home video was successfully destroyed."),
+        303,
+      );
     });
 
     // The old master admin Impact list (dashboards/impact): every achievement or badge, 20 a

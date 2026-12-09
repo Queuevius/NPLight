@@ -93,6 +93,7 @@ export const OLD_ADDRESSES: Swap[] = [
   ],
   [/^\/master_admin\/feedbacks$/, () => "/admin/feedbacks"],
   [/^\/master_admin\/impacts$/, () => "/admin/impacts"],
+  [/^\/master_admin\/home_videos$/, () => "/admin/home_videos"],
   [/^\/master_admin\/impacts\/([0-9a-z]{26})$/, (m) => `/admin/impacts/${m[1] ?? ""}`],
   [/^\/master_admin\/feedbacks\/(\d+)$/, one("feedback", (id) => `/admin/feedbacks/${id}`)],
   [
