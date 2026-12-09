@@ -39,7 +39,13 @@ import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
-import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  deleteAskById,
+  deleteAsks,
+  historyOf,
+  removeVersion,
+  versionById,
+} from "../versions/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -77,6 +83,23 @@ function adminTime(d: Date | null): string {
   const minutes = String(d.getUTCMinutes()).padStart(2, "0");
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${month} ${d.getUTCDate()}, ${d.getUTCFullYear()} ${hour}:${minutes} ${h < 12 ? "AM" : "PM"}`;
+}
+
+// The Items per page the old search form took: 10, 20, 50 or 100, 10 by default.
+function perOf(value: string | undefined): number {
+  const n = Number(value);
+  return [10, 20, 50, 100].includes(n) ? n : 10;
+}
+
+// The history items inside the From and To dates, as the old search form filtered them.
+function inDates<T extends { at: Date }>(items: T[], from: string, to: string): T[] {
+  const start = from === "" ? null : new Date(`${from}T00:00:00.000Z`);
+  const end = to === "" ? null : new Date(`${to}T23:59:59.999Z`);
+  return items.filter((i) => {
+    if (start !== null && i.at < start) return false;
+    if (end !== null && i.at > end) return false;
+    return true;
+  });
 }
 
 // "2 deletions", "1 comment", as the old list counts things.
@@ -1233,6 +1256,76 @@ export const room: Room = {
       await record(actor, "user-comment", null, person.personId);
       const said = saved ? "Comment was added successfully" : "Comment was not added successfully";
       return c.redirect(withNote(`/admin/users/${person.personId}`, said), 303);
+    });
+
+    // One person's history, as the old admin user_history page: the person's name and History
+    // heading, a Show User button, a search form (From, To, Items per page, Search, Clear
+    // Search) and a list of what the person did, newest first. The old page read the
+    // public_activity table; this copy keeps no such table, so the closest record of what a
+    // person did is the versions they saved (see docs/rebuild/look-over.md).
+    router.get("/users/:id/user_history", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const per = perOf(c.req.query("per"));
+      const page = pageOf(c);
+      const from = c.req.query("start_date") ?? "";
+      const to = c.req.query("end_date") ?? "";
+      const all = await historyOf(kit.db, person.personId);
+      const shown = inDates(all, from, to);
+      const slice = shown.slice((page - 1) * per, page * per);
+      const title = `${person.name} History`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <a class="button button-main" href={`/admin/users/${person.personId}`}>
+              Show User
+            </a>
+          </div>
+          <form
+            class="admin-form"
+            method="get"
+            action={`/admin/users/${person.personId}/user_history`}
+          >
+            <label for="start_date">From:</label>
+            <input id="start_date" name="start_date" type="date" value={from} />
+            <label for="end_date">To:</label>
+            <input id="end_date" name="end_date" type="date" value={to} />
+            <Select
+              label="Items per page:"
+              name="per"
+              value={String(per)}
+              choices={["10", "20", "50", "100"].map((n) => ({ value: n, label: n }))}
+            />
+            <Button label="Search" />
+            <a class="button button-plain" href={`/admin/users/${person.personId}/user_history`}>
+              Clear Search
+            </a>
+          </form>
+          <dl class="admin-fields">
+            {slice.map((h) => (
+              <>
+                <dt class="attribute-label">{adminTime(h.at)}</dt>
+                <dd class="attribute-data">
+                  <strong>{person.name}</strong> updated a post{" "}
+                  <a href={`/admin/posts/${h.postId}`}>{h.title}</a>.
+                </dd>
+              </>
+            ))}
+          </dl>
+          <Pages
+            page={page}
+            more={shown.length > page * per}
+            path={`/admin/users/${person.personId}/user_history?per=${per}&start_date=${from}&end_date=${to}`}
+          />
+        </>
+      );
+      return screen(c, kit, title, body);
     });
   },
 };

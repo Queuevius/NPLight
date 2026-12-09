@@ -72,6 +72,33 @@ export async function versionsOf(db: Database, postId: string): Promise<Version[
   return rows.map(fromRow);
 }
 
+// A person's edit history, as the old admin user_history page listed a person's activities:
+// each saved state they wrote, newest first, with the post it belongs to. The old page read
+// the public_activity table; this copy keeps no such table, so the closest record of what a
+// person did is the versions they saved (see docs/rebuild/look-over.md).
+export type HistoryItem = {
+  id: string;
+  postId: string;
+  title: string;
+  at: Date;
+  restoredFrom: string | null;
+};
+
+export async function historyOf(db: Database, personId: string): Promise<HistoryItem[]> {
+  if (!isId(personId)) return [];
+  const rows = await db.sql<Row[]>`
+    select id, post_id, title, body, by_id, at, restored_from from versions_versions
+    where by_id = ${personId} and removed_at is null order by at desc
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    title: r.title,
+    at: r.at,
+    restoredFrom: r.restored_from,
+  }));
+}
+
 // One saved state by its ID, or null.
 export async function versionById(db: Database, id: string): Promise<Version | null> {
   if (!isId(id)) return null;

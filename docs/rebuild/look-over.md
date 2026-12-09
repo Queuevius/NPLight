@@ -18,3 +18,17 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## admin/users/user_history
+
+- The old page listed a person's public_activity rows (posts, comments, gigs, messages, tokens
+  they created, updated or destroyed). This copy keeps no activities table, so the closest
+  record of what a person did is the versions they saved. Chose to show each saved version the
+  person wrote, newest first, as "updated a post <title>". Could instead have shown nothing, or
+  built a new activities table (a bigger change). The function is historyOf in
+  src/rooms/versions/offers.tsx; the page is in src/rooms/admin/offers.tsx.
+- The old search form's From and To dates and Items per page (10, 20, 50, 100) are kept; the
+  Clear Search button is a plain link back to the page (the old one cleared the date boxes with
+  a script and submitted). The old page's per-activity profile image, "User iP:" line and the
+  per-type wording (gig, message, token) are left out: this copy has no such data for them.
+- The old page's pagination is kept as Prev/Next, as the other admin lists here.
