@@ -190,7 +190,7 @@ area, top to bottom.
 - dashboards/home_video | /master_admin/home_videos | to do | - | - | -
 - dashboards/announcement | /master_admin/announcements | to do | - | - | -
 - dashboards/admin_notification | /master_admin/admin_notifications | to do | - | - | -
-- dashboards/admin_notice | /master_admin/admin_notices | to do | - | - | -
+- dashboards/admin_notice | /master_admin/admin_notices | look over | /admin/notices | dashboards-admin-notice | -
 - dashboards/preformatted_message | /master_admin/preformatted_messages | to do | - | - | -
 - dashboards/setting | /master_admin/settings | to do | - | - | -
 - dashboards/deletion | /master_admin/deletions | to do | - | - | -

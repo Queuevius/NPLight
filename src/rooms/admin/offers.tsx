@@ -6,8 +6,8 @@
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { makeRef } from "../../core/ids/offers.ts";
-import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
+import { isId, makeRef, newId } from "../../core/ids/offers.ts";
+import { Button, Check, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { dropInvite, everyone, invites, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
@@ -243,6 +243,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/guests">Guests</a>
                   <div class="meta">The visitors the AI helper saw, and their credits.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/admin_notices">Admin Notices</a>
+                  <div class="meta">The notices master admins write.</div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -1343,6 +1347,241 @@ export const room: Room = {
       await record(actor, "invitation-destroy", null, email);
       return c.redirect(
         withNote("/admin/invitations", "Invitation was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Admin Notices, as the old master_admin/admin_notices dashboard: the notices master
+    // admins write, with their words, whether they are active, and New, Edit and Destroy.
+    // Newest first, 20 a page.
+    type Notice = {
+      id: string;
+      notice: string;
+      active: boolean;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const notices = async (): Promise<Notice[]> =>
+      kit.db.sql<Notice[]>`
+        select id, notice, active, created_at, updated_at from admin_notices
+        order by created_at desc, id limit 500
+      `;
+    const noticeById = async (id: string): Promise<Notice | null> => {
+      const rows = await kit.db.sql<Notice[]>`
+        select id, notice, active, created_at, updated_at from admin_notices where id = ${id}
+      `;
+      return rows[0] ?? null;
+    };
+    const NoticeForm = (props: { n: Notice | null }) => (
+      <form
+        method="post"
+        action={props.n === null ? "/admin/notices" : `/admin/notices/${props.n.id}`}
+      >
+        <TextArea label="Notice" name="notice" value={props.n?.notice ?? ""} />
+        <Check label="Active" name="active" checked={props.n?.active ?? false} />
+        <Button label={props.n === null ? "Create Admin notice" : "Update Admin notice"} />
+      </form>
+    );
+
+    router.get("/notices", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await notices();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Admin Notices</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/notices/new">
+                New admin notice
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Notice</th>
+                  <th>Active</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{short(n.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{cut(n.notice)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{String(n.active)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{adminTime(n.created_at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{adminTime(n.updated_at)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/notices/${n.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/notices/${n.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/notices" />
+        </>
+      );
+      return screen(c, kit, "Admin Notices", body);
+    });
+
+    router.get("/notices/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <h1>New Admin notice</h1>
+          <NoticeForm n={null} />
+        </>
+      );
+      return screen(c, kit, "New Admin notice", body);
+    });
+
+    router.get("/notices/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const n = await noticeById(c.req.param("id"));
+      if (n === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Admin notice #${short(n.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/notices/${n.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/notices/${n.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Notice", n.notice)}
+            {field("Active", String(n.active))}
+            {field("Created at", adminTime(n.created_at))}
+            {field("Updated at", adminTime(n.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/notices/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await noticeById(c.req.param("id"));
+      if (n === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <h1>Edit Admin notice #{short(n.id)}</h1>
+          <NoticeForm n={n} />
+        </>
+      );
+      return screen(c, kit, "Edit Admin notice", body);
+    });
+
+    const saveNotice = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const f = await c.req.parseBody();
+      const notice = (typeof f["notice"] === "string" ? f["notice"] : "").trim().slice(0, 5000);
+      const active = f["active"] === "yes";
+      const back = (note: string) => c.redirect(withNote("/admin/notices", note), 303);
+      if (notice === "") return back("Notice can't be blank");
+      if (id === null) {
+        const made = newId();
+        await kit.db.sql`
+          insert into admin_notices (id, notice, active) values (${made}, ${notice}, ${active})
+        `;
+        await record(actor, "admin-notice-create", null, notice);
+        return back("Admin notice was successfully created.");
+      }
+      await kit.db.sql`
+        update admin_notices set notice = ${notice}, active = ${active},
+          updated_at = clock_timestamp()
+        where id = ${id}
+      `;
+      await record(actor, "admin-notice-update", null, notice);
+      return back("Admin notice was successfully updated.");
+    };
+
+    router.post("/notices", (c) => saveNotice(c, null));
+    router.post("/notices/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveNotice(c, id) : c.notFound();
+    });
+    router.post("/notices/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await kit.db.sql`delete from admin_notices where id = ${id}`;
+      await record(actor, "admin-notice-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/notices", "Admin notice was successfully destroyed."),
         303,
       );
     });

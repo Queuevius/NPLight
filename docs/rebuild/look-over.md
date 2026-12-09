@@ -72,3 +72,19 @@ Each line: what was chosen, what else it could have been, and the file.
   user_agent, created_at and updated_at columns were left out too: this copy keeps none of them.
 - The old "Remaining Tokens" cell showed N/A when a guest had no tokens line; this copy shows
   N/A the same way.
+
+## dashboards/admin_notice
+
+- The old master_admin/admin_notices dashboard is the Administrate dashboard for the AdminNotice
+  model: a list of notices with Id, Notice, Active, Created at and Updated at, a New button, and
+  Edit and Destroy per row, plus Show, New and Edit forms. Built as a plain admin list and show
+  page at /admin/notices in src/rooms/admin/offers.tsx, gated to master admins (admin.master-open),
+  reusing the plain list, show and form layout of the admin pages already there.
+- The old address /master_admin/admin_notices maps to /admin/notices in src/old-addresses.ts.
+- The old code was not in this folder, so the AdminNotice fields were guessed from the old site's
+  Administrate conventions and the sibling admin_notification dashboard: a notice's words (notice)
+  and whether it is active (active), with created_at and updated_at. If the old dashboard had other
+  columns (for example a title or a person), add them here.
+- The data lives in the admin room's own table admin_notices (src/rooms/admin/migrations/
+  0001-notices.sql), so no other room's offers function was needed.
+- The Destroy asks "Are you sure?" as the other admin Destroy buttons do.
