@@ -886,6 +886,38 @@ export async function canInvite(db: Database, personId: string | null): Promise<
   return rows.length > 0;
 }
 
+// True when a master admin has approved this person, as the old site's Approve User button did.
+export async function isApproved(db: Database, personId: string | null): Promise<boolean> {
+  if (personId === null) return false;
+  const rows = await db.sql`
+    select 1 from accounts_approvals where person_id = ${personId}
+  `;
+  return rows.length > 0;
+}
+
+// Approves a person and sends them a confirmation link, as the old Approve User button did.
+// Gives back the email address the link went to, or null when the person has none.
+export async function approvePerson(kit: Kit, personId: string): Promise<string | null> {
+  await kit.db.sql`
+    insert into accounts_approvals (person_id) values (${personId})
+    on conflict (person_id) do nothing
+  `;
+  const email = await kit.auth.emailOfPerson(personId);
+  if (email === null) return null;
+  try {
+    await kit.email.send({
+      to: email,
+      subject: "Confirmation instructions",
+      text:
+        `Hello ${email}!\n\nYou can confirm your account email through the link below:\n\n` +
+        `Confirm my account: ${kit.home}/accounts/confirm-email`,
+    });
+  } catch (e) {
+    console.log(`Email "Confirmation instructions" not sent: ${String(e)}`);
+  }
+  return email;
+}
+
 export const room: Room = {
   key: "accounts",
   mount(router, kit) {

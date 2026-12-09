@@ -8,7 +8,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { approvePerson, everyone, isApproved, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -48,6 +48,7 @@ import {
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import { answerById, answerPerson } from "../survey/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -1577,6 +1578,75 @@ export const room: Room = {
       await record(actor, "email-template-destroy", null, t.id);
       return c.redirect(
         withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
+    });
+
+    // One Answer's page, as the old master admin's Answer page: the person, the question, the
+    // body, the times, an Edit link and an Approve User button. The old Highest-Rated button
+    // never sorted, so nothing here sorts either.
+    router.get("/answers/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const answer = await answerById(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      const who = await nameOf(kit.db, answer.personId);
+      const approved = await isApproved(kit.db, answer.personId);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {cut(answer.body, 15)}</h1>
+            {canChange ? (
+              <a class="button button-main" href={`/master_admin/answers/${answer.id}/edit`}>
+                Edit {cut(answer.body, 15)}
+              </a>
+            ) : null}
+            {approved ? (
+              <button type="button" class="button" disabled>
+                Approve User
+              </button>
+            ) : (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/answers/${answer.id}/approve_user`}
+              >
+                <button class="button button-main" type="submit">
+                  Approve User
+                </button>
+              </form>
+            )}
+          </div>
+          <dl class="admin-fields">
+            {field("User", who ?? "")}
+            {field("Question", answer.questionBody)}
+            {field("Id", short(answer.id))}
+            {field("Body", <PostText html={answer.body} />)}
+            {field("Created at", adminTime(answer.createdAt))}
+            {field("Updated at", adminTime(answer.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${cut(answer.body, 15)}`, body);
+    });
+
+    // Approve User: marks the person approved and sends them a confirmation link, as the old
+    // button did, then comes back to this Answer's page with a note.
+    router.post("/answers/:id/approve_user", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const answer = await answerById(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      const personId = await answerPerson(kit.db, answer.id);
+      if (personId === null) {
+        return c.redirect(withNote(`/admin/answers/${answer.id}`, "Can not find this User"), 303);
+      }
+      await approvePerson(kit, personId);
+      await record(actor, "answer-approve-user", null, answer.id);
+      return c.redirect(
+        withNote(`/admin/answers/${answer.id}`, "Confirmation link has been sent on user email"),
         303,
       );
     });

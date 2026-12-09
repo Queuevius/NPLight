@@ -1,6 +1,7 @@
 // Room 18: Feedback survey. The old site's User Survey (feedbacks/new): every question with its
 // answers to pick from and a comment box, then Save. Signed-in people only, as on the old site.
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { screen } from "../accounts/offers.tsx";
@@ -15,6 +16,81 @@ function text(form: Record<string, unknown>, key: string): string {
 // Only an address on this site, never somewhere else.
 function local(address: string): string {
   return address.startsWith("/") && !address.startsWith("//") ? address : "";
+}
+
+// One person's Answer to a sign-up Question, as the master admin's Answer page shows it.
+export type QuestionnaireAnswer = {
+  id: string;
+  personId: string;
+  questionId: string;
+  questionBody: string;
+  body: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+// The Answer with this id, or null. The admin room calls this rather than reading the table.
+export async function answerById(db: Database, id: string): Promise<QuestionnaireAnswer | null> {
+  const rows = await db.sql<
+    {
+      id: string;
+      person_id: string;
+      question_id: string;
+      question_body: string;
+      body: string;
+      created_at: Date;
+      updated_at: Date;
+    }[]
+  >`
+    select a.id, a.person_id, a.question_id, q.body as question_body, a.body,
+           a.created_at, a.updated_at
+    from survey_questionnaire_answers a
+    join survey_questionnaire_questions q on q.id = a.question_id
+    where a.id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return {
+    id: r.id,
+    personId: r.person_id,
+    questionId: r.question_id,
+    questionBody: r.question_body,
+    body: r.body,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+// The person who wrote this Answer, or null.
+export async function answerPerson(db: Database, id: string): Promise<string | null> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from survey_questionnaire_answers where id = ${id}
+  `;
+  return rows[0]?.person_id ?? null;
+}
+
+// Adds an Answer, as the old sign-up did. Used by the journey and by the import.
+export async function addAnswer(
+  db: Database,
+  personId: string,
+  questionId: string,
+  body: string,
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into survey_questionnaire_answers (id, person_id, question_id, body)
+    values (${id}, ${personId}, ${questionId}, ${body})
+  `;
+  return id;
+}
+
+// Adds a sign-up Question, so an Answer has something to belong to.
+export async function addQuestion(db: Database, body: string): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into survey_questionnaire_questions (id, body) values (${id}, ${body})
+  `;
+  return id;
 }
 
 export const room: Room = {
