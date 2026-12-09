@@ -11,7 +11,7 @@ import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
+import { BlockedWord, Button, Field, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, screen } from "../accounts/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
@@ -139,6 +139,66 @@ export async function guests(db: Database): Promise<Guest[]> {
   return rows.map((r) => ({ id: r.guest, ip: r.ip ?? "", credits: r.credits }));
 }
 
+// One of the AI helper's documents, as the old site's user_assistant_documents kept: a title,
+// a description, a change log, the file (its name and address), the file's type and the person
+// who added it. The old master admin show page listed these fields.
+export type AssistantDocument = {
+  id: string;
+  title: string;
+  description: string;
+  changeLog: string;
+  fileName: string;
+  fileUrl: string;
+  fileType: string;
+  personId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+type DocumentRow = {
+  id: string;
+  title: string;
+  description: string;
+  change_log: string;
+  file_name: string;
+  file_url: string;
+  file_type: string;
+  person_id: string | null;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function documentOf(r: DocumentRow): AssistantDocument {
+  return {
+    id: r.id,
+    title: r.title,
+    description: r.description,
+    changeLog: r.change_log,
+    fileName: r.file_name,
+    fileUrl: r.file_url,
+    fileType: r.file_type,
+    personId: r.person_id,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+// One document by its ID here, or null when there is none.
+export async function documentById(db: Database, id: string): Promise<AssistantDocument | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<DocumentRow[]>`select * from assistants_documents where id = ${id}`;
+  const r = rows[0];
+  return r === undefined ? null : documentOf(r);
+}
+
+// Removes one document. True when a row went.
+export async function dropDocument(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await db.sql<{ id: string }[]>`
+    delete from assistants_documents where id = ${id} returning id`;
+  return rows.length > 0;
+}
+
 // The active instructions for a helper, or a short stand-in when there are none yet.
 export async function instructionsFor(db: Database, helper: string): Promise<string> {
   const rows = await db.sql<{ body: string }[]>`
@@ -166,6 +226,15 @@ function when(d: Date): string {
     hour12: false,
     timeZone: "UTC",
   });
+}
+
+// A time as the old admin show pages wrote it: December 2, 2026 10:01 AM.
+function docTime(d: Date): string {
+  const month = d.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+  const h = d.getUTCHours();
+  const minutes = String(d.getUTCMinutes()).padStart(2, "0");
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${month} ${d.getUTCDate()}, ${d.getUTCFullYear()} ${hour}:${minutes} ${h < 12 ? "AM" : "PM"}`;
 }
 
 // The address a chat page goes back to, keeping where it was opened from.
@@ -840,6 +909,115 @@ export const room: Room = {
         await tx`update assistants_prompts set active = true where id = ${p.id}`;
       });
       return c.redirect("/assistants/prompts", 303);
+    });
+
+    // Master admin: one AI helper document, as the old master_admin/user_assistant_documents
+    // show page. It lists the document's fields and offers Edit and Destroy.
+    router.get("/documents/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const doc = await documentById(kit.db, c.req.param("id"));
+      if (doc === null) return c.notFound();
+      const who = doc.personId === null ? null : await nameOf(kit.db, doc.personId);
+      const field = (label: string, value: Child) => (
+        <>
+          <dt class="attribute-label">{label}</dt>
+          <dd class="attribute-data">{value}</dd>
+        </>
+      );
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show UserAssistantDocument #{doc.id}</h1>
+            <a class="button button-main" href={`/assistants/documents/${doc.id}/edit`}>
+              Edit UserAssistantDocument #{doc.id}
+            </a>
+            <form
+              class="inline"
+              method="post"
+              action={`/assistants/documents/${doc.id}/destroy`}
+              onsubmit="return confirm('Are you sure?')"
+            >
+              <button class="button button-danger" type="submit">
+                Destroy
+              </button>
+            </form>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", doc.id)}
+            {field("Change log", doc.changeLog)}
+            {field("Description", doc.description)}
+            {field(
+              "File",
+              doc.fileUrl === "" ? (
+                doc.fileName
+              ) : (
+                <a href={doc.fileUrl}>{doc.fileName || doc.fileUrl}</a>
+              ),
+            )}
+            {field("Title", doc.title)}
+            {field("User", who ?? doc.personId ?? "")}
+            {field("Created at", docTime(doc.createdAt))}
+            {field("Updated at", docTime(doc.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show UserAssistantDocument #${doc.id}`, body);
+    });
+
+    // Master admin: the Edit form for one document, as the old administrate form: Title,
+    // Description, File, File type, Change log.
+    router.get("/documents/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const doc = await documentById(kit.db, c.req.param("id"));
+      if (doc === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href={`/assistants/documents/${doc.id}`}>Show UserAssistantDocument #{doc.id}</a>
+          </p>
+          <h1>Edit UserAssistantDocument #{doc.id}</h1>
+          <form class="admin-form" method="post" action={`/assistants/documents/${doc.id}`}>
+            <Field label="Title" name="title" value={doc.title} />
+            <TextArea label="Description" name="description" value={doc.description} />
+            <Field label="File" name="file" value={doc.fileUrl} />
+            <Field label="File type" name="file_type" value={doc.fileType} />
+            <TextArea label="Change log" name="change_log" value={doc.changeLog} />
+            <Button label="Update UserAssistantDocument" />
+          </form>
+        </>
+      );
+      return screen(c, kit, `Edit UserAssistantDocument #${doc.id}`, body);
+    });
+
+    router.post("/documents/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const f = await c.req.parseBody();
+      const val = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      await kit.db.sql`
+        update assistants_documents set
+          title = ${val("title")},
+          description = ${val("description")},
+          file_url = ${val("file")},
+          file_type = ${val("file_type")},
+          change_log = ${val("change_log")},
+          updated_at = now()
+        where id = ${id}`;
+      return c.redirect(`/assistants/documents/${id}`, 303);
+    });
+
+    router.post("/documents/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      await dropDocument(kit.db, c.req.param("id"));
+      return c.redirect("/admin", 303);
     });
   },
 };

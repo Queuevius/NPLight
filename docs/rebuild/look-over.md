@@ -72,3 +72,25 @@ Each line: what was chosen, what else it could have been, and the file.
   user_agent, created_at and updated_at columns were left out too: this copy keeps none of them.
 - The old "Remaining Tokens" cell showed N/A when a guest had no tokens line; this copy shows
   N/A the same way.
+
+## master_admin/user_assistant_documents/show
+
+- The old master_admin/user_assistant_documents show page is the Administrate show page for a
+  UserAssistantDocument: the fields Id, Change log, Description, File, Title, User, Created at
+  and Updated at, with an Edit button and a Destroy button. Built at /assistants/documents/:id
+  in src/rooms/assistants/offers.tsx, gated to master admins (assistants.instructions), reusing
+  the plain show layout of the admin pages (dl.admin-fields, admin-head, button-main and
+  button-danger).
+- The old address /master_admin/user_assistant_documents/:id maps to /assistants/documents/:id
+  in src/old-addresses.ts, converting the old numeric ID with oldSiteId("user_assistant_document").
+- The data lives in the assistants room (the old folder maps to it), so a new table
+  assistants_documents was added (migration 0002-documents.sql) and the room's offers.tsx gained
+  documentById and dropDocument. The User field shows the person's name through the accounts
+  room's nameOf (a room may only touch its own tables).
+- The old File field was an ActiveStorage attachment; this copy keeps a file name and address
+  (file_name, file_url) and shows a link, since no file store is set up here.
+- The Edit button opens an Edit form (Title, Description, File, File type, Change log) and the
+  Destroy button removes the document. The old site's New page and index list are separate pages
+  (dashboards/user_assistant_document) and were not built here.
+- The old DateTime fields were shown by Administrate; this copy writes them as
+  "December 2, 2026 10:01 AM", the same as the admin room's other show pages.
