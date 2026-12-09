@@ -2,7 +2,7 @@
 // A group is open (anyone joins at once) or by request (the owner says yes or no).
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
@@ -1745,3 +1745,100 @@ export const room: Room = {
     });
   },
 };
+
+// One ask to join a group, as the old admin Request page showed it: the group, the person,
+// and when they asked. The old site kept these in its own requests table; here they are the
+// rows in groups_members that are still waiting for an answer.
+export type AdminRequest = {
+  id: string;
+  groupId: string;
+  personId: string;
+  status: string;
+  at: Date;
+};
+
+// The ID an ask to join gets: worked out from the group and the person, so the same ask keeps
+// the same ID and an old number can find the copy the import made.
+export function requestId(groupId: string, personId: string): string {
+  return oldSiteId("request", `${groupId}:${personId}`);
+}
+
+type AdminRequestRow = { group_id: string; person_id: string; status: string; joined_at: Date };
+
+function adminRequestFromRow(r: AdminRequestRow): AdminRequest {
+  return {
+    id: requestId(r.group_id, r.person_id),
+    groupId: r.group_id,
+    personId: r.person_id,
+    status: r.status,
+    at: r.joined_at,
+  };
+}
+
+// Every ask to join a group, newest first, for the admin list. The old admin page listed them
+// 20 a page; the caller cuts the page it wants.
+export async function allRequests(db: Database): Promise<AdminRequest[]> {
+  const rows = await db.sql<AdminRequestRow[]>`
+    select group_id, person_id, status, joined_at from groups_members
+    where status = 'requested' order by joined_at desc, group_id, person_id
+  `;
+  return rows.map(adminRequestFromRow);
+}
+
+// One ask to join by its ID, for the admin show and edit pages.
+export async function requestById(db: Database, id: string): Promise<AdminRequest | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<AdminRequestRow[]>`
+    select group_id, person_id, status, joined_at from groups_members
+    where status = 'requested' order by joined_at desc, group_id, person_id
+  `;
+  return rows.map(adminRequestFromRow).find((r) => r.id === id) ?? null;
+}
+
+// Changes the group or the person of an ask to join, as the old admin edit form did.
+export async function writeRequest(
+  db: Database,
+  id: string,
+  groupId: string,
+  personId: string,
+): Promise<boolean> {
+  const old = await requestById(db, id);
+  if (old === null) return false;
+  await db.sql`
+    delete from groups_members where group_id = ${old.groupId} and person_id = ${old.personId}
+  `;
+  await db.sql`
+    delete from groups_members where group_id = ${groupId} and person_id = ${personId}
+  `;
+  await db.sql`
+    insert into groups_members (group_id, person_id, status) values (${groupId}, ${personId}, 'requested')
+  `;
+  return true;
+}
+
+// Removes an ask to join, as the old admin Destroy did.
+export async function removeRequest(db: Database, id: string): Promise<boolean> {
+  const old = await requestById(db, id);
+  if (old === null) return false;
+  await db.sql`
+    delete from groups_members where group_id = ${old.groupId} and person_id = ${old.personId}
+  `;
+  return true;
+}
+
+// Adds an ask to join, as the old admin New form did. Gives back its ID, or null when the
+// group or the person is not there.
+export async function addRequest(
+  db: Database,
+  groupId: string,
+  personId: string,
+): Promise<string | null> {
+  if ((await groupById(db, groupId)) === null) return null;
+  await db.sql`
+    delete from groups_members where group_id = ${groupId} and person_id = ${personId}
+  `;
+  await db.sql`
+    insert into groups_members (group_id, person_id, status) values (${groupId}, ${personId}, 'requested')
+  `;
+  return requestId(groupId, personId);
+}

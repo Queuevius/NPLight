@@ -37,7 +37,17 @@ import {
   type PostType,
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
-import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import {
+  addRequest,
+  allRequests,
+  dropGroupFlag,
+  groupNames,
+  openGroupFlags,
+  removeRequest,
+  requestById,
+  writeRequest,
+  type AdminRequest,
+} from "../groups/offers.tsx";
 import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
@@ -227,6 +237,10 @@ export const room: Room = {
             <li>
               <a href="/admin/token_ans_debates">Token Ans Debates</a>
               <div class="meta">Answers to questions and arguments in debates.</div>
+            </li>
+            <li>
+              <a href="/admin/request">Requests</a>
+              <div class="meta">Asks to join a group, with the group and the person.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1564,6 +1578,254 @@ export const room: Room = {
         withNote("/admin/token_ans_debates", "TokenAnsDebate was successfully destroyed."),
         303,
       );
+    });
+    // The old admin Request pages (dashboards/request): the asks to join a group, each with
+    // the group it is for and the person who asked. The old list showed Id, Group, User and
+    // Created at, 20 a page. The old site kept these in its own requests table; here they are
+    // the rows in groups_members that are still waiting for an answer.
+    const requestTitle = (r: AdminRequest) => `Request #${short(r.id)}`;
+    const requestForm = async (
+      c: Context,
+      r: AdminRequest | null,
+      v: { groupId: string; personId: string },
+      problem = "",
+    ) => {
+      const groups = await groupNames(
+        kit.db,
+        (await allRequests(kit.db)).map((x) => x.groupId),
+      );
+      const people = await everyone(kit.db);
+      const heading = r === null ? "New Request" : `Edit ${requestTitle(r)}`;
+      const action = r === null ? "/admin/request/new" : `/admin/request/${r.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/request">Requests</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {r === null ? null : (
+              <a class="button button-main" href={`/admin/request/${r.id}`}>
+                Show {requestTitle(r)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this request from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Select
+              label="Group"
+              name="group"
+              value={v.groupId}
+              choices={[
+                { value: "", label: "" },
+                ...[...groups].map(([id, name]) => ({ value: id, label: name })),
+              ]}
+            />
+            <Select
+              label="User"
+              name="user"
+              value={v.personId}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Button label={r === null ? "Create Request" : "Update Request"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/request", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await allRequests(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const groups = await groupNames(
+        kit.db,
+        shown.map((r) => r.groupId),
+      );
+      const who = await names(shown.map((r) => r.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Requests</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/request/new">
+                New request
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Group</th>
+                  <th>User</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/request/${r.id}`}>{short(r.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/request/${r.id}`}>{groups.get(r.groupId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/request/${r.id}`}>{who.get(r.personId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/request/${r.id}`}>{adminTime(r.at)}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/request/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/request" />
+        </>
+      );
+      return screen(c, kit, "Requests", body);
+    });
+
+    router.get("/request/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return requestForm(c, null, { groupId: "", personId: "" });
+    });
+
+    router.post("/request/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        groupId: typeof form["group"] === "string" ? form["group"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+      };
+      if (v.groupId === "" || v.personId === "")
+        return requestForm(c, null, v, "Group and User must exist");
+      const id = await addRequest(kit.db, v.groupId, v.personId);
+      if (id === null) return requestForm(c, null, v, "Group and User must exist");
+      await record(actor, "request-create", null, id);
+      return c.redirect(withNote("/admin/request", "Request was successfully created."), 303);
+    });
+
+    router.get("/request/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const r = await requestById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const groups = await groupNames(kit.db, [r.groupId]);
+      const who = await names([r.personId]);
+      const title = requestTitle(r);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/request">Requests</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/request/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/request/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(r.id))}
+            {field("Group", groups.get(r.groupId) ?? "")}
+            {field("User", who.get(r.personId) ?? "")}
+            {field("Created at", adminTime(r.at))}
+            {field("Updated at", adminTime(r.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/request/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await requestById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      return requestForm(c, r, { groupId: r.groupId, personId: r.personId });
+    });
+
+    router.post("/request/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await requestById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        groupId: typeof form["group"] === "string" ? form["group"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+      };
+      if (v.groupId === "" || v.personId === "")
+        return requestForm(c, r, v, "Group and User must exist");
+      const ok = await writeRequest(kit.db, r.id, v.groupId, v.personId);
+      if (!ok) return requestForm(c, r, v, "Group and User must exist");
+      await record(actor, "request-update", null, r.id);
+      return c.redirect(
+        withNote(`/admin/request/${r.id}`, "Request was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/request/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await requestById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      await removeRequest(kit.db, r.id);
+      await record(actor, "request-destroy", null, r.id);
+      return c.redirect(withNote("/admin/request", "Request was successfully destroyed."), 303);
     });
   },
 };
