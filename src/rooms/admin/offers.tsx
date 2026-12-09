@@ -6,7 +6,7 @@
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { makeRef } from "../../core/ids/offers.ts";
+import { makeRef, newId } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
@@ -37,7 +37,7 @@ import {
   type PostType,
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
-import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { allGroupsForAdmin, dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
@@ -1276,6 +1276,280 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // The old Administrate Groups dashboard: Id, Name, About, Owner, Join mode and Created at,
+    // with New, Edit and Destroy. Looks do not matter on admin pages.
+    router.get("/groups", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const rows = await allGroupsForAdmin(kit.db);
+      const who = await names(rows.map((g) => g.ownerId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Groups</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/groups/new">
+                New group
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Name</th>
+                  <th>About</th>
+                  <th>Owner</th>
+                  <th>Join mode</th>
+                  <th>Created at</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((g) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{short(g.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{g.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{cut(g.about)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{who.get(g.ownerId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{g.joinMode}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/groups/${g.id}`}>{adminTime(g.at)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/groups/${g.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/groups/${g.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      );
+      return screen(c, kit, "Groups", body);
+    });
+
+    router.get("/groups/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      return groupForm(c, actor, null);
+    });
+
+    router.get("/groups/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const g = (await allGroupsForAdmin(kit.db)).find((r) => r.id === c.req.param("id"));
+      if (g === undefined) return c.notFound();
+      return groupForm(c, actor, g);
+    });
+
+    // One group's page, as the old Administrate show page: Id, Name, About, Owner, Join mode,
+    // Created at, with Edit and Destroy.
+    router.get("/groups/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const g = (await allGroupsForAdmin(kit.db)).find((r) => r.id === c.req.param("id"));
+      if (g === undefined) return c.notFound();
+      const who = await names([g.ownerId]);
+      const title = `Group #${short(g.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/groups">Groups</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/groups/${g.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/groups/${g.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(g.id))}
+            {field("Name", g.name)}
+            {field("About", g.about)}
+            {field("Owner", who.get(g.ownerId) ?? "")}
+            {field("Join mode", g.joinMode)}
+            {field("Created at", adminTime(g.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The New group form, as the old Administrate form: Name, About, Owner, Join mode.
+    const groupForm = async (
+      c: Context,
+      actor: Actor,
+      g: { id: string; name: string; about: string; ownerId: string; joinMode: string } | null,
+      problem = "",
+    ) => {
+      const people = await everyone(kit.db);
+      const heading = g === null ? "New Group" : `Edit Group #${short(g.id)}`;
+      const action = g === null ? "/admin/groups/new" : `/admin/groups/${g.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/groups">Groups</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {g === null ? null : (
+              <a class="button button-main" href={`/admin/groups/${g.id}`}>
+                Show Group #{short(g.id)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this group from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Field label="Name" name="name" value={g?.name ?? ""} />
+            <label for="admin-about">About</label>
+            <textarea id="admin-about" name="about" rows={6}>
+              {g?.about ?? ""}
+            </textarea>
+            <Select
+              label="Owner"
+              name="owner"
+              value={g?.ownerId ?? actor.personId ?? ""}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Select
+              label="Join mode"
+              name="join_mode"
+              value={g?.joinMode ?? "open"}
+              choices={[
+                { value: "open", label: "open" },
+                { value: "request", label: "request" },
+              ]}
+            />
+            <Button label={g === null ? "Create Group" : "Update Group"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    // What the New and Edit forms sent.
+    const groupSent = async (c: Context) => {
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      return {
+        name: text("name").trim().slice(0, 200),
+        about: text("about").trim().slice(0, 5000),
+        ownerId: text("owner"),
+        joinMode: text("join_mode") === "request" ? "request" : "open",
+      };
+    };
+
+    router.post("/groups/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await groupSent(c);
+      if (v.name === "" || v.about === "")
+        return groupForm(c, actor, null, "Name and About can't be blank");
+      if (v.ownerId === "" || (await nameOf(kit.db, v.ownerId)) === null)
+        return groupForm(c, actor, null, "Owner must exist");
+      const id = newId();
+      await kit.db.sql`
+        insert into groups_groups (id, name, about, owner_id, join_mode)
+        values (${id}, ${v.name}, ${v.about}, ${v.ownerId}, ${v.joinMode})
+      `;
+      await record(actor, "group-create", null, id);
+      return c.redirect(withNote("/admin/groups", "Group was successfully created."), 303);
+    });
+
+    router.post("/groups/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const id = c.req.param("id");
+      const g = (await allGroupsForAdmin(kit.db)).find((r) => r.id === id);
+      if (g === undefined) return c.notFound();
+      const v = await groupSent(c);
+      if (v.name === "" || v.about === "")
+        return groupForm(c, actor, g, "Name and About can't be blank");
+      if (v.ownerId === "" || (await nameOf(kit.db, v.ownerId)) === null)
+        return groupForm(c, actor, g, "Owner must exist");
+      await kit.db.sql`
+        update groups_groups set name = ${v.name}, about = ${v.about},
+          owner_id = ${v.ownerId}, join_mode = ${v.joinMode}
+        where id = ${id}
+      `;
+      await record(actor, "group-update", null, id);
+      return c.redirect(withNote("/admin/groups", "Group was successfully updated."), 303);
+    });
+
+    router.post("/groups/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const id = c.req.param("id");
+      const g = (await allGroupsForAdmin(kit.db)).find((r) => r.id === id);
+      if (g === undefined) return c.notFound();
+      await kit.db.sql`delete from groups_groups where id = ${id}`;
+      await record(actor, "group-destroy", null, id);
+      return c.redirect(withNote("/admin/groups", "Group was successfully destroyed."), 303);
     });
   },
 };

@@ -79,6 +79,10 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/groups\/(\d+)$/, one("group", (id) => `/groups/${id}`)],
   [/^\/groups\/(\d+)\/edit$/, one("group", (id) => `/groups/${id}/edit`)],
   [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
+  [/^\/admin\/groups$/, () => "/admin/groups"],
+  [/^\/admin\/groups\/new$/, () => "/admin/groups/new"],
+  [/^\/admin\/groups\/(\d+)$/, one("group", (id) => `/admin/groups/${id}`)],
+  [/^\/admin\/groups\/(\d+)\/edit$/, one("group", (id) => `/admin/groups/${id}/edit`)],
   [/^\/admin\/deletions\/(\d+)$/, one("deletion", (id) => `/admin/deletions/${id}`)],
   [/^\/admin\/blocked_ips\/(\d+)$/, one("blocked-ip", (id) => `/admin/blocked_ips/${id}`)],
   [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
@@ -107,9 +111,13 @@ export function answerOldAddresses(app: Hono, db: Database): void {
     const page = pageFor(url.pathname);
     if (page !== null) {
       const [path, query] = page.split("?");
-      url.pathname = path ?? "/";
-      for (const [k, v] of new URLSearchParams(query ?? "")) url.searchParams.set(k, v);
-      changed = true;
+      // A page whose old address is already its address here needs no swap; swapping it would
+      // send the request round again for ever.
+      if ((path ?? "/") !== url.pathname || (query ?? "") !== "") {
+        url.pathname = path ?? "/";
+        for (const [k, v] of new URLSearchParams(query ?? "")) url.searchParams.set(k, v);
+        changed = true;
+      }
     }
     const uuid = url.searchParams.get("uuid") ?? "";
     if (OLD_UUID.test(uuid)) {

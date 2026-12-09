@@ -460,6 +460,41 @@ function pictureType(bytes: Uint8Array): string | null {
   return null;
 }
 
+// Every group, for the admin Groups list: the old Administrate dashboard showed each group's
+// Id, Name, About, Owner, Join mode and Created at. Newest first, as the old list was.
+export async function allGroupsForAdmin(db: Database): Promise<
+  {
+    id: string;
+    name: string;
+    about: string;
+    ownerId: string;
+    joinMode: string;
+    at: Date;
+  }[]
+> {
+  const rows = await db.sql<
+    {
+      id: string;
+      name: string;
+      about: string;
+      owner_id: string;
+      join_mode: string;
+      created_at: Date;
+    }[]
+  >`
+    select id, name, about, owner_id, join_mode, created_at from groups_groups
+    order by created_at desc, id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    about: r.about,
+    ownerId: r.owner_id,
+    joinMode: r.join_mode,
+    at: r.created_at,
+  }));
+}
+
 export const room: Room = {
   key: "groups",
   mount(router, kit) {
