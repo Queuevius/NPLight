@@ -4,6 +4,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { screen } from "../accounts/offers.tsx";
+import type { Database } from "../../core/db/offers.ts";
 
 type Question = { id: string; body: string; options: { id: string; body: string }[] };
 
@@ -128,3 +129,43 @@ export const room: Room = {
     });
   },
 };
+
+// One feedback with everything it holds, for the admin Feedback list: who sent it, when, and
+// each answer's question, chosen answer and comment, as the old admin page showed them.
+export type AdminFeedback = {
+  id: string;
+  personId: string;
+  at: Date;
+  answers: { question: string; answer: string; comment: string }[];
+};
+
+export async function feedbacksForAdmin(db: Database): Promise<AdminFeedback[]> {
+  const rows = await db.sql<{ id: string; person_id: string; created_at: Date }[]>`
+    select id, person_id, created_at from survey_feedbacks order by created_at desc, id
+  `;
+  const answers = await db.sql<
+    { feedback_id: string; question: string; answer: string | null; comment: string }[]
+  >`
+    select a.feedback_id, q.body as question, o.body as answer, a.comment
+    from survey_answers a
+    join survey_questions q on q.id = a.question_id
+    left join survey_options o on o.id = a.option_id
+    order by a.created_at, a.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    at: r.created_at,
+    answers: answers
+      .filter((a) => a.feedback_id === r.id)
+      .map((a) => ({ question: a.question, answer: a.answer ?? "", comment: a.comment })),
+  }));
+}
+
+// Removes one feedback and everything it holds, as the old admin Destroy did.
+export async function dropFeedback(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_feedbacks where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}

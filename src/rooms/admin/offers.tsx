@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { dropFeedback, feedbacksForAdmin } from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1150,6 +1151,97 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // Feedbacks, as the old admin Feedback list: Id, User, the answers (each Question, its
+    // Answer and Comment), and Created at, with a Destroy that removes the feedback. Newest
+    // first, 20 a page.
+    router.get("/feedback", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await feedbacksForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Feedbacks</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Feedback responses</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>{short(f.id)}</td>
+                    <td>{who.get(f.personId) ?? ""}</td>
+                    <td>
+                      {f.answers.map((a) => (
+                        <>
+                          <span>Question: {a.question}</span>
+                          <br />
+                          {a.answer === "" ? null : (
+                            <>
+                              <span>Answer: {a.answer}</span>
+                              <br />
+                            </>
+                          )}
+                          {a.comment === "" ? null : (
+                            <>
+                              <span>Comment: {a.comment}</span>
+                              <br />
+                            </>
+                          )}
+                        </>
+                      ))}
+                    </td>
+                    <td>{adminTime(f.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/feedback/${f.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/feedback" />
+        </>
+      );
+      return screen(c, kit, "Feedbacks", body);
+    });
+
+    // Destroy on a feedback removes it, as the old admin Destroy did.
+    router.post("/feedback/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropFeedback(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "feedback-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/feedback", "Feedback was successfully destroyed."), 303);
     });
   },
 };

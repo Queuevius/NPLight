@@ -138,7 +138,7 @@ area, top to bottom.
 - admin/users/edit | /admin/users/:id/edit | to do | - | - | -
 - admin/users/user_history | /admin/users/:id/user_history | to do | - | - | -
 - admin/deletions/show | /admin/deletions/:id | to do | - | - | -
-- admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
+- admin/feedbacks/index | /admin/feedbacks | look over | /admin/feedback | admin-feedbacks-index | -
 - admin/answers/index | /admin/answers | to do | - | - | -
 - admin/answers/show | /admin/answers/:id | to do | - | - | -
 - admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
