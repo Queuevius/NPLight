@@ -40,6 +40,15 @@ import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  TOKEN_KINDS,
+  TOKEN_NAMES,
+  adminDestroyToken,
+  adminSaveToken,
+  adminToken,
+  adminTokens,
+  type TokenKind,
+} from "../tokens/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -211,6 +220,10 @@ export const room: Room = {
             <li>
               <a href="/admin/deletion_requests">Deletion Requests</a>
               <div class="meta">Asks to delete an old version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/post-tokens">Post Tokens</a>
+              <div class="meta">Notes, questions and debates people pinned to posts.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1148,6 +1161,282 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // The old admin Post Tokens list (dashboards/post_token): Id, Content, Post, User, Post
+    // Token Type, Created at, Updated at, with New, Edit and Destroy. Newest first.
+    const tokenKind = (name: string): TokenKind | null =>
+      TOKEN_KINDS.find((k) => k === name) ?? null;
+    router.get("/post_tokens", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200);
+      const all = await adminTokens(kit.db, search);
+      const who = await names(all.map((t) => t.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Post Tokens</h1>
+            <form class="admin-search" method="get" action="/admin/post-tokens" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search Post Tokens"
+              />
+              {search === "" ? null : <a href="/admin/post-tokens">Clear search</a>}
+            </form>
+            {canChange ? (
+              <a class="button button-main" href="/admin/post-tokens/new">
+                New post token
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Content</th>
+                  <th>Post</th>
+                  <th>User</th>
+                  <th>Post Token Type</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {all.map((t) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{short(t.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{cut(t.body)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/posts/${t.postNumber}`}>{t.postTitle}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{who.get(t.personId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{TOKEN_NAMES[t.kind]}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post-tokens/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/post-tokens/${t.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/post-tokens/${t.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      );
+      return screen(c, kit, "Post Tokens", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Content, Post Token Type.
+    const tokenForm = async (
+      c: Context,
+      token: { id: string; body: string; kind: TokenKind } | null,
+      v: { body: string; kind: TokenKind },
+      problem = "",
+    ) => {
+      const heading = token === null ? "New Post Token" : `Edit Post Token #${short(token.id)}`;
+      const action = token === null ? "/admin/post-tokens/new" : `/admin/post-tokens/${token.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/post-tokens">Post Tokens</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {token === null ? null : (
+              <a class="button button-main" href={`/admin/post-tokens/${token.id}`}>
+                Show Post Token #{short(token.id)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this post token from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <label for="admin-content">Content</label>
+            <PostTextBox html={v.body} />
+            <Select
+              label="Post Token Type"
+              name="post_token_type"
+              value={TOKEN_NAMES[v.kind]}
+              choices={TOKEN_KINDS.map((k) => ({ value: TOKEN_NAMES[k], label: TOKEN_NAMES[k] }))}
+            />
+            <button class="button button-main" type="submit">
+              {token === null ? "Create Post token" : "Update Post token"}
+            </button>
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/post_tokens/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return tokenForm(c, null, { body: "", kind: "note" });
+    });
+
+    router.post("/post_tokens/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const form = await c.req.parseBody();
+      const kind = tokenKind(
+        typeof form["post_token_type"] === "string" ? form["post_token_type"] : "",
+      );
+      const v = {
+        body: typeof form["body"] === "string" ? form["body"] : "",
+        kind: kind ?? "note",
+      };
+      if (kind === null)
+        return tokenForm(c, null, v, "Post Token Type is not included in the list");
+      return c.redirect(
+        withNote("/admin/post-tokens", "Post token was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/post_tokens/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const t = await adminToken(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const who = await names([t.personId]);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `PostToken #${short(t.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/post-tokens">Post Tokens</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/post-tokens/${t.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/post-tokens/${t.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Content", <PostText html={t.body} />)}
+            {field("Post", <a href={`/admin/posts/${t.postNumber}`}>{t.postTitle}</a>)}
+            {field("User", who.get(t.personId) ?? "")}
+            {field("Id", short(t.id))}
+            {field("Post Token Type", TOKEN_NAMES[t.kind])}
+            {field("Created at", adminTime(t.at))}
+            {field("Updated at", adminTime(t.at))}
+          </dl>
+          <p>
+            <a href={`/tokens/${t.id}`}>Open the token</a>
+          </p>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/post_tokens/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await adminToken(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      return tokenForm(c, t, { body: t.body, kind: t.kind });
+    });
+
+    router.post("/post_tokens/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await adminToken(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const kind = tokenKind(
+        typeof form["post_token_type"] === "string" ? form["post_token_type"] : "",
+      );
+      const v = {
+        body: typeof form["body"] === "string" ? form["body"] : "",
+        kind: kind ?? "note",
+      };
+      if (kind === null) return tokenForm(c, t, v, "Post Token Type is not included in the list");
+      await adminSaveToken(kit.db, t.id, v.body, v.kind);
+      await record(actor, "post-token-update", null, t.id);
+      return c.redirect(
+        withNote(`/admin/post-tokens/${t.id}`, "Post token was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/post_tokens/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await adminToken(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      await adminDestroyToken(kit.db, t.id);
+      await record(actor, "post-token-destroy", null, t.id);
+      return c.redirect(
+        withNote("/admin/post-tokens", "Post token was successfully destroyed."),
         303,
       );
     });

@@ -151,7 +151,7 @@ area, top to bottom.
 - dashboards/banned_term | /admin/banned_terms | to do | - | - | -
 - dashboards/notification | /admin/notifications | to do | - | - | -
 - dashboards/post_version | /admin/post_versions | to do | - | - | -
-- dashboards/post_token | /admin/post_tokens | to do | - | - | -
+- dashboards/post_token | /admin/post_tokens | look over | - | - | -
 - dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
 - dashboards/connection | /admin/connections | to do | - | - | -
 - dashboards/user_gig | /admin/user_gigs | to do | - | - | -

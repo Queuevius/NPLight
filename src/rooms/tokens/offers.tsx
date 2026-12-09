@@ -118,6 +118,82 @@ const SIDES: { side: string; title: string; add: string }[] = [
   { side: "against", title: "Against", add: "Argument Against" },
 ];
 
+// One token as the old admin list showed it: its words, the post it sits on, who placed it,
+// its kind, and when it was made and last changed.
+export type AdminToken = {
+  id: string;
+  postId: string;
+  postNumber: string;
+  postTitle: string;
+  personId: string;
+  kind: TokenKind;
+  body: string;
+  at: Date;
+};
+
+type AdminRow = {
+  id: string;
+  post_id: string;
+  number: string | null;
+  title: string;
+  person_id: string;
+  kind: string;
+  body: string;
+  at: Date;
+};
+
+function adminFromRow(r: AdminRow): AdminToken {
+  return {
+    id: r.id,
+    postId: r.post_id,
+    postNumber: r.number ?? r.post_id,
+    postTitle: r.title,
+    personId: r.person_id,
+    kind: (TOKEN_KINDS as readonly string[]).includes(r.kind) ? (r.kind as TokenKind) : "note",
+    body: r.body,
+    at: r.at,
+  };
+}
+
+// Every token for the admin list, newest first, whose words hold the search (all when empty).
+export async function adminTokens(db: Database, words: string): Promise<AdminToken[]> {
+  const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+  const rows = await db.sql<AdminRow[]>`
+    select t.id, t.post_id, p.number, p.title, t.person_id, t.kind, t.body, t.at
+    from tokens_tokens t join posts_posts p on p.id = t.post_id
+    where t.deleted_at is null and (${words} = '' or t.body ilike ${like})
+    order by t.at desc, t.id limit 1000
+  `;
+  return rows.map(adminFromRow);
+}
+
+// One token for the admin show and edit pages, by its long ID.
+export async function adminToken(db: Database, id: string): Promise<AdminToken | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<AdminRow[]>`
+    select t.id, t.post_id, p.number, p.title, t.person_id, t.kind, t.body, t.at
+    from tokens_tokens t join posts_posts p on p.id = t.post_id
+    where t.id = ${id} and t.deleted_at is null
+  `;
+  const row = rows[0];
+  return row === undefined ? null : adminFromRow(row);
+}
+
+// Changes a token's words and kind from the admin form, as the old admin edit did.
+export async function adminSaveToken(
+  db: Database,
+  id: string,
+  body: string,
+  kind: TokenKind,
+): Promise<void> {
+  await db.sql`update tokens_tokens set body = ${body}, kind = ${kind} where id = ${id}`;
+}
+
+// Takes a token down for good, as the old admin Destroy did.
+export async function adminDestroyToken(db: Database, id: string): Promise<void> {
+  await db.sql`delete from tokens_tokens where id = ${id}`;
+}
+
 export const room: Room = {
   key: "tokens",
   mount(router, kit) {
