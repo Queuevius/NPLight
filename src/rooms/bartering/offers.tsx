@@ -66,6 +66,67 @@ async function gigById(db: Database, id: string): Promise<Gig | null> {
   return rows[0] ?? null;
 }
 
+// The admin Gigs list, as the old site's Administrate dashboard showed it: every gig, newest
+// first, 20 a page. The admin room calls this rather than reading this room's tables itself.
+export type AdminGig = Gig & { updated_at: Date };
+
+export async function adminGigs(
+  db: Database,
+  page: number,
+): Promise<{ gigs: AdminGig[]; more: boolean }> {
+  const rows = await db.sql<AdminGig[]>`
+    select * from bartering_gigs
+    order by created_at desc, id
+    limit 21 offset ${(page - 1) * 20}
+  `;
+  return { gigs: rows.slice(0, 20), more: rows.length > 20 };
+}
+
+// One gig for the admin pages, by its long ID.
+export async function adminGig(db: Database, id: string): Promise<AdminGig | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<AdminGig[]>`select * from bartering_gigs where id = ${id}`;
+  return rows[0] ?? null;
+}
+
+// What the admin New and Edit forms sent, saved as the old site's dashboard did.
+export async function adminSaveGig(
+  db: Database,
+  id: string | null,
+  v: {
+    title: string;
+    area: string;
+    body: string;
+    amount: number;
+    status: string;
+    disabled: boolean;
+  },
+): Promise<string> {
+  if (id === null) {
+    const made = newId();
+    await db.sql`
+      insert into bartering_gigs (id, person_id, title, area_tag, body, amount, status, disabled)
+      values (${made}, '', ${v.title}, ${v.area}, ${v.body}, ${v.amount}, ${v.status}, ${v.disabled})
+    `;
+    return made;
+  }
+  await db.sql`
+    update bartering_gigs
+    set title = ${v.title}, area_tag = ${v.area}, body = ${v.body}, amount = ${v.amount},
+      status = ${v.status}, disabled = ${v.disabled}, updated_at = now()
+    where id = ${id}
+  `;
+  return id;
+}
+
+// The admin Destroy button removes the gig and everything that hangs off it.
+export async function adminDestroyGig(db: Database, id: string): Promise<void> {
+  await db.sql`delete from bartering_pictures where gig_id = ${id}`;
+  await db.sql`delete from bartering_workers where gig_id = ${id}`;
+  await db.sql`delete from bartering_credits where gig_id = ${id}`;
+  await db.sql`delete from bartering_gigs where id = ${id}`;
+}
+
 // The kind of picture file, read from its first bytes, or null when it is not JPEG or PNG.
 function pictureType(bytes: Uint8Array): string | null {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";

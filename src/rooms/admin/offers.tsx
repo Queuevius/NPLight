@@ -40,6 +40,13 @@ import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  adminDestroyGig,
+  adminGig,
+  adminGigs,
+  adminSaveGig,
+  shown as gigShown,
+} from "../bartering/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -211,6 +218,10 @@ export const room: Room = {
             <li>
               <a href="/admin/deletion_requests">Deletion Requests</a>
               <div class="meta">Asks to delete an old version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/gigs">Gigs</a>
+              <div class="meta">Time Gigs people offer for time credit.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1150,6 +1161,300 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // The Gigs list, as the old site's Administrate dashboard: User, Title, Area tag and
+    // Disabled columns, newest first, 20 a page, with Edit and Destroy on each row.
+    const GIG_STATUSES = ["pending", "active", "disable", "progress", "awarded"];
+    router.get("/gigs", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const { gigs, more } = await adminGigs(kit.db, page);
+      const who = await names(gigs.map((g) => g.person_id));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Gigs</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/gigs/new">
+                New gig
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Title</th>
+                  <th>Area tag</th>
+                  <th>Disabled</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {gigs.map((g) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/gigs/${g.id}`}>{who.get(g.person_id) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/gigs/${g.id}`}>{g.title}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/gigs/${g.id}`}>{g.area_tag}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/gigs/${g.id}`}>{String(g.disabled)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/gigs/${g.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/gigs/${g.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={more} path="/admin/gigs" />
+        </>
+      );
+      return screen(c, kit, "Gigs", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Body, User, Title, Area tag, Amount,
+    // Status and Disabled.
+    const gigForm = async (
+      c: Context,
+      gig: {
+        id: string;
+        title: string;
+        area_tag: string;
+        body: string;
+        amount: number;
+        status: string;
+        disabled: boolean;
+      } | null,
+      v: {
+        title: string;
+        area: string;
+        body: string;
+        amount: string;
+        status: string;
+        disabled: boolean;
+      },
+      problem = "",
+    ) => {
+      const heading = gig === null ? "New Gig" : `Edit ${gig.title}`;
+      const action = gig === null ? "/admin/gigs/new" : `/admin/gigs/${gig.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/gigs">Gigs</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {gig === null ? null : (
+              <a class="button button-main" href={`/admin/gigs/${gig.id}`}>
+                Show {gig.title}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this gig from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <label for="admin-content">Body</label>
+            <PostTextBox html={v.body} />
+            <Field label="Title" name="title" value={v.title} />
+            <Field label="Area tag" name="area_tag" value={v.area} />
+            <Field label="Amount" name="amount" value={v.amount} />
+            <Select
+              label="Status"
+              name="status"
+              value={v.status}
+              choices={GIG_STATUSES.map((st) => ({ value: st, label: st }))}
+            />
+            <Check label="Disabled" name="disabled" checked={v.disabled} />
+            <Button label={gig === null ? "Create Gig" : "Update Gig"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const gigSent = async (c: Context) => {
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      const status = text("status");
+      return {
+        title: text("title"),
+        area: text("area_tag"),
+        body: text("body"),
+        amount: text("amount"),
+        status: GIG_STATUSES.includes(status) ? status : "pending",
+        disabled: f["disabled"] === "yes",
+      };
+    };
+
+    router.get("/gigs/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      return gigForm(c, null, {
+        title: "",
+        area: "",
+        body: "",
+        amount: "",
+        status: "pending",
+        disabled: false,
+      });
+    });
+
+    router.post("/gigs/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await gigSent(c);
+      const amount = Number(v.amount);
+      if (v.title.trim() === "" || v.area.trim() === "" || v.body.trim() === "")
+        return gigForm(c, null, v, "Title, Area tag and Body can't be blank");
+      if (!Number.isFinite(amount)) return gigForm(c, null, v, "Amount is not a number");
+      const id = await adminSaveGig(kit.db, null, {
+        title: v.title,
+        area: v.area,
+        body: v.body,
+        amount,
+        status: v.status,
+        disabled: v.disabled,
+      });
+      await record(actor, "gig-create", null, id);
+      return c.redirect(withNote(`/admin/gigs/${id}`, "Gig was successfully created."), 303);
+    });
+
+    router.get("/gigs/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const gig = await adminGig(kit.db, c.req.param("id"));
+      if (gig === null) return c.notFound();
+      const who = await names([gig.person_id]);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/gigs">Gigs</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {gig.title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/gigs/${gig.id}/edit`}>
+                  Edit {gig.title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/gigs/${gig.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Body", <PostText html={gig.body} />)}
+            {field("User", who.get(gig.person_id) ?? "")}
+            {field("Id", short(gig.id))}
+            {field("Title", gig.title)}
+            {field("Area tag", gig.area_tag)}
+            {field("Amount", gigShown(gig.amount))}
+            {field("Created at", adminTime(gig.created_at))}
+            {field("Updated at", adminTime(gig.updated_at))}
+            {field("Status", gig.status)}
+            {field("Disabled", String(gig.disabled))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${gig.title}`, body);
+    });
+
+    router.get("/gigs/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gig = await adminGig(kit.db, c.req.param("id"));
+      if (gig === null) return c.notFound();
+      return gigForm(c, gig, {
+        title: gig.title,
+        area: gig.area_tag,
+        body: gig.body,
+        amount: gigShown(gig.amount),
+        status: gig.status,
+        disabled: gig.disabled,
+      });
+    });
+
+    router.post("/gigs/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gig = await adminGig(kit.db, c.req.param("id"));
+      if (gig === null) return c.notFound();
+      const v = await gigSent(c);
+      const amount = Number(v.amount);
+      if (v.title.trim() === "" || v.area.trim() === "" || v.body.trim() === "")
+        return gigForm(c, gig, v, "Title, Area tag and Body can't be blank");
+      if (!Number.isFinite(amount)) return gigForm(c, gig, v, "Amount is not a number");
+      await adminSaveGig(kit.db, gig.id, {
+        title: v.title,
+        area: v.area,
+        body: v.body,
+        amount,
+        status: v.status,
+        disabled: v.disabled,
+      });
+      await record(actor, "gig-update", null, gig.id);
+      return c.redirect(withNote(`/admin/gigs/${gig.id}`, "Gig was successfully updated."), 303);
+    });
+
+    router.post("/gigs/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gig = await adminGig(kit.db, c.req.param("id"));
+      if (gig === null) return c.notFound();
+      await adminDestroyGig(kit.db, gig.id);
+      await record(actor, "gig-destroy", null, gig.id);
+      return c.redirect(withNote("/admin/gigs", "Gig was successfully destroyed."), 303);
     });
   },
 };
