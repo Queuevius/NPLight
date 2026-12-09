@@ -217,3 +217,27 @@ export async function dropAnswer(db: Database, id: string): Promise<boolean> {
   `;
   return rows.length > 0;
 }
+
+// One survey question with what the master admin Questions list shows: its body and when it
+// was written, as the old dashboards/question page showed.
+export type AdminQuestion = {
+  id: string;
+  body: string;
+  at: Date;
+};
+
+// Every survey question, newest first, for the master admin Questions list.
+export async function questionsForAdmin(db: Database): Promise<AdminQuestion[]> {
+  const rows = await db.sql<{ id: string; body: string; created_at: Date }[]>`
+    select id, body, created_at from survey_questions order by created_at desc, id
+  `;
+  return rows.map((r) => ({ id: r.id, body: r.body, at: r.created_at }));
+}
+
+// Removes one survey question and everything under it, as the old master admin Destroy did.
+export async function dropQuestion(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_questions where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}

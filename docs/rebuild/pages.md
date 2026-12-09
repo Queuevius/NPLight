@@ -183,7 +183,7 @@ area, top to bottom.
 - master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -
 - master_admin/webhooks/index | /master_admin/webhooks | to do | - | - | -
 - dashboards/impact | /master_admin/impacts | to do | - | - | -
-- dashboards/question | /master_admin/questions | to do | - | - | -
+- dashboards/question | /master_admin/questions | look over | /admin/questions | dashboards-question | -
 - dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -
 - dashboards/faq | /master_admin/faqs | done | /site-pages/admin | faqs | No Show page (Edit shows it all)
 - dashboards/how_to | /master_admin/how_tos | to do | - | - | -

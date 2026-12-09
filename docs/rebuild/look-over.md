@@ -61,3 +61,16 @@ Each line: what was chosen, what else it could have been, and the file.
 - The page needs the master_admin level (admin-record.read), the permission the core already
   had for reading the record.
 - File: src/rooms/admin/offers.tsx (route /admin-histories/:id).
+
+## dashboards/question
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/answers, admin/users) and the standard Rails admin list: columns Id, Body and
+  Created at, with a Destroy form and 20 a page. The old page may have had a Show link and
+  Edit/New buttons; those belong to the separate question show/edit/new pages, so they are left
+  out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users and Answers lists.
+- The data comes from the survey room through questionsForAdmin and dropQuestion in
+  src/rooms/survey/offers.tsx; the admin room never touches those tables.
+- File: src/rooms/admin/offers.tsx (routes /questions, /questions/:id/destroy).
