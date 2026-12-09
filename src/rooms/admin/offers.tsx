@@ -6,7 +6,7 @@
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { makeRef } from "../../core/ids/offers.ts";
+import { isId, makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
@@ -35,7 +35,16 @@ import {
   type PostType,
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
-import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import {
+  addMembership,
+  allGroups,
+  dropGroupFlag,
+  dropMembership,
+  membershipById,
+  memberships,
+  openGroupFlags,
+  setMembership,
+} from "../groups/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -215,6 +224,10 @@ export const room: Room = {
             <li>
               <a href="/moderation/words">Banned Terms</a>
               <div class="meta">Words that can't be posted anywhere on the site.</div>
+            </li>
+            <li>
+              <a href="/admin/membership">Membership</a>
+              <div class="meta">Who is in each group, and whether they run it.</div>
             </li>
             {master ? (
               <>
@@ -1148,6 +1161,225 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // Memberships, as the old admin Membership dashboard: Id, Group, Role, User, with New,
+    // Edit and Destroy. The old site kept these in its memberships table; here they are the
+    // groups' members, read and changed through the groups room.
+    const mayMembership = async (c: Context) => allowed(await actorOf(kit.db, c), "admin.open");
+    const membershipForm = async (
+      c: Context,
+      m: { id: string; groupId: string; personId: string; role: string } | null,
+      problem = "",
+    ) => {
+      const groups = await allGroups(kit.db);
+      const people = await everyone(kit.db);
+      const heading = m === null ? "New Membership" : `Edit Membership #${short(m.id)}`;
+      const action = m === null ? "/admin/membership" : `/admin/membership/${m.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/membership">Membership</a>
+          </p>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this membership from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <h1>{heading}</h1>
+          <form class="admin-form" method="post" action={action}>
+            <Select
+              label="Group"
+              name="group"
+              value={m?.groupId ?? ""}
+              choices={[
+                { value: "", label: "" },
+                ...groups.map((g) => ({ value: g.id, label: g.name })),
+              ]}
+            />
+            <Field label="Role" name="role" value={m?.role ?? ""} />
+            <Select
+              label="User"
+              name="user"
+              value={m?.personId ?? ""}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Button label={m === null ? "Create Membership" : "Update Membership"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/membership", async (c) => {
+      if (!(await mayMembership(c))) return c.notFound();
+      const all = await memberships(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Membership</h1>
+            <a class="button button-main" href="/admin/membership/new">
+              New membership
+            </a>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Group</th>
+                  <th>Role</th>
+                  <th>User</th>
+                  <th></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {all.map((m) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/membership/${m.id}`}>{short(m.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/membership/${m.id}`}>{m.groupName}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/membership/${m.id}`}>{m.role}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/membership/${m.id}`}>{m.personName}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/membership/${m.id}/edit`}>Edit</a>
+                    </td>
+                    <td>
+                      <form
+                        method="post"
+                        action={`/admin/membership/${m.id}/destroy`}
+                        onsubmit="return confirm('Are you sure?')"
+                      >
+                        <button class="as-link admin-danger" type="submit">
+                          Destroy
+                        </button>
+                      </form>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      );
+      return screen(c, kit, "Membership", body);
+    });
+
+    router.get("/membership/new", async (c) => {
+      if (!(await mayMembership(c))) return c.notFound();
+      return membershipForm(c, null);
+    });
+
+    router.get("/membership/:id", async (c) => {
+      if (!(await mayMembership(c))) return c.notFound();
+      const m = await membershipById(kit.db, c.req.param("id"));
+      if (m === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/membership">Membership</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Membership #{short(m.id)}</h1>
+            <a class="button button-main" href={`/admin/membership/${m.id}/edit`}>
+              Edit Membership
+            </a>
+            <form
+              class="inline"
+              method="post"
+              action={`/admin/membership/${m.id}/destroy`}
+              onsubmit="return confirm('Are you sure?')"
+            >
+              <button class="button button-danger" type="submit">
+                Destroy
+              </button>
+            </form>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(m.id))}
+            {field("Group", m.groupName)}
+            {field("Role", m.role)}
+            {field("User", m.personName)}
+            {field("Created at", adminTime(m.at))}
+            {field("Updated at", adminTime(m.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show Membership #${short(m.id)}`, body);
+    });
+
+    router.get("/membership/:id/edit", async (c) => {
+      if (!(await mayMembership(c))) return c.notFound();
+      const m = await membershipById(kit.db, c.req.param("id"));
+      if (m === null) return c.notFound();
+      return membershipForm(c, m);
+    });
+
+    const saveMembership = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const form = await c.req.parseBody();
+      const groupId = String(form["group"] ?? "").trim();
+      const personId = String(form["user"] ?? "").trim();
+      const role = String(form["role"] ?? "")
+        .trim()
+        .slice(0, 100);
+      const values = { id: id ?? "", groupId, personId, role };
+      const back = (note: string) => c.redirect(withNote("/admin/membership", note), 303);
+      if (groupId === "" || personId === "" || role === "")
+        return membershipForm(
+          c,
+          id === null ? null : values,
+          "Group, Role and User can't be blank",
+        );
+      if (id === null) {
+        const ok = await addMembership(kit.db, groupId, personId, role);
+        if (!ok) return membershipForm(c, null, "Group must exist");
+        await record(actor, "membership-create", null, `${groupId} ${personId} ${role}`);
+        return back("Membership was successfully created.");
+      }
+      const ok = await setMembership(kit.db, id, groupId, personId, role);
+      if (!ok) return membershipForm(c, values, "Membership must exist");
+      await record(actor, "membership-update", null, `${groupId} ${personId} ${role}`);
+      return back("Membership was successfully updated.");
+    };
+    router.post("/membership", (c) => saveMembership(c, null));
+    router.post("/membership/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveMembership(c, id) : c.notFound();
+    });
+
+    router.post("/membership/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const ok = await dropMembership(kit.db, id);
+      if (!ok) return c.notFound();
+      await record(actor, "membership-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/membership", "Membership was successfully destroyed."),
         303,
       );
     });

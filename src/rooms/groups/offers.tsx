@@ -2,7 +2,7 @@
 // A group is open (anyone joins at once) or by request (the owner says yes or no).
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
@@ -144,6 +144,102 @@ async function membersOf(db: Database, groupId: string): Promise<Member[]> {
     select person_id, status, admin from groups_members where group_id = ${groupId} order by joined_at
   `;
   return rows.map((r) => ({ personId: r.person_id, status: r.status, admin: r.admin }));
+}
+
+// One membership: a person in a group, with the role the old admin Membership page showed.
+// The old site kept these in its memberships table; here they are the group's members.
+export type Membership = {
+  id: string;
+  groupId: string;
+  groupName: string;
+  personId: string;
+  personName: string;
+  role: string;
+  at: Date;
+};
+
+// The id the admin Membership page uses for a membership: the same for the same group and
+// person, so its show, edit and destroy addresses stay put.
+export function membershipId(groupId: string, personId: string): string {
+  return oldSiteId("membership", `${groupId}:${personId}`);
+}
+
+// Every membership, newest first, with the group's and the person's names, for the admin list.
+export async function memberships(db: Database): Promise<Membership[]> {
+  const rows = await db.sql<
+    { group_id: string; group_name: string; person_id: string; admin: boolean; joined_at: Date }[]
+  >`
+    select m.group_id, g.name as group_name, m.person_id, m.admin, m.joined_at
+    from groups_members m join groups_groups g on g.id = m.group_id
+    where m.status = 'member'
+    order by m.joined_at desc, m.group_id, m.person_id limit 500
+  `;
+  const out: Membership[] = [];
+  for (const r of rows) {
+    out.push({
+      id: membershipId(r.group_id, r.person_id),
+      groupId: r.group_id,
+      groupName: r.group_name,
+      personId: r.person_id,
+      personName: (await nameOf(db, r.person_id)) ?? "",
+      role: r.admin ? "admin" : "member",
+      at: r.joined_at,
+    });
+  }
+  return out;
+}
+
+// One membership by the id the admin page uses, or null.
+export async function membershipById(db: Database, id: string): Promise<Membership | null> {
+  const all = await memberships(db);
+  return all.find((m) => m.id === id) ?? null;
+}
+
+// Adds a person to a group as a member or an admin, as the old admin form did.
+export async function addMembership(
+  db: Database,
+  groupId: string,
+  personId: string,
+  role: string,
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    select id from groups_groups where id = ${groupId}
+  `;
+  if (rows.length === 0) return false;
+  await db.sql`
+    insert into groups_members (group_id, person_id, status, admin)
+    values (${groupId}, ${personId}, 'member', ${role === "admin"})
+    on conflict (group_id, person_id) do update set status = 'member', admin = ${role === "admin"}
+  `;
+  return true;
+}
+
+// Changes a membership's group, person or role, as the old admin form did.
+export async function setMembership(
+  db: Database,
+  id: string,
+  groupId: string,
+  personId: string,
+  role: string,
+): Promise<boolean> {
+  const found = await membershipById(db, id);
+  if (found === null) return false;
+  if (found.groupId !== groupId || found.personId !== personId) {
+    await db.sql`
+      delete from groups_members where group_id = ${found.groupId} and person_id = ${found.personId}
+    `;
+  }
+  return addMembership(db, groupId, personId, role);
+}
+
+// Removes a membership, as the old admin Destroy did.
+export async function dropMembership(db: Database, id: string): Promise<boolean> {
+  const found = await membershipById(db, id);
+  if (found === null) return false;
+  await db.sql`
+    delete from groups_members where group_id = ${found.groupId} and person_id = ${found.personId}
+  `;
+  return true;
 }
 
 // The admins of a group: members the owner chose (the owner is not listed here).
@@ -312,6 +408,13 @@ export async function groupNames(db: Database, ids: string[]): Promise<Map<strin
   `;
   for (const r of rows) out.set(r.id, r.name);
   return out;
+}
+
+// Every group, by name, for the admin Membership form's Group list.
+export async function allGroups(db: Database): Promise<{ id: string; name: string }[]> {
+  return db.sql<{ id: string; name: string }[]>`
+    select id, name from groups_groups order by name limit 500
+  `;
 }
 
 // The group this person is speaking for, or null for themselves. Only counts while they are

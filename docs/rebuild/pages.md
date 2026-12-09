@@ -156,7 +156,7 @@ area, top to bottom.
 - dashboards/connection | /admin/connections | to do | - | - | -
 - dashboards/user_gig | /admin/user_gigs | to do | - | - | -
 - dashboards/invitation | /admin/invitations | to do | - | - | -
-- dashboards/membership | /admin/membership | to do | - | - | -
+- dashboards/membership | /admin/membership | look over | - | - | -
 - dashboards/request | /admin/request | to do | - | - | -
 - dashboards/button_image | /admin/button_images | to do | - | - | -
 - dashboards/email_template | /admin/email_templates | to do | - | - | -
