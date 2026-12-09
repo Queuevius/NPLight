@@ -7,7 +7,7 @@ import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
-import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
+import { Button, Check, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
@@ -37,6 +37,13 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { adminDestroyUserGig, adminUserGig, adminUserGigs } from "../bartering/offers.tsx";
+import {
+  addEmailTemplate,
+  emailTemplate,
+  emailTemplates,
+  removeEmailTemplate,
+  saveEmailTemplate,
+} from "../email-wording/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -216,6 +223,10 @@ export const room: Room = {
             <li>
               <a href="/moderation/words">Banned Terms</a>
               <div class="meta">Words that can't be posted anywhere on the site.</div>
+            </li>
+            <li>
+              <a href="/admin/email_templates">Email Templates</a>
+              <div class="meta">The wording of the emails the site sends.</div>
             </li>
             {master ? (
               <>
@@ -1324,6 +1335,250 @@ export const room: Room = {
       await adminDestroyUserGig(kit.db, g.id);
       await record(actor, "user-gig-destroy", null, g.id);
       return c.redirect(withNote("/admin/user_gigs", "UserGig was successfully destroyed."), 303);
+    });
+
+    // Email Templates, as the old admin dashboard over the email_templates table: a table of
+    // every template (Id, Name, Subject, Created at, Updated at), with Show, Edit and Destroy,
+    // and a New email template button. The wording itself is kept by the email-wording room.
+    const TEMPLATE_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["name", "Name"],
+      ["subject", "Subject"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/email_templates", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await emailTemplates(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Email Templates</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/email_templates/new">
+                New email template
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {TEMPLATE_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((t) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{short(t.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{t.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{cut(t.subject)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/email_templates/${t.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/email_templates/${t.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/email_templates" />
+        </>
+      );
+      return screen(c, kit, "Email Templates", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Name, Subject, Body.
+    const templateForm = async (
+      c: Context,
+      t: { id: string; name: string; subject: string; body: string } | null,
+      v: { name: string; subject: string; body: string },
+      problem = "",
+    ) => {
+      const heading = t === null ? "New Email Template" : `Edit ${t.name}`;
+      const action = t === null ? "/admin/email_templates/new" : `/admin/email_templates/${t.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/email_templates">Email Templates</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {t === null ? null : (
+              <a class="button button-main" href={`/admin/email_templates/${t.id}`}>
+                Show {t.name}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this email template from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Subject" name="subject" value={v.subject} />
+            <TextArea label="Body" name="body" value={v.body} big />
+            <Button label={t === null ? "Create Email template" : "Update Email template"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentTemplate = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      return { name: at("name"), subject: at("subject"), body: at("body") };
+    };
+
+    router.get("/email_templates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return templateForm(c, null, { name: "", subject: "", body: "" });
+    });
+
+    router.post("/email_templates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentTemplate(c);
+      if (v.name === "") return templateForm(c, null, v, "Name can't be blank");
+      const id = await addEmailTemplate(kit.db, v);
+      await record(actor, "email-template-create", null, id);
+      return c.redirect(
+        withNote(`/admin/email_templates/${id}`, "Email template was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/email_templates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/email_templates">Email Templates</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {t.name}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/email_templates/${t.id}/edit`}>
+                  Edit {t.name}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/email_templates/${t.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(t.id))}
+            {field("Name", t.name)}
+            {field("Subject", t.subject)}
+            {field("Body", <PostText html={t.body} />)}
+            {field("Created at", adminTime(t.at))}
+            {field("Updated at", adminTime(t.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${t.name}`, body);
+    });
+
+    router.get("/email_templates/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      return templateForm(c, t, { name: t.name, subject: t.subject, body: t.body });
+    });
+
+    router.post("/email_templates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const v = await sentTemplate(c);
+      if (v.name === "") return templateForm(c, t, v, "Name can't be blank");
+      await saveEmailTemplate(kit.db, t.id, v);
+      await record(actor, "email-template-update", null, t.id);
+      return c.redirect(
+        withNote(`/admin/email_templates/${t.id}`, "Email template was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/email_templates/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      await removeEmailTemplate(kit.db, t.id);
+      await record(actor, "email-template-destroy", null, t.id);
+      return c.redirect(
+        withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
     });
   },
 };

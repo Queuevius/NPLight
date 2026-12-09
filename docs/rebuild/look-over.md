@@ -32,3 +32,17 @@ Each line: what was chosen, what else it could have been, and the file.
 - The old Administrate show page's numeric id has no match here (this copy's rows are keyed by
   gig id and person id), so the show page uses that pair; the old show address is not answered.
 - Files: src/rooms/admin/offers.tsx, src/rooms/bartering/offers.tsx.
+
+## dashboards/email_template
+
+- The old admin dashboard is over the `email_templates` table (name, subject, body). This copy
+  keeps those rows in the email-wording room's `email_wording_templates` table, and the admin
+  page calls that room's functions (emailTemplates, emailTemplate, addEmailTemplate,
+  saveEmailTemplate, removeEmailTemplate) rather than reading the table itself.
+- The old address `/admin/email_templates` is already this copy's address, so no line was added
+  to OLD_ADDRESSES: a self-mapping there loops (the old-address answer re-fetches the same path).
+  The page opens at the old address as it stands.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/email-wording/offers.tsx,
+  src/rooms/email-wording/migrations/0001-email-templates.sql.

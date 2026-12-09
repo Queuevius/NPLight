@@ -159,7 +159,7 @@ area, top to bottom.
 - dashboards/membership | /admin/membership | to do | - | - | -
 - dashboards/request | /admin/request | to do | - | - | -
 - dashboards/button_image | /admin/button_images | to do | - | - | -
-- dashboards/email_template | /admin/email_templates | to do | - | - | -
+- dashboards/email_template | /admin/email_templates | look over | /admin/email_templates | dashboards-email-template | -
 
 ## Master Admin Area
 
