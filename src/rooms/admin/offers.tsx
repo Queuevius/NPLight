@@ -8,7 +8,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { everyone, nameOf, personDetails, screen, setPersonComment } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -1150,6 +1150,89 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // One person's page, as the old admin Users show page: Send confirmation, Profile, Edit and
+    // User History buttons, the person's fields, and the Comment form. The old page's fields
+    // this copy has no data for are left out (see docs/rebuild/look-over.md).
+    router.get("/users/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const email = (await kit.auth.emailOfPerson(person.personId)) ?? "";
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Show ${person.name}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <button type="button" class="button button-plain" disabled>
+              Send confirmation
+            </button>
+            <a
+              class="button button-main"
+              href={`/posts/feed?uuid=${person.personId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Profile
+            </a>
+            {canChange ? (
+              <a class="button button-main" href={`/admin/users/${person.personId}/edit`}>
+                Edit {person.name}
+              </a>
+            ) : null}
+            <a class="button button-main" href={`/admin/users/${person.personId}/user_history`}>
+              User History
+            </a>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(person.personId))}
+            {field("Email", email)}
+            {field("Name", person.name)}
+            {field("Admin", String(person.level === "admin"))}
+            {field("Master admin", String(person.level === "master_admin"))}
+            {field("Disabled", String(person.deleted))}
+            {field("About", person.about)}
+            {field("Location", person.location)}
+            {field("Created at", adminTime(person.joinedAt))}
+            {field("Old id", person.oldUuid ?? "")}
+            {person.comment === "" ? null : field("Comment", person.comment)}
+          </dl>
+          <form
+            class="admin-form"
+            method="post"
+            action={`/admin/users/${person.personId}/comment_user`}
+          >
+            <label for="admin-comment">
+              {person.comment === "" ? "Add Comment" : "Update Comment"}
+            </label>
+            <textarea id="admin-comment" name="comment" rows={2}></textarea>
+            <Button label={person.comment === "" ? "Add Comment" : "Update Comment"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // The Comment form on a person's page, as the old comment_user action: it saves the note
+    // and goes back to the page with a notice.
+    router.post("/users/:id/comment_user", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const comment = typeof f["comment"] === "string" ? f["comment"] : "";
+      const saved = await setPersonComment(kit.db, person.personId, comment);
+      await record(actor, "user-comment", null, person.personId);
+      const said = saved ? "Comment was added successfully" : "Comment was not added successfully";
+      return c.redirect(withNote(`/admin/users/${person.personId}`, said), 303);
     });
   },
 };

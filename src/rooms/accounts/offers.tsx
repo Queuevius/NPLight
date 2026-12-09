@@ -140,6 +140,66 @@ export async function everyone(db: Database): Promise<{ personId: string; name: 
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
+// One person's details for the admin Users show page: their name, About text, Location, the
+// day their account began, whether it was deleted, their old needpedia.org ID, and their level.
+export async function personDetails(
+  db: Database,
+  personId: string,
+): Promise<{
+  personId: string;
+  name: string;
+  about: string;
+  location: string;
+  joinedAt: Date | null;
+  deleted: boolean;
+  oldUuid: string | null;
+  comment: string;
+  level: string;
+} | null> {
+  const rows = await db.sql<
+    {
+      person_id: string;
+      name: string;
+      about: string;
+      location: string;
+      joined_at: Date | null;
+      deleted: boolean;
+      old_uuid: string | null;
+      comment: string;
+    }[]
+  >`
+    select person_id, name, about, location, joined_at, deleted_at is not null as deleted,
+      old_uuid, comment
+    from accounts_people where person_id = ${personId}
+  `;
+  const row = rows[0];
+  if (row === undefined) return null;
+  return {
+    personId: row.person_id,
+    name: row.name,
+    about: row.about,
+    location: row.location,
+    joinedAt: row.joined_at,
+    deleted: row.deleted,
+    oldUuid: row.old_uuid,
+    comment: row.comment,
+    level: await levelOf(db, row.person_id),
+  };
+}
+
+// Sets the admin's note about one person, as the old Comment form did.
+export async function setPersonComment(
+  db: Database,
+  personId: string,
+  comment: string,
+): Promise<boolean> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    update accounts_people set comment = ${comment.slice(0, 1000)}
+    where person_id = ${personId} returning person_id
+  `;
+  return rows.length > 0;
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,
