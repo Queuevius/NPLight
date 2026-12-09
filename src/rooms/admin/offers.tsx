@@ -44,6 +44,13 @@ import {
   removeEmailTemplate,
   saveEmailTemplate,
 } from "../email-wording/offers.tsx";
+import {
+  addAdminNotice,
+  adminNotice,
+  adminNotices,
+  removeAdminNotice,
+  saveAdminNotice,
+} from "../notifications/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1577,6 +1584,263 @@ export const room: Room = {
       await record(actor, "email-template-destroy", null, t.id);
       return c.redirect(
         withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Admin Notifications, as the old master admin dashboard over the admin_notifications
+    // table: a table of every notice (Id, Message, User, Created at, Updated at), with Show,
+    // Edit and Destroy, and a New admin notification button. The rows are kept by the
+    // notifications room.
+    const NOTICE_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["message", "Message"],
+      ["user", "User"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/admin_notifications", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await adminNotices(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(all.map((n) => n.personId ?? ""));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Admin Notifications</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/admin_notifications/new">
+                New admin notification
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {NOTICE_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{short(n.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{cut(n.message)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>
+                        {n.personId === null ? "" : (who.get(n.personId) ?? "")}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{adminTime(n.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{adminTime(n.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/admin_notifications/${n.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/admin_notifications/${n.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/admin_notifications" />
+        </>
+      );
+      return screen(c, kit, "Admin Notifications", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Message and User.
+    const noticeForm = async (
+      c: Context,
+      n: { id: string; message: string; personId: string | null } | null,
+      v: { message: string; personId: string | null },
+      problem = "",
+    ) => {
+      const heading = n === null ? "New Admin Notification" : `Edit Admin Notification`;
+      const action =
+        n === null ? "/admin/admin_notifications/new" : `/admin/admin_notifications/${n.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/admin_notifications">Admin Notifications</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {n === null ? null : (
+              <a class="button button-main" href={`/admin/admin_notifications/${n.id}`}>
+                Show Admin Notification
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this admin notification from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <TextArea label="Message" name="message" value={v.message} big />
+            <Field label="User" name="user" value={v.personId ?? ""} />
+            <Button
+              label={n === null ? "Create Admin notification" : "Update Admin notification"}
+            />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentNotice = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      const user = at("user").trim();
+      return { message: at("message"), personId: user === "" ? null : user };
+    };
+
+    router.get("/admin_notifications/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return noticeForm(c, null, { message: "", personId: null });
+    });
+
+    router.post("/admin_notifications/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentNotice(c);
+      if (v.message === "") return noticeForm(c, null, v, "Message can't be blank");
+      const id = await addAdminNotice(kit.db, v);
+      await record(actor, "admin-notification-create", null, id);
+      return c.redirect(
+        withNote(
+          `/admin/admin_notifications/${id}`,
+          "Admin notification was successfully created.",
+        ),
+        303,
+      );
+    });
+
+    router.get("/admin_notifications/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const who = n.personId === null ? "" : ((await nameOf(kit.db, n.personId)) ?? "");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/admin_notifications">Admin Notifications</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Admin Notification</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/admin_notifications/${n.id}/edit`}>
+                  Edit Admin Notification
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/admin_notifications/${n.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(n.id))}
+            {field("Message", n.message)}
+            {field("User", who)}
+            {field("Created at", adminTime(n.at))}
+            {field("Updated at", adminTime(n.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Admin Notification", body);
+    });
+
+    router.get("/admin_notifications/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      return noticeForm(c, n, { message: n.message, personId: n.personId });
+    });
+
+    router.post("/admin_notifications/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      const v = await sentNotice(c);
+      if (v.message === "") return noticeForm(c, n, v, "Message can't be blank");
+      await saveAdminNotice(kit.db, n.id, v);
+      await record(actor, "admin-notification-update", null, n.id);
+      return c.redirect(
+        withNote(
+          `/admin/admin_notifications/${n.id}`,
+          "Admin notification was successfully updated.",
+        ),
+        303,
+      );
+    });
+
+    router.post("/admin_notifications/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      await removeAdminNotice(kit.db, n.id);
+      await record(actor, "admin-notification-destroy", null, n.id);
+      return c.redirect(
+        withNote("/admin/admin_notifications", "Admin notification was successfully destroyed."),
         303,
       );
     });

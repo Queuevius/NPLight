@@ -58,3 +58,19 @@ Each line: what was chosen, what else it could have been, and the file.
 - The old address `/master_admin/user_ai_histories/show` maps to `/assistants/ai-histories`
   in src/old-addresses.ts.
 - Files: src/rooms/assistants/offers.tsx, src/old-addresses.ts.
+
+## dashboards/admin_notification
+
+- The old master admin dashboard is over the `admin_notifications` table (message, user_id,
+  created_at, updated_at). This copy keeps those rows in the notifications room's
+  `notifications_admin_notices` table, and the admin page calls that room's functions
+  (adminNotices, adminNotice, addAdminNotice, saveAdminNotice, removeAdminNotice) rather than
+  reading the table itself.
+- The old address `/master_admin/admin_notifications` is not this copy's address, so a line was
+  added to OLD_ADDRESSES mapping it to `/admin/admin_notifications`.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- The User column shows the person's name, looked up through the accounts room's nameOf, since
+  the old dashboard showed the user's name rather than the raw id.
+- Files: src/rooms/admin/offers.tsx, src/rooms/notifications/offers.tsx,
+  src/rooms/notifications/migrations/0008-admin-notices.sql, src/old-addresses.ts.
