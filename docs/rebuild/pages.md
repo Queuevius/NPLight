@@ -142,7 +142,7 @@ area, top to bottom.
 - admin/answers/index | /admin/answers | to do | - | - | -
 - admin/answers/show | /admin/answers/:id | to do | - | - | -
 - admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
-- admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -
+- admin/blocked_ips/show | /admin/blocked_ips/:id | look over | /admin/blocked_ips/:id | admin-blocked-ips-show | -
 - admin/blocked_ips/new | /admin/blocked_ips/new | to do | - | - | -
 - admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | to do | - | - | -
 - dashboards/comment | /admin/comments | to do | - | - | -

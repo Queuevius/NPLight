@@ -80,6 +80,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/groups\/(\d+)\/edit$/, one("group", (id) => `/groups/${id}/edit`)],
   [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
   [/^\/admin\/deletions\/(\d+)$/, one("deletion", (id) => `/admin/deletions/${id}`)],
+  [/^\/admin\/blocked_ips\/(\d+)$/, one("blocked-ip", (id) => `/admin/blocked_ips/${id}`)],
   [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
   [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],

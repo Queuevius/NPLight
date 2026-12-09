@@ -38,6 +38,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1099,6 +1100,64 @@ export const room: Room = {
       await removeDeletion(kit.db, d.id);
       await record(actor, "deletion-destroy", post, d.id);
       return c.redirect(withNote("/admin", "Deletion was successfully destroyed."), 303);
+    });
+
+    // One blocked IP record's page, as the old admin show page: Id, Ip address, Reason,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/blocked_ips/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const b = await blockedIpById(kit.db, c.req.param("id"));
+      if (b === null) return c.notFound();
+      const title = `Blocked IP #${short(b.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/blocked_ips">Blocked IPs</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/blocked_ips/${b.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/blocked_ips/${b.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(b.id))}
+            {field("Ip address", b.ipAddress)}
+            {field("Reason", b.reason)}
+            {field("Created at", adminTime(b.at))}
+            {field("Updated at", adminTime(b.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a blocked IP record removes the record itself.
+    router.post("/blocked_ips/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await blockedIpById(kit.db, c.req.param("id"));
+      if (b === null) return c.notFound();
+      await removeBlockedIp(kit.db, b.id);
+      await record(actor, "blocked-ip-destroy", null, b.id);
+      return c.redirect(withNote("/admin", "Blocked IP was successfully destroyed."), 303);
     });
 
     // Deletion Requests, as the old admin list: Id, Post Version, Reason, Version Author (the

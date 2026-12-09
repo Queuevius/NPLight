@@ -33,3 +33,22 @@ Each line: what was chosen, what else it could have been, and the file.
   File: src/rooms/admin/offers.tsx.
 - The old address /admin/deletions/:id is answered by a new line in src/old-addresses.ts; an old
   number finds the record the import copied (its ID comes from oldSiteId("deletion", number)).
+
+## admin/blocked_ips/show
+
+- The old page is the Administrate show page for a Blocked IP record: Id, Ip address, Reason,
+  Created at, Updated at, with Edit and Destroy buttons. This copy has no blocked-IP table, so
+  one was added to the moderation room (moderation_blocked_ips), which already keeps the banned
+  terms, and the page reads it through new blockedIpById and removeBlockedIp functions in
+  src/rooms/moderation/offers.tsx (the room that owns the table).
+- The old site's Edit button goes to the record's edit form and Destroy deletes the record and
+  returns to the blocked IPs list. This copy has neither the edit page nor the list (only the
+  show page is in the page list), so Edit points at /admin/blocked_ips/:id/edit, which is not
+  built yet, and Destroy returns to the Admin Area with the old notice. Could have left the Edit
+  button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /admin/blocked_ips/:id is answered by a new line in src/old-addresses.ts; an
+  old number finds the record the import copied (its ID comes from oldSiteId("blocked-ip", number)).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a BlockedIp: Ip address, Reason, Created at,
+  Updated at. A person may want to check the old dashboard for extra columns.

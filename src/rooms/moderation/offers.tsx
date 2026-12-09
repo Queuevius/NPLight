@@ -1,9 +1,38 @@
 // Room 19: Moderation. For now: the blocked-word list. Admins add or remove words here, and
 // any writing that holds one is refused with a warning that names the word.
+import type { Database } from "../../core/db/offers.ts";
+import { isId } from "../../core/ids/offers.ts";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Field, Hidden } from "../../theme/offers.tsx";
 import { screen } from "../accounts/offers.tsx";
+
+// One blocked IP record, as the old site's admin Blocked IPs pages keep it.
+export type BlockedIp = {
+  id: string;
+  ipAddress: string;
+  reason: string;
+  at: Date;
+};
+
+// The blocked IP record with this ID, or null when there is none.
+export async function blockedIpById(db: Database, id: string): Promise<BlockedIp | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<{ id: string; ip_address: string; reason: string; at: Date }[]>`
+    select id, ip_address, reason, at from moderation_blocked_ips where id = ${id}
+  `;
+  const r = rows[0];
+  return r === undefined ? null : { id: r.id, ipAddress: r.ip_address, reason: r.reason, at: r.at };
+}
+
+// Removes one blocked IP record. True when a record was there to remove.
+export async function removeBlockedIp(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await db.sql<{ id: string }[]>`
+    delete from moderation_blocked_ips where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
 
 export const room: Room = {
   key: "moderation",
