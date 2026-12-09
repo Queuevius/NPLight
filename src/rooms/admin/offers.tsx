@@ -37,6 +37,7 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { adminAnswer, adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
+import { blockedIp, saveBlockedIp } from "../moderation/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1504,6 +1505,53 @@ export const room: Room = {
       await deleteAnswers(kit.db, [answer.id]);
       await record(actor, "answer-destroy", null, answer.id);
       return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
+    });
+
+    // The Blocked IPs edit form, as the old admin page: the address and a note, with an Update
+    // button. The old page read a BlockedIp row; this copy keeps them in the moderation room,
+    // so the admin room calls that room's functions (see docs/rebuild/look-over.md).
+    router.get("/blocked_ips/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "moderation.banned-words")) return c.notFound();
+      const blocked = await blockedIp(kit.db, c.req.param("id"));
+      if (blocked === null) return c.notFound();
+      const title = `Edit Blocked IP ${short(blocked.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <a class="button button-main" href={`/admin/blocked_ips/${blocked.id}`}>
+              Show Blocked IP
+            </a>
+          </div>
+          <form class="admin-form" method="post" action={`/admin/blocked_ips/${blocked.id}`}>
+            <Field label="Ip" name="ip" value={blocked.ip} />
+            <Field label="Note" name="note" value={blocked.note} />
+            <Button label="Update Blocked IP" />
+          </form>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // What the edit form sent: the address and the note.
+    router.post("/blocked_ips/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "moderation.banned-words") || actor.personId === null)
+        return c.notFound();
+      const blocked = await blockedIp(kit.db, c.req.param("id"));
+      if (blocked === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      await saveBlockedIp(kit.db, blocked.id, text("ip"), text("note"));
+      await record(actor, "blocked-ip-update", null, blocked.id);
+      return c.redirect(
+        withNote(`/admin/blocked_ips/${blocked.id}`, "Blocked IP was successfully updated."),
+        303,
+      );
     });
   },
 };

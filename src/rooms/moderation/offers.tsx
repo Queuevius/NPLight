@@ -1,9 +1,52 @@
 // Room 19: Moderation. For now: the blocked-word list. Admins add or remove words here, and
 // any writing that holds one is refused with a warning that names the word.
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Field, Hidden } from "../../theme/offers.tsx";
 import { screen } from "../accounts/offers.tsx";
+
+// Blocked IP addresses, kept by this room for the admin Blocked IPs pages. The old site's
+// admin pages read and wrote a BlockedIp row (an address and a note); the admin room calls
+// these functions rather than reading this room's table itself.
+export type BlockedIp = {
+  id: string;
+  ip: string;
+  note: string;
+  at: Date;
+};
+
+// Every blocked address, oldest first, as the old admin list showed them.
+export async function blockedIps(db: Database): Promise<BlockedIp[]> {
+  const rows = await db.sql<{ id: string; ip: string; note: string; at: Date }[]>`
+    select id, ip, note, created_at as at from moderation_blocked_ips order by created_at, id
+  `;
+  return rows.map((r) => ({ id: r.id, ip: r.ip, note: r.note, at: r.at }));
+}
+
+// One blocked address, for the admin show and edit pages.
+export async function blockedIp(db: Database, id: string): Promise<BlockedIp | null> {
+  const rows = await db.sql<{ id: string; ip: string; note: string; at: Date }[]>`
+    select id, ip, note, created_at as at from moderation_blocked_ips where id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, ip: r.ip, note: r.note, at: r.at };
+}
+
+// Change a blocked address, as the old admin edit form did. Returns false if it is gone.
+export async function saveBlockedIp(
+  db: Database,
+  id: string,
+  ip: string,
+  note: string,
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    update moderation_blocked_ips set ip = ${ip}, note = ${note}
+    where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
 
 export const room: Room = {
   key: "moderation",

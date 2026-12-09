@@ -144,7 +144,7 @@ area, top to bottom.
 - admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
 - admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -
 - admin/blocked_ips/new | /admin/blocked_ips/new | to do | - | - | -
-- admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | to do | - | - | -
+- admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | look over | /admin/blocked_ips/:id/edit | admin-blocked-ips-edit | -
 - dashboards/comment | /admin/comments | to do | - | - | -
 - dashboards/gig | /admin/gigs | to do | - | - | -
 - dashboards/group | /admin/groups | to do | - | - | -

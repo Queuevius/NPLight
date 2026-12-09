@@ -67,3 +67,23 @@ Each line: what was chosen, what else it could have been, and the file.
   /admin/answers/:id/destroy and comes back to /admin/answers with the old notice. The old
   address /admin/answers/:id is listed in OLD_ADDRESSES (the old id is a number, mapped through
   oldSiteId with the "answer" kind). /master_admin/answers/:id is a separate task.
+
+## admin/blocked_ips/edit
+
+- The old page was the admin form for changing one BlockedIp row (an address that is refused,
+  with a note saying why): an Ip field, a Note field and an Update Blocked IP button, plus a
+  Show link back to the record. The old site's own files were not in this copy, so the page is
+  built from the plain admin form layout already used by the other admin pages here (the same
+  Field, Button and admin-head pieces as admin/posts/edit). Could instead have been a bare
+  single-field form, but the two fields match the old BlockedIp record.
+- The old site kept blocked IPs in its own table. This copy keeps no blocked_ips table of its
+  own; the closest home is the moderation room (it already holds the banned-word list), so the
+  data lives in moderation_blocked_ips and the admin room calls that room's functions
+  blockedIp and saveBlockedIp in src/rooms/moderation/offers.tsx. Could instead have put the
+  table in the admin room, but blocked IPs are a moderation concern. The page is in
+  src/rooms/admin/offers.tsx.
+- The old page's Show link points at /admin/blocked_ips/:id, which is a separate page not built
+  here yet (admin/blocked_ips/show is its own task). The button is kept as the old site had it.
+- The old address /admin/blocked_ips/:id/edit is listed in OLD_ADDRESSES (the old id is a
+  number, mapped through oldSiteId with the "blocked_ip" kind). /admin/blocked_ips and
+  /admin/blocked_ips/new are separate tasks.
