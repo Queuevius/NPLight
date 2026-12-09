@@ -83,6 +83,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],
   [/^\/master_admin\/user_ai_histories\/show$/, () => "/assistants/ai-histories"],
+  [/^\/master_admin\/questionnaires$/, () => "/admin/questionnaires"],
 ];
 
 // This copy's page for an old address, or null when the address is not an old one.

@@ -128,3 +128,90 @@ export const room: Room = {
     });
   },
 };
+
+// The old master admin Questionnaires list reads the old questionnaires table: a title, whether
+// it is active, and the questions it holds. This copy keeps those rows in the survey room, so
+// the admin page calls these functions rather than reading the table itself.
+export type Questionnaire = {
+  id: string;
+  title: string;
+  active: boolean;
+  at: Date;
+  updatedAt: Date;
+};
+
+// One question of a questionnaire, as the old show page listed them.
+export type QuestionnaireQuestion = { id: string; body: string };
+
+// Every questionnaire, oldest first, as the old list showed them.
+export async function questionnaires(db: Database): Promise<Questionnaire[]> {
+  const rows = await db.sql<
+    { id: string; title: string; active: boolean; at: Date; updated_at: Date }[]
+  >`select id, title, active, created_at as at, updated_at from survey_questionnaires
+    order by created_at, id`;
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    active: r.active,
+    at: r.at,
+    updatedAt: r.updated_at,
+  }));
+}
+
+// One questionnaire by its id.
+export async function questionnaire(db: Database, id: string): Promise<Questionnaire | null> {
+  const rows = await db.sql<
+    { id: string; title: string; active: boolean; at: Date; updated_at: Date }[]
+  >`select id, title, active, created_at as at, updated_at from survey_questionnaires
+    where id = ${id}`;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, title: r.title, active: r.active, at: r.at, updatedAt: r.updated_at };
+}
+
+// The questions a questionnaire holds, as the old show page listed them.
+export async function questionnaireQuestions(
+  db: Database,
+  id: string,
+): Promise<QuestionnaireQuestion[]> {
+  const rows = await db.sql<{ id: string; body: string }[]>`
+    select id, body from survey_questions where questionnaire_id = ${id} order by created_at, id
+  `;
+  return rows.map((r) => ({ id: r.id, body: r.body }));
+}
+
+// Makes a new questionnaire and gives back its id.
+export async function addQuestionnaire(
+  db: Database,
+  values: { title: string; active: boolean },
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into survey_questionnaires (id, title, active)
+    values (${id}, ${values.title}, ${values.active})
+  `;
+  return id;
+}
+
+// Changes a questionnaire. Gives back false when there is no such row.
+export async function saveQuestionnaire(
+  db: Database,
+  id: string,
+  values: { title: string; active: boolean },
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    update survey_questionnaires
+    set title = ${values.title}, active = ${values.active}, updated_at = clock_timestamp()
+    where id = ${id}
+    returning id
+  `;
+  return rows.length > 0;
+}
+
+// Removes a questionnaire and its questions. Gives back false when there is no such row.
+export async function removeQuestionnaire(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_questionnaires where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}

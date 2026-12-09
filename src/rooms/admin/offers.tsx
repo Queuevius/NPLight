@@ -44,6 +44,14 @@ import {
   removeEmailTemplate,
   saveEmailTemplate,
 } from "../email-wording/offers.tsx";
+import {
+  addQuestionnaire,
+  questionnaire,
+  questionnaireQuestions,
+  questionnaires,
+  removeQuestionnaire,
+  saveQuestionnaire,
+} from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1577,6 +1585,308 @@ export const room: Room = {
       await record(actor, "email-template-destroy", null, t.id);
       return c.redirect(
         withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Questionnaires, as the old master admin Questionnaires list: a table of every
+    // questionnaire (Id, Title, Active, Created at), with Show, Edit and Destroy, and a New
+    // questionnaire button. The old page's search box and sortable headings are kept. The rows
+    // are kept by the survey room, so this page calls that room's functions.
+    const QUESTIONNAIRE_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["title", "Title"],
+      ["active", "Active"],
+      ["created_at", "Created at"],
+    ];
+    router.get("/questionnaires", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const orderRaw = c.req.query("order") ?? "";
+      const order = QUESTIONNAIRE_HEADS.some(([k]) => k === orderRaw) ? orderRaw : "";
+      const desc = c.req.query("direction") === "desc";
+      const page = pageOf(c);
+      const all = await questionnaires(kit.db);
+      const found =
+        search === ""
+          ? all
+          : all.filter(
+              (q) =>
+                q.title.toLowerCase().includes(search) ||
+                String(q.active).toLowerCase().includes(search),
+            );
+      const sorted = [...found].sort((a, b) => {
+        if (order === "id") return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+        if (order === "title") return a.title.localeCompare(b.title);
+        if (order === "active") return Number(a.active) - Number(b.active);
+        if (order === "created_at") return a.at.getTime() - b.at.getTime();
+        return 0;
+      });
+      if (desc) sorted.reverse();
+      const shown = sorted.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const link = (extra: Record<string, string>) => {
+        const q = new URLSearchParams();
+        if (search !== "") q.set("search", search);
+        for (const [k, v] of Object.entries(extra)) q.set(k, v);
+        const text = q.toString();
+        return `/admin/questionnaires${text === "" ? "" : `?${text}`}`;
+      };
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Questionnaires</h1>
+            <form class="admin-search" method="get" action="/admin/questionnaires" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search Questionnaires"
+              />
+              {search === "" ? null : <a href="/admin/questionnaires">Clear search</a>}
+            </form>
+            {canChange ? (
+              <a class="button button-main" href="/admin/questionnaires/new">
+                New questionnaire
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {QUESTIONNAIRE_HEADS.map(([key, label]) => (
+                    <th>
+                      <a
+                        href={link({
+                          order: key,
+                          direction: order === key && !desc ? "desc" : "asc",
+                          page: "1",
+                        })}
+                      >
+                        {label}
+                        {order === key ? ARROWS[desc ? 1 : 0] : ""}
+                      </a>
+                    </th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((q) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/questionnaires/${q.id}`}>{short(q.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/questionnaires/${q.id}`}>{q.title}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/questionnaires/${q.id}`}>{String(q.active)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/questionnaires/${q.id}`}>{adminTime(q.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/questionnaires/${q.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/questionnaires/${q.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/questionnaires/${q.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={sorted.length > page * 20} path="/admin/questionnaires" />
+        </>
+      );
+      return screen(c, kit, "Questionnaires", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Title and Active.
+    const questionnaireForm = async (
+      c: Context,
+      q: { id: string; title: string; active: boolean } | null,
+      v: { title: string; active: boolean },
+      problem = "",
+    ) => {
+      const heading = q === null ? "New Questionnaire" : `Edit Questionnaire #${short(q.id)}`;
+      const action = q === null ? "/admin/questionnaires/new" : `/admin/questionnaires/${q.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/questionnaires">Questionnaires</a>
+          </p>
+          <h1>{heading}</h1>
+          {problem === "" ? null : <p class="notice">{problem}</p>}
+          <form method="post" action={action}>
+            <Field label="Title" name="title" value={v.title} />
+            <Check label="Active" name="active" checked={v.active} />
+            <button class="button button-main" type="submit">
+              {q === null ? "Create Questionnaire" : "Update Questionnaire"}
+            </button>
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentQuestionnaire = async (c: Context) => {
+      const form = await c.req.parseBody();
+      const at = (name: string) => (typeof form[name] === "string" ? String(form[name]) : "");
+      return { title: at("title").slice(0, 2000), active: at("active") !== "" };
+    };
+
+    router.get("/questionnaires/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return questionnaireForm(c, null, { title: "", active: false });
+    });
+
+    router.post("/questionnaires/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentQuestionnaire(c);
+      if (v.title === "") return questionnaireForm(c, null, v, "Title can't be blank");
+      const id = await addQuestionnaire(kit.db, v);
+      await record(actor, "questionnaire-create", null, id);
+      return c.redirect(
+        withNote(`/admin/questionnaires/${id}`, "Questionnaire was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/questionnaires/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const q = await questionnaire(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      const questions = await questionnaireQuestions(kit.db, q.id);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/questionnaires">Questionnaires</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Questionnaire #{short(q.id)}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/questionnaires/${q.id}/edit`}>
+                  Edit Questionnaire #{short(q.id)}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/questionnaires/${q.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(q.id))}
+            {field("Title", q.title)}
+            {field("Active", String(q.active))}
+            {field(
+              "Questions",
+              questions.length === 0 ? (
+                <>None</>
+              ) : (
+                <table class="old-table admin-small">
+                  <thead>
+                    <tr>
+                      <th>Id</th>
+                      <th>Body</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {questions.map((x) => (
+                      <tr>
+                        <td>{short(x.id)}</td>
+                        <td>{x.body}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ),
+            )}
+            {field("Created at", adminTime(q.at))}
+            {field("Updated at", adminTime(q.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show Questionnaire #${short(q.id)}`, body);
+    });
+
+    router.get("/questionnaires/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const q = await questionnaire(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      return questionnaireForm(c, q, { title: q.title, active: q.active });
+    });
+
+    router.post("/questionnaires/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const q = await questionnaire(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      const v = await sentQuestionnaire(c);
+      if (v.title === "") return questionnaireForm(c, q, v, "Title can't be blank");
+      await saveQuestionnaire(kit.db, q.id, v);
+      await record(actor, "questionnaire-update", null, q.id);
+      return c.redirect(
+        withNote(`/admin/questionnaires/${q.id}`, "Questionnaire was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/questionnaires/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const q = await questionnaire(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      await removeQuestionnaire(kit.db, q.id);
+      await record(actor, "questionnaire-destroy", null, q.id);
+      return c.redirect(
+        withNote("/admin/questionnaires", "Questionnaire was successfully destroyed."),
         303,
       );
     });
