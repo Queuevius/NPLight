@@ -55,6 +55,7 @@ import {
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import { announcementsForAdmin, dropAnnouncement } from "../notifications/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -253,6 +254,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/faqs">FAQs</a>
                   <div class="meta">The questions and answers on the FAQs page.</div>
+                </li>
+                <li>
+                  <a href="/admin/announcements">Announcements</a>
+                  <div class="meta">What is new on the site, shown on the What's New page.</div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -1896,6 +1901,82 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, "Show Admin History", body);
+    });
+
+    // Announcements, as the old master admin Announcements list (dashboards/announcement):
+    // Id, Type, Name, Description and Published at, with a Destroy that removes the
+    // announcement. Newest first, 20 a page.
+    router.get("/announcements", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await announcementsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Announcements</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Type</th>
+                  <th>Name</th>
+                  <th>Description</th>
+                  <th>Published at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>{short(a.id)}</td>
+                    <td>{a.type}</td>
+                    <td>{a.name}</td>
+                    <td>{a.description}</td>
+                    <td>{adminTime(a.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/announcements/${a.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/announcements" />
+        </>
+      );
+      return screen(c, kit, "Announcements", body);
+    });
+
+    // Destroy on an announcement removes it, as the old master admin Destroy did.
+    router.post("/announcements/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropAnnouncement(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "announcement-destroy", null, c.req.param("id"));
+      return c.redirect(
+        withNote("/admin/announcements", "Announcement was successfully destroyed."),
+        303,
+      );
     });
   },
 };

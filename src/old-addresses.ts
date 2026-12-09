@@ -51,6 +51,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/master_admin\/users$/, () => "/admin/users"],
   [/^\/master_admin\/answers$/, () => "/admin/answers"],
   [/^\/master_admin\/questions$/, () => "/admin/questions"],
+  [/^\/master_admin\/announcements$/, () => "/admin/announcements"],
   [
     /^\/master_admin\/admin_histories\/([0-9a-z]{26})$/,
     (m) => `/admin/admin-histories/${m[1] ?? ""}`,

@@ -74,3 +74,18 @@ Each line: what was chosen, what else it could have been, and the file.
 - The data comes from the survey room through questionsForAdmin and dropQuestion in
   src/rooms/survey/offers.tsx; the admin room never touches those tables.
 - File: src/rooms/admin/offers.tsx (routes /questions, /questions/:id/destroy).
+
+## dashboards/announcement
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/answers, admin/questions) and the standard Rails admin list: columns Id, Type,
+  Name, Description and Published at, with a Destroy form and 20 a page. The old page may have
+  had a Show link and Edit/New buttons; those belong to the separate announcement show/edit/new
+  pages, so they are left out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users, Answers and Questions lists.
+- The data comes from the notifications room through announcementsForAdmin and dropAnnouncement
+  in src/rooms/notifications/offers.tsx; the admin room never touches those tables. The
+  announcements table (notifications_announcements) was added there, since the old site's
+  announcements are site-wide news and the notifications room is the closest home for them.
+- File: src/rooms/admin/offers.tsx (routes /announcements, /announcements/:id/destroy).
