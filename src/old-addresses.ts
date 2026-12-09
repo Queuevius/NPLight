@@ -50,6 +50,10 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/admin\/button_images$/, () => "/admin/button-images"],
   [/^\/master_admin\/users$/, () => "/admin/users"],
   [/^\/master_admin\/answers$/, () => "/admin/answers"],
+  [
+    /^\/master_admin\/admin_histories\/([0-9a-z]{26})$/,
+    (m) => `/admin/admin-histories/${m[1] ?? ""}`,
+  ],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],
   [/^\/wall$/, () => "/posts/wall"],

@@ -1789,5 +1789,38 @@ export const room: Room = {
       await record(actor, "answer-destroy", null, c.req.param("id"));
       return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
     });
+
+    // One admin history entry, as the old master admin Admin Histories show page: the record
+    // of one thing an admin did, with who did it, what they did and when.
+    router.get("/admin-histories/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin-record.read")) return c.notFound();
+      const id = c.req.param("id");
+      const all = await kit.adminRecord.entries(500);
+      const entry = all.find((e) => e.id === id) ?? null;
+      if (entry === null) return c.notFound();
+      const who = await names([entry.personId]);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Admin History</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(entry.id))}
+            {field("User", who.get(entry.personId) ?? "")}
+            {field("Level", entry.level)}
+            {field("Action", entry.action)}
+            {field("Target", entry.target === null ? "" : short(entry.target.id))}
+            {field("Note", entry.note)}
+            {field("Created at", adminTime(entry.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Admin History", body);
+    });
   },
 };

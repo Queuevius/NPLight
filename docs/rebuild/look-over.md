@@ -45,3 +45,19 @@ Each line: what was chosen, what else it could have been, and the file.
 - The data comes from the survey room through answersForAdmin and dropAnswer in
   src/rooms/survey/offers.tsx; the admin room never touches those tables.
 - File: src/rooms/admin/offers.tsx (routes /answers, /answers/:id/destroy).
+
+## master_admin/admin_histories/show
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  show pages (admin/users/:id, admin/posts/:id) and the admin record this copy keeps in
+  src/core/admin-record/offers.ts. The old page showed one admin history entry; here that is
+  one entry in the admin record, with Id, User, Level, Action, Target, Note and Created at.
+- The old page may have shown more (the fingerprint and the entry before it, or a link to the
+  thing acted on). Those are left out: the record's fingerprint is a long hash and the target
+  is only an id here, so a link would need the target's own page.
+- The data comes from the core admin record through kit.adminRecord.entries(500); the admin
+  room never touches the core_admin_record table. The record has no by-id lookup, so the page
+  reads the last 500 entries and finds the one asked for; an older entry would not be found.
+- The page needs the master_admin level (admin-record.read), the permission the core already
+  had for reading the record.
+- File: src/rooms/admin/offers.tsx (route /admin-histories/:id).
