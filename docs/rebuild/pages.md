@@ -150,7 +150,7 @@ area, top to bottom.
 - dashboards/group | /admin/groups | to do | - | - | -
 - dashboards/banned_term | /admin/banned_terms | to do | - | - | -
 - dashboards/notification | /admin/notifications | to do | - | - | -
-- dashboards/post_version | /admin/post_versions | to do | - | - | -
+- dashboards/post_version | /admin/post_versions | look over | /admin/post_versions | dashboards-post-version | -
 - dashboards/post_token | /admin/post_tokens | to do | - | - | -
 - dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
 - dashboards/connection | /admin/connections | to do | - | - | -

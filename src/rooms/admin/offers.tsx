@@ -39,7 +39,15 @@ import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
-import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  allVersions,
+  deleteAskById,
+  deleteAsks,
+  editVersion,
+  removeVersion,
+  saveVersion,
+  versionById,
+} from "../versions/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -1148,6 +1156,305 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // Post Versions, as the old admin list: Id, Active, Flags, newest first, 20 a page.
+    router.get("/post_versions", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await allVersions(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const flagCount = new Map<string, number>();
+      for (const f of await allOpenFlags(kit.db)) {
+        if (f.kind !== "version") continue;
+        flagCount.set(f.itemId, (flagCount.get(f.itemId) ?? 0) + 1);
+      }
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Post Versions</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/post_versions/new">
+                New post version
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Active</th>
+                  <th>Flags</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((v) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/post_versions/${v.id}`}>{short(v.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post_versions/${v.id}`}>{String(v.restoredFrom === null)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/post_versions/${v.id}`}>
+                        {String(flagCount.get(v.id) ?? 0)}
+                      </a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/post_versions/${v.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/post_versions/${v.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/post_versions" />
+        </>
+      );
+      return screen(c, kit, "Post Versions", body);
+    });
+
+    // One post version's page, as the old admin show page, with Edit and Destroy.
+    router.get("/post_versions/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const v = await versionById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      const post = await adminPost(kit.db, v.postId);
+      const who = await names([v.byId, ...(post === null ? [] : [post.ownerId])]);
+      const flags = (await allOpenFlags(kit.db)).filter(
+        (f) => f.kind === "version" && f.itemId === v.id,
+      );
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `PostVersion #${short(v.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/post_versions">Post Versions</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/post_versions/${v.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/post_versions/${v.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(v.id))}
+            {field("Active", String(v.restoredFrom === null))}
+            {field("Content", <PostText html={v.body} />)}
+            {field(
+              "Flags",
+              <SmallTable
+                head="Reason"
+                rows={flags.map((f) => ({ personId: who.get(f.personId) ?? "", text: f.reason }))}
+              />,
+            )}
+            {field("Modification date", adminTime(v.at))}
+            {field(
+              "Post",
+              post === null ? "" : <a href={`/admin/posts/${post.number}`}>{post.title}</a>,
+            )}
+            {field("Restored by id", v.restoredFrom === null ? "" : short(v.restoredFrom))}
+            {field("User", who.get(v.byId) ?? "")}
+            {field("Created at", adminTime(v.at))}
+            {field("Updated at", adminTime(v.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The New and Edit forms, as the old admin form: Active, Content, Flags, Modification date,
+    // Post, Restored by id, User.
+    const versionForm = async (
+      c: Context,
+      v: { id: string; postId: string; title: string; body: string; byId: string } | null,
+      values: { active: boolean; body: string; postId: string; byId: string },
+      problem = "",
+    ) => {
+      const people = await everyone(kit.db);
+      const heading = v === null ? "New Post Version" : `Edit PostVersion #${short(v.id)}`;
+      const action = v === null ? "/admin/post_versions/new" : `/admin/post_versions/${v.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/post_versions">Post Versions</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {v === null ? null : (
+              <a class="button button-main" href={`/admin/post_versions/${v.id}`}>
+                Show PostVersion #{short(v.id)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this post version from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Check label="Active" name="active" checked={values.active} />
+            <label for="admin-content">Content</label>
+            <PostTextBox html={values.body} />
+            <Select
+              label="Post"
+              name="post"
+              value={values.postId}
+              choices={[
+                { value: "", label: "" },
+                ...(
+                  await adminPosts(kit.db, {
+                    words: "",
+                    filter: "",
+                    deleted: false,
+                    order: "title",
+                    desc: false,
+                    page: 1,
+                  })
+                ).posts.map((p) => ({ value: p.id, label: p.title })),
+              ]}
+            />
+            <Select
+              label="User"
+              name="user"
+              value={values.byId}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Button label="Save" />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/post_versions/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return versionForm(c, null, { active: true, body: "", postId: "", byId: "" });
+    });
+
+    router.post("/post_versions/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const values = {
+        active: form["active"] === "yes",
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        postId: typeof form["post"] === "string" ? form["post"] : "",
+        byId: typeof form["user"] === "string" ? form["user"] : "",
+      };
+      const post = await adminPost(kit.db, values.postId);
+      if (post === null) return versionForm(c, null, values, "Post must exist");
+      if (values.byId === "" || (await nameOf(kit.db, values.byId)) === null)
+        return versionForm(c, null, values, "User must exist");
+      const id = await saveVersion(kit.db, post.id, post.title, values.body, values.byId);
+      await record(actor, "post-version-create", post, id);
+      return c.redirect(
+        withNote(`/admin/post_versions/${id}`, "PostVersion was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/post_versions/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await versionById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      return versionForm(c, v, {
+        active: v.restoredFrom === null,
+        body: v.body,
+        postId: v.postId,
+        byId: v.byId,
+      });
+    });
+
+    router.post("/post_versions/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await versionById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const values = {
+        active: form["active"] === "yes",
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        postId: typeof form["post"] === "string" ? form["post"] : "",
+        byId: typeof form["user"] === "string" ? form["user"] : "",
+      };
+      const post = await adminPost(kit.db, values.postId);
+      if (post === null) return versionForm(c, v, values, "Post must exist");
+      if (values.byId === "" || (await nameOf(kit.db, values.byId)) === null)
+        return versionForm(c, v, values, "User must exist");
+      await editVersion(kit.db, v.id, values.body, values.byId);
+      await record(actor, "post-version-update", post, v.id);
+      return c.redirect(
+        withNote(`/admin/post_versions/${v.id}`, "PostVersion was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/post_versions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await versionById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      const post = await adminPost(kit.db, v.postId);
+      await dropVersion(v.id, actor.personId);
+      await record(actor, "post-version-destroy", post, v.id);
+      return c.redirect(
+        withNote("/admin/post_versions", "PostVersion was successfully destroyed."),
         303,
       );
     });

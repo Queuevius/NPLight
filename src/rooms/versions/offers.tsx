@@ -83,6 +83,25 @@ export async function versionById(db: Database, id: string): Promise<Version | n
   return row === undefined ? null : fromRow(row);
 }
 
+// Changes an old version's words and writer, as the old admin Edit form did.
+export async function editVersion(
+  db: Database,
+  id: string,
+  body: string,
+  byId: string,
+): Promise<void> {
+  await db.sql`update versions_versions set body = ${body}, by_id = ${byId} where id = ${id}`;
+}
+
+// Every saved state of every post, newest first, for the admins' Post Versions list.
+export async function allVersions(db: Database): Promise<Version[]> {
+  const rows = await db.sql<Row[]>`
+    select id, post_id, title, body, by_id, at, restored_from from versions_versions
+    where removed_at is null order by at desc, id
+  `;
+  return rows.map(fromRow);
+}
+
 function when(at: Date): string {
   return at.toISOString().slice(0, 16).replace("T", " ");
 }

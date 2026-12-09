@@ -79,6 +79,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/groups\/(\d+)$/, one("group", (id) => `/groups/${id}`)],
   [/^\/groups\/(\d+)\/edit$/, one("group", (id) => `/groups/${id}/edit`)],
   [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
+  [/^\/admin\/post_versions$/, () => "/admin/post_versions"],
   [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
   [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],
