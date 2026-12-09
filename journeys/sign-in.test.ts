@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
 
 type Person = { jar: Map<string, string> };
 
@@ -76,6 +77,30 @@ test("Log in and Sign Up work like the old site's", async () => {
     const bea: Person = { jar: new Map() };
     const to = await send(base, bea, "/accounts/sign-in", { email: "ada@example.org", password });
     assert.equal(to, "/posts", "Log in works");
+    // Someone copied from needpedia.org signs in with the password they used there.
+    const db = openDatabase(rig.a.databaseUrl);
+    const oldHash = "$2a$04$omjG/Ajy2N4yoBHzSsrLDOo" + "chmmNONkDhvX/cavMJhawid3TUZOES";
+    await db.sql`update auth_logins set password_hash = ${oldHash} where email = 'ada@example.org'`;
+    const wrong = await send(base, { jar: new Map() }, "/accounts/sign-in", {
+      email: "ada@example.org",
+      password: "not it",
+    });
+    assert.notEqual(wrong, "/posts", "a wrong old password is refused");
+    const cleo: Person = { jar: new Map() };
+    const old = await send(base, cleo, "/accounts/sign-in", {
+      email: "ada@example.org",
+      password: "old site pass 7",
+    });
+    assert.equal(old, "/posts", "the old site's password works");
+    const [row] = await db.sql<{ password_hash: string }[]>`
+      select password_hash from auth_logins where email = 'ada@example.org'`;
+    assert.ok(!(row?.password_hash ?? "").startsWith("$2"), "kept this site's way after sign-in");
+    const again = await send(base, { jar: new Map() }, "/accounts/sign-in", {
+      email: "ada@example.org",
+      password: "old site pass 7",
+    });
+    assert.equal(again, "/posts", "the same password still works afterwards");
+    await db.close();
   } finally {
     await rig.stop();
   }

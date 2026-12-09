@@ -7,6 +7,7 @@ import { getCookie, setCookie } from "hono/cookie";
 import type { Database } from "../db/offers.ts";
 import { isEmailAddress } from "../adapters/offers.ts";
 import { isId, newId } from "../ids/offers.ts";
+import { isOldSiteHash, verifyOldSitePassword } from "./bcrypt.ts";
 
 export const SESSION_COOKIE = "np_session";
 export const DEVICE_COOKIE = "np_device";
@@ -76,6 +77,8 @@ export async function hashPassword(password: string): Promise<string> {
 
 // True only when the password matches a stored hash. Junk stored text gives false.
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+  // People copied from needpedia.org keep their old password until they first sign in here.
+  if (isOldSiteHash(stored)) return verifyOldSitePassword(password, stored);
   const parts = stored.split(":");
   if (parts.length !== 2) return false;
   const saltHex = parts[0] ?? "";
@@ -318,6 +321,14 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     }
     const ok = await verifyPassword(password, login.password_hash);
     if (!ok) return null;
+    if (isOldSiteHash(login.password_hash)) {
+      // The old site's password worked: keep it, stored the way this site stores passwords.
+      const fresh = await hashPassword(password);
+      await db.sql`
+        update auth_logins set password_hash = ${fresh}
+        where person_id = ${login.person_id} and password_hash = ${login.password_hash}
+      `;
+    }
     // Two-step login will go here in a later wave.
     await startSession(c, login.person_id, login.sign_out_on_close);
     return login.person_id;

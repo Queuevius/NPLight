@@ -11,6 +11,7 @@
 import postgres from "postgres";
 import { openDatabase } from "../src/core/db/offers.ts";
 import { oldSiteId } from "../src/core/ids/offers.ts";
+import { isOldSiteHash } from "../src/core/auth/bcrypt.ts";
 import { cleanHtml, textOf, toPostHtml } from "../src/core/post-text/offers.ts";
 
 const oldUrl = process.env["OLD_DATABASE_URL"] ?? "";
@@ -43,6 +44,11 @@ function postHtml(html: string, tokenIds: Set<number>): string {
 // Old formatted text as plain words, for token replies (this copy keeps those as plain words).
 function htmlToText(html: string, tokenIds: Set<number>): string {
   return textOf(cleanHtml(tokenMarks(html, tokenIds)));
+}
+
+// The old site's stored password, kept so people sign in with it here; email link if none.
+function oldPassword(hash: string): string {
+  return isOldSiteHash(hash) ? hash : "imported: sign in by email link";
 }
 
 const TYPES: Record<string, string> = {
@@ -94,7 +100,8 @@ for (const r of await rows(
   aboutOf.set(num(r["record_id"]), str(r["body"]));
 }
 for (const u of await old`
-  select id, uuid, email, first_name, last_name, admin, master_admin, location, about, created_at
+  select id, uuid, email, encrypted_password, first_name, last_name, admin, master_admin, location,
+    about, created_at
   from users order by id`) {
   const email = str(u["email"]).trim().toLowerCase();
   if (email === "") continue;
@@ -105,7 +112,7 @@ for (const u of await old`
   if (found.length === 0) {
     await sql`
       insert into auth_logins (person_id, email, password_hash)
-      values (${pid}, ${email}, 'imported: sign in by email link')
+      values (${pid}, ${email}, ${oldPassword(str(u["encrypted_password"]))})
       on conflict do nothing`;
     const again = await sql<
       { person_id: string }[]
