@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { adminDestroyUserGig, adminUserGig, adminUserGigs } from "../bartering/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1150,6 +1151,179 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // User Gigs, as the old admin dashboard over the user_gigs join table: a table of every
+    // row (which person accepted which gig, and when), a search box, sortable headings, and
+    // Show and Destroy on each row.
+    const GIG_ORDERS = ["user", "gig", "created_at"] as const;
+    const GIG_HEADS: [string, string][] = [
+      ["user", "User"],
+      ["gig", "Gig"],
+      ["created_at", "Created at"],
+    ];
+    router.get("/user_gigs", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const orderRaw = c.req.query("order") ?? "";
+      const order = (GIG_ORDERS as readonly string[]).includes(orderRaw) ? orderRaw : "";
+      const desc = c.req.query("direction") === "desc";
+      const page = pageOf(c);
+      const all = await adminUserGigs(kit.db);
+      const words = all.filter(
+        (g) =>
+          search === "" ||
+          g.user.toLowerCase().includes(search) ||
+          g.gigTitle.toLowerCase().includes(search),
+      );
+      const sorted = [...words].sort((a, b) => {
+        const pick = (g: (typeof words)[number]): string | number =>
+          order === "user"
+            ? g.user
+            : order === "gig"
+              ? g.gigTitle
+              : order === "created_at"
+                ? g.at.getTime()
+                : 0;
+        const x = pick(a);
+        const y = pick(b);
+        const cmp =
+          typeof x === "number" && typeof y === "number"
+            ? x - y
+            : String(x).localeCompare(String(y));
+        return desc ? -cmp : cmp;
+      });
+      const shown = sorted.slice((page - 1) * 20, page * 20);
+      const link = (changes: Record<string, string>) => {
+        const p = new URLSearchParams();
+        if (search !== "") p.set("search", search);
+        if (order !== "") {
+          p.set("order", order);
+          p.set("direction", desc ? "desc" : "asc");
+        }
+        for (const [k, v] of Object.entries(changes)) p.set(k, v);
+        const q = p.toString();
+        return q === "" ? "/admin/user_gigs" : `/admin/user_gigs?${q}`;
+      };
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>User Gigs</h1>
+            <form class="admin-search" method="get" action="/admin/user_gigs" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search User Gigs"
+              />
+              {search === "" ? null : <a href="/admin/user_gigs">Clear search</a>}
+            </form>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {GIG_HEADS.map(([key, label]) => (
+                    <th>
+                      <a
+                        href={link({
+                          order: key,
+                          direction: order === key && !desc ? "desc" : "asc",
+                          page: "1",
+                        })}
+                      >
+                        {label}
+                        {order === key ? ARROWS[desc ? 1 : 0] : ""}
+                      </a>
+                    </th>
+                  ))}
+                  <th></th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((g) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{g.user}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{g.gigTitle}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{adminTime(g.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/user_gigs/${g.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={sorted.length > page * 20} path="/admin/user_gigs" />
+        </>
+      );
+      return screen(c, kit, "User Gigs", body);
+    });
+
+    // One UserGig row's page, as the old admin show page.
+    router.get("/user_gigs/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const g = await adminUserGig(kit.db, c.req.param("id"));
+      if (g === null) return c.notFound();
+      const title = `UserGig #${short(g.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user_gigs">User Gigs</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("User", g.user)}
+            {field("Gig", <a href={`/bartering/gigs/${g.gigId}`}>{g.gigTitle}</a>)}
+            {field("Created at", adminTime(g.at))}
+            {field("Updated at", adminTime(g.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.post("/user_gigs/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const g = await adminUserGig(kit.db, c.req.param("id"));
+      if (g === null) return c.notFound();
+      await adminDestroyUserGig(kit.db, g.id);
+      await record(actor, "user-gig-destroy", null, g.id);
+      return c.redirect(withNote("/admin/user_gigs", "UserGig was successfully destroyed."), 303);
     });
   },
 };

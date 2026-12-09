@@ -154,7 +154,7 @@ area, top to bottom.
 - dashboards/post_token | /admin/post_tokens | to do | - | - | -
 - dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
 - dashboards/connection | /admin/connections | to do | - | - | -
-- dashboards/user_gig | /admin/user_gigs | to do | - | - | -
+- dashboards/user_gig | /admin/user_gigs | look over | /admin/user_gigs | dashboards-user-gig | -
 - dashboards/invitation | /admin/invitations | to do | - | - | -
 - dashboards/membership | /admin/membership | to do | - | - | -
 - dashboards/request | /admin/request | to do | - | - | -

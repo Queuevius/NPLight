@@ -18,3 +18,17 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## dashboards/user_gig
+
+- The old admin dashboard is over the `user_gigs` join table (user_id, gig_id, created_at), not
+  over the gigs themselves. This copy keeps those rows in `bartering_workers`, so the page lists
+  one row per person who accepted a gig, with User, Gig and Created at, a search box, sortable
+  headings, Show and Destroy. Could have listed the gigs instead (the old `gigs` table), but the
+  dashboard's name and columns point at the join rows.
+- The old address `/admin/user_gigs` is already this copy's address, so no line was added to
+  OLD_ADDRESSES: a self-mapping there loops (the old-address answer re-fetches the same path).
+  The page opens at the old address as it stands.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by
+  gig id and person id), so the show page uses that pair; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/bartering/offers.tsx.

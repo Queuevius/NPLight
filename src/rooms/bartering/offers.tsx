@@ -60,6 +60,72 @@ export async function creditOf(db: Database, personId: string): Promise<number> 
   return left < 0 ? 0 : left;
 }
 
+// A UserGig, as the old admin dashboard over the user_gigs join table showed it: which person
+// accepted which gig, and when. This copy keeps those rows in bartering_workers.
+export type AdminUserGig = {
+  id: string;
+  personId: string;
+  user: string;
+  gigId: string;
+  gigTitle: string;
+  at: Date;
+};
+
+// Every UserGig row, newest first, with the person's and the gig's names.
+export async function adminUserGigs(db: Database): Promise<AdminUserGig[]> {
+  const rows = await db.sql<{ gig_id: string; person_id: string; created_at: Date }[]>`
+    select gig_id, person_id, created_at from bartering_workers order by created_at desc
+  `;
+  const out: AdminUserGig[] = [];
+  for (const r of rows) {
+    const g = await gigById(db, r.gig_id);
+    out.push({
+      id: `${r.gig_id}-${r.person_id}`,
+      personId: r.person_id,
+      user: (await nameOf(db, r.person_id)) ?? "",
+      gigId: r.gig_id,
+      gigTitle: g?.title ?? "",
+      at: r.created_at,
+    });
+  }
+  return out;
+}
+
+// One UserGig row by its id (gig id and person id joined by a dash).
+export async function adminUserGig(db: Database, id: string): Promise<AdminUserGig | null> {
+  const at = id.lastIndexOf("-");
+  if (at < 0) return null;
+  const gigId = id.slice(0, at);
+  const personId = id.slice(at + 1);
+  const rows = await db.sql<{ created_at: Date }[]>`
+    select created_at from bartering_workers where gig_id = ${gigId} and person_id = ${personId}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  const g = await gigById(db, gigId);
+  return {
+    id,
+    personId,
+    user: (await nameOf(db, personId)) ?? "",
+    gigId,
+    gigTitle: g?.title ?? "",
+    at: r.created_at,
+  };
+}
+
+// The admin Destroy on a UserGig row: the person is taken off the gig.
+export async function adminDestroyUserGig(db: Database, id: string): Promise<boolean> {
+  const at = id.lastIndexOf("-");
+  if (at < 0) return false;
+  const gigId = id.slice(0, at);
+  const personId = id.slice(at + 1);
+  const rows = await db.sql<{ gig_id: string }[]>`
+    delete from bartering_workers where gig_id = ${gigId} and person_id = ${personId}
+    returning gig_id
+  `;
+  return rows.length > 0;
+}
+
 async function gigById(db: Database, id: string): Promise<Gig | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<Gig[]>`select * from bartering_gigs where id = ${id}`;
