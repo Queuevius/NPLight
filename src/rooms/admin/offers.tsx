@@ -7,7 +7,16 @@ import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
-import { Button, Check, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
+import {
+  Button,
+  Check,
+  Field,
+  FileField,
+  Icon,
+  Modal,
+  Select,
+  TextArea,
+} from "../../theme/offers.tsx";
 import { dropInvite, everyone, invites, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
@@ -247,6 +256,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/admin_notices">Admin Notices</a>
                   <div class="meta">The notices master admins write.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/user_assistant_documents">User Assistant Documents</a>
+                  <div class="meta">The documents the AI helper writes for people.</div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -1582,6 +1595,294 @@ export const room: Room = {
       await record(actor, "admin-notice-destroy", null, id);
       return c.redirect(
         withNote("/admin/notices", "Admin notice was successfully destroyed."),
+        303,
+      );
+    });
+    // User Assistant Documents, as the old master_admin/user_assistant_documents dashboard:
+    // the documents the AI helper writes for people, with their title, change log, description,
+    // the PDF file itself, who they are for, and New, Edit and Destroy. Newest first, 20 a page.
+    type Doc = {
+      id: string;
+      title: string;
+      description: string;
+      change_log: string;
+      file_type: string;
+      file_key: string | null;
+      person_id: string | null;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const docs = async (): Promise<Doc[]> =>
+      kit.db.sql<Doc[]>`
+        select id, title, description, change_log, file_type, file_key, person_id,
+          created_at, updated_at
+        from admin_user_assistant_documents order by created_at desc, id limit 500
+      `;
+    const docById = async (id: string): Promise<Doc | null> => {
+      const rows = await kit.db.sql<Doc[]>`
+        select id, title, description, change_log, file_type, file_key, person_id,
+          created_at, updated_at
+        from admin_user_assistant_documents where id = ${id}
+      `;
+      return rows[0] ?? null;
+    };
+    const DocForm = (props: { d: Doc | null }) => (
+      <form
+        class="admin-form"
+        method="post"
+        enctype="multipart/form-data"
+        action={props.d === null ? "/admin/user-documents" : `/admin/user-documents/${props.d.id}`}
+      >
+        <Field label="Title" name="title" value={props.d?.title ?? ""} />
+        <TextArea label="Description" name="description" value={props.d?.description ?? ""} />
+        <FileField label="File" name="file" accept="application/pdf" />
+        <Field label="File type" name="file_type" value={props.d?.file_type ?? ""} />
+        <TextArea label="Change log" name="change_log" value={props.d?.change_log ?? ""} />
+        <Button
+          label={
+            props.d === null ? "Create User assistant document" : "Update User assistant document"
+          }
+        />
+      </form>
+    );
+
+    router.get("/user-documents", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await docs();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>User Assistant Documents</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/user-documents/new">
+                New user assistant document
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Title</th>
+                  <th>Change log</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((d) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{short(d.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{cut(d.title)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{cut(d.change_log)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/user-documents/${d.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/user-documents/${d.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/user-documents" />
+        </>
+      );
+      return screen(c, kit, "User Assistant Documents", body);
+    });
+
+    router.get("/user-documents/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <h1>New User assistant document</h1>
+          <DocForm d={null} />
+        </>
+      );
+      return screen(c, kit, "New User assistant document", body);
+    });
+
+    router.get("/user-documents/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const who = d.person_id === null ? "" : ((await nameOf(kit.db, d.person_id)) ?? "");
+      const title = `User assistant document #${short(d.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/user-documents/${d.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/user-documents/${d.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(d.id))}
+            {field("Change log", d.change_log)}
+            {field("Description", d.description)}
+            {field(
+              "File",
+              d.file_key === null ? (
+                ""
+              ) : (
+                <a href={`/admin/user-documents/${d.id}/file`}>{d.file_type || "file"}</a>
+              ),
+            )}
+            {field("Title", d.title)}
+            {field("User", who)}
+            {field("Created at", adminTime(d.created_at))}
+            {field("Updated at", adminTime(d.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The document's own file, as the old show page linked to it.
+    router.get("/user-documents/:id/file", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null || d.file_key === null) return c.notFound();
+      const file = await kit.files.get(d.file_key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
+    });
+
+    router.get("/user-documents/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <h1>Edit User assistant document #{short(d.id)}</h1>
+          <DocForm d={d} />
+        </>
+      );
+      return screen(c, kit, "Edit User assistant document", body);
+    });
+
+    const saveDoc = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "").trim().slice(0, 5000);
+      const title = text("title");
+      const description = text("description");
+      const changeLog = text("change_log");
+      const fileType = text("file_type");
+      const back = (note: string) => c.redirect(withNote("/admin/user-documents", note), 303);
+      if (title === "") return back("Title can't be blank");
+      const made = id ?? newId();
+      const before = id === null ? null : await docById(id);
+      let fileKey = before?.file_key ?? null;
+      const file = f["file"];
+      if (file instanceof File && file.size > 0) {
+        if (file.size > 10 * 1024 * 1024) return back("That file is too big.");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const key = `admin/user-assistant-documents/${made}/file-${newId()}`;
+        await kit.files.put(key, { bytes, type: file.type || "application/pdf" });
+        if (fileKey !== null) await kit.files.remove(fileKey);
+        fileKey = key;
+      }
+      if (id === null) {
+        await kit.db.sql`
+          insert into admin_user_assistant_documents
+            (id, title, description, change_log, file_type, file_key, person_id)
+          values (${made}, ${title}, ${description}, ${changeLog}, ${fileType}, ${fileKey},
+            ${actor.personId})
+        `;
+        await record(actor, "user-assistant-document-create", null, title);
+        return back("User assistant document was successfully created.");
+      }
+      await kit.db.sql`
+        update admin_user_assistant_documents set title = ${title}, description = ${description},
+          change_log = ${changeLog}, file_type = ${fileType}, file_key = ${fileKey},
+          updated_at = clock_timestamp()
+        where id = ${id}
+      `;
+      await record(actor, "user-assistant-document-update", null, title);
+      return back("User assistant document was successfully updated.");
+    };
+
+    router.post("/user-documents", (c) => saveDoc(c, null));
+    router.post("/user-documents/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveDoc(c, id) : c.notFound();
+    });
+    router.post("/user-documents/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const d = await docById(id);
+      if (d !== null && d.file_key !== null) await kit.files.remove(d.file_key);
+      await kit.db.sql`delete from admin_user_assistant_documents where id = ${id}`;
+      await record(actor, "user-assistant-document-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/user-documents", "User assistant document was successfully destroyed."),
         303,
       );
     });

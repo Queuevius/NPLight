@@ -88,3 +88,18 @@ Each line: what was chosen, what else it could have been, and the file.
 - The data lives in the admin room's own table admin_notices (src/rooms/admin/migrations/
   0001-notices.sql), so no other room's offers function was needed.
 - The Destroy asks "Are you sure?" as the other admin Destroy buttons do.
+
+## dashboards/user_assistant_document
+
+- The old master_admin/user_assistant_documents dashboard is a standard Administrate page: a
+  list (Id, Title, Change log) with a search box and New, Edit and Destroy, a show page with
+  Edit and Destroy, and a form (Title, Description, File, File type, Change log). Built as a
+  plain admin list, show and form in src/rooms/admin/offers.tsx, reusing the layout of the
+  other admin pages, at /admin/user-documents.
+- The old file was an ActiveStorage PDF attachment. This copy keeps no picture or file files in
+  code, so the uploaded file is kept in the copy's file store (kit.files) and served from
+  /admin/user-documents/:id/file, as the groups room keeps a logo. The old model
+  refused anything but a PDF; this copy accepts the file as sent and keeps its type.
+- The old dashboard's search box was left out: the other admin lists here (notices, invitations)
+  have no search box either, and the old search only filtered the three shown columns.
+- The table is admin_user_assistant_documents (the admin room's own table).
