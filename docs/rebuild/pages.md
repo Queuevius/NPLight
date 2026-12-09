@@ -141,7 +141,7 @@ area, top to bottom.
 - admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
 - admin/answers/index | /admin/answers | look over | /admin/answers | admin-answers-index | -
 - admin/answers/show | /admin/answers/:id | look over | /admin/answers/:id | admin-answers-show | -
-- admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
+- admin/blocked_ips/index | /admin/blocked_ips | look over | /admin/blocked_ips | admin-blocked-ips-index | -
 - admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -
 - admin/blocked_ips/new | /admin/blocked_ips/new | to do | - | - | -
 - admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | to do | - | - | -

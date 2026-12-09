@@ -5,6 +5,7 @@
 // that removes it) and Deletion Requests (asks to delete an old version, with a Destroy).
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
@@ -194,6 +195,54 @@ function SmallTable(props: { rows: { personId: string; text: string }[]; head: s
       </tbody>
     </table>
   );
+}
+
+// One blocked IP row, as the old admin Blocked IPs list showed it: the address, the person
+// who blocked it and when.
+export type BlockedIp = {
+  id: string;
+  address: string;
+  personId: string;
+  at: Date;
+};
+
+// Every blocked IP, oldest first, as the old admin list ordered them.
+export async function blockedIps(db: Database): Promise<BlockedIp[]> {
+  const rows = await db.sql<
+    { id: string; address: string; person_id: string | null; at: Date }[]
+  >`
+    select id, address, person_id, created_at as at
+    from admin_blocked_ips
+    order by created_at, id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    address: r.address,
+    personId: r.person_id ?? "",
+    at: r.at,
+  }));
+}
+
+// One blocked IP, for the show and edit pages, looked up by id.
+export async function blockedIp(db: Database, id: string): Promise<BlockedIp | null> {
+  const rows = await db.sql<
+    { id: string; address: string; person_id: string | null; at: Date }[]
+  >`
+    select id, address, person_id, created_at as at
+    from admin_blocked_ips
+    where id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, address: r.address, personId: r.person_id ?? "", at: r.at };
+}
+
+// Destroy on a blocked IP's row removes it, as the old controller did.
+export async function deleteBlockedIp(db: Database, id: string): Promise<number> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from admin_blocked_ips where id = ${id} returning id
+  `;
+  return rows.length;
 }
 
 export const room: Room = {
@@ -1504,6 +1553,96 @@ export const room: Room = {
       await deleteAnswers(kit.db, [answer.id]);
       await record(actor, "answer-destroy", null, answer.id);
       return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
+    });
+
+    // Blocked IPs, as the old admin Blocked IPs list: Id, IP Address, User and Created at
+    // columns, a New blocked IP button, an Edit and a Destroy on each row, and Prev/Next pages.
+    // The old page listed BlockedIp rows (an address, the person who blocked it, when); this
+    // copy keeps them in the admin room's own admin_blocked_ips table.
+    router.get("/blocked_ips", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await blockedIps(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((b) => b.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Blocked IPs</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/blocked_ips/new">
+                New blocked IP
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>IP Address</th>
+                  <th>User</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((b) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/blocked_ips/${b.id}`}>{short(b.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/blocked_ips/${b.id}`}>{b.address}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/blocked_ips/${b.id}`}>{who.get(b.personId) ?? ""}</a>
+                    </td>
+                    <td>{adminTime(b.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <a class="button button-plain" href={`/admin/blocked_ips/${b.id}/edit`}>
+                          Edit
+                        </a>
+                        <form
+                          class="inline"
+                          method="post"
+                          action={`/admin/blocked_ips/${b.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/blocked_ips" />
+        </>
+      );
+      return screen(c, kit, "Blocked IPs", body);
+    });
+
+    // Destroy on a blocked IP's row removes it, as the old controller did, and goes back to
+    // the Blocked IPs list with a notice.
+    router.post("/blocked_ips/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const found = await blockedIp(kit.db, c.req.param("id"));
+      if (found === null) return c.notFound();
+      await deleteBlockedIp(kit.db, found.id);
+      await record(actor, "blocked-ip-destroy", null, found.id);
+      return c.redirect(withNote("/admin/blocked_ips", "Blocked IP was successfully destroyed."), 303);
     });
   },
 };
