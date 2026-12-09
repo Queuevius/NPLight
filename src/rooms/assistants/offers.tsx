@@ -12,7 +12,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
-import { helperAddress, helperToken, nameOf, screen } from "../accounts/offers.tsx";
+import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
 import {
@@ -118,6 +118,22 @@ export async function personCredits(db: Database, personId: string): Promise<num
   const rows = await db.sql<{ credits: number }[]>`
     select credits from assistants_credits where holder = ${`p${personId}`}`;
   return rows[0]?.credits ?? null;
+}
+
+// One person's AI history, for the master admin's User AI Histories page: their chats,
+// newest first, each with its messages in order. Kept here so the page calls this room
+// rather than reading its tables.
+export async function userAiHistory(
+  db: Database,
+  personId: string,
+): Promise<{ thread: ThreadRow; messages: MessageRow[] }[]> {
+  const threads = await db.sql<ThreadRow[]>`
+    select * from assistants_threads where person_id = ${personId} order by created_at desc, id`;
+  const out: { thread: ThreadRow; messages: MessageRow[] }[] = [];
+  for (const thread of threads) {
+    out.push({ thread, messages: await messagesOf(db, thread.id) });
+  }
+  return out;
 }
 
 // The active instructions for a helper, or a short stand-in when there are none yet.
@@ -663,6 +679,89 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, `Chat Thread ${t.title}`, body);
+    });
+
+    // Master admin: one person's AI history, as the old User AI Histories page. The old
+    // address names no person, so the page takes ?user_id= (a person here) or ?uuid= (their
+    // old needpedia.org id) and shows that person's chats and messages.
+    router.get("/ai-histories", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.read-all-chats")) return c.notFound();
+      const asked = (c.req.query("user_id") ?? c.req.query("uuid") ?? "").trim().slice(0, 60);
+      const personId = asked === "" ? null : await personIdFor(kit.db, asked);
+      const name = personId === null ? null : await nameOf(kit.db, personId);
+      const history = personId === null ? [] : await userAiHistory(kit.db, personId);
+      const body = (
+        <>
+          <p>
+            <a href="/assistants/admin">Conversations</a>
+          </p>
+          <h1>User AI Histories</h1>
+          <form class="row" method="get" action="/assistants/ai-histories">
+            <input
+              name="user_id"
+              value={asked}
+              placeholder="User id or old uuid"
+              aria-label="User id or old uuid"
+            />
+            <Button label="Show" kind="plain" />
+          </form>
+          {personId === null ? (
+            <p class="meta">No user chosen.</p>
+          ) : (
+            <>
+              <dl class="chat-meta">
+                <dt>User</dt>
+                <dd>{name ?? NONE}</dd>
+                <dt>User ID</dt>
+                <dd>{personId}</dd>
+                <dt>Chats</dt>
+                <dd>{history.length}</dd>
+              </dl>
+              {history.length === 0 ? (
+                <p class="meta">No AI history for this user.</p>
+              ) : (
+                history.map(({ thread, messages }) => (
+                  <>
+                    <h2>{thread.title || thread.id}</h2>
+                    <dl class="chat-meta">
+                      <dt>Thread ID</dt>
+                      <dd>{thread.id}</dd>
+                      <dt>Assistant</dt>
+                      <dd>{thread.assistant || NONE}</dd>
+                      <dt>Created</dt>
+                      <dd>{when(thread.created_at)}</dd>
+                      <dt>Messages</dt>
+                      <dd>{messages.length}</dd>
+                    </dl>
+                    {messages.map((m) => (
+                      <div
+                        class={
+                          m.role === "user"
+                            ? "chat-message chat-user"
+                            : "chat-message chat-assistant"
+                        }
+                      >
+                        <div class="meta">
+                          {m.role === "user"
+                            ? "User"
+                            : m.role === "assistant"
+                              ? "Assistant"
+                              : m.role}{" "}
+                          {when(m.at)}
+                          {m.ip === "" ? "" : ` | ${m.ip}`}
+                        </div>
+                        <p>{m.body}</p>
+                      </div>
+                    ))}
+                  </>
+                ))
+              )}
+            </>
+          )}
+        </>
+      );
+      return screen(c, kit, "User AI Histories", body);
     });
 
     // Master admin: each helper's instructions. Saving makes a new version and switches to it;

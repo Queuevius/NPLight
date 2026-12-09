@@ -179,7 +179,7 @@ area, top to bottom.
 - master_admin/guests/show | /master_admin/guests/:id | to do | - | - | -
 - master_admin/questionnaires/show | /master_admin/questionnaires/:id | to do | - | - | -
 - master_admin/admin_histories/show | /master_admin/admin_histories/:id | to do | - | - | -
-- master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | to do | - | - | -
+- master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | look over | /assistants/ai-histories | master-admin-user-ai-histories-show | -
 - master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -
 - master_admin/webhooks/index | /master_admin/webhooks | to do | - | - | -
 - dashboards/impact | /master_admin/impacts | to do | - | - | -

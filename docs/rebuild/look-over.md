@@ -46,3 +46,15 @@ Each line: what was chosen, what else it could have been, and the file.
   random id), so the show page uses that id; the old show address is not answered.
 - Files: src/rooms/admin/offers.tsx, src/rooms/email-wording/offers.tsx,
   src/rooms/email-wording/migrations/0001-email-templates.sql.
+
+## master_admin/user_ai_histories/show
+
+- The old page is a master admin page over the old `user_ai_histories` table. This copy keeps
+  AI chats in the assistants room (`assistants_threads` and `assistants_messages`), so the page
+  shows one person's chats and messages, newest chat first. The old address names no person, so
+  the page takes `?user_id=` (a person here) or `?uuid=` (their old needpedia.org id) and shows
+  that person's history. Could have listed every user's history at once, but the old page is a
+  single user's history.
+- The old address `/master_admin/user_ai_histories/show` maps to `/assistants/ai-histories`
+  in src/old-addresses.ts.
+- Files: src/rooms/assistants/offers.tsx, src/old-addresses.ts.
