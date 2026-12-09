@@ -1,6 +1,13 @@
 // Room 23: Site pages. The old site's pages linked from its footer: Contact Us, About Us, Terms
-// of Service, Privacy and Careers, with the old words. Open to everyone, signed in or not.
+// of Service, Privacy and Careers, with the old words, and the FAQs page with its master admin
+// list. Open to everyone, signed in or not.
+import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
+import { isId, newId } from "../../core/ids/offers.ts";
+import { actorOf, allowed } from "../../core/permissions/offers.ts";
+import { toPostHtml } from "../../core/post-text/offers.ts";
+import { Field } from "../../theme/offers.tsx";
+import { PostText, PostTextBox } from "../posts/offers.tsx";
 import { ABOUT_TEXT, CAREERS_TEXT, PRIVACY_TEXT, TERMS_TEXT } from "../../core/adapters/offers.ts";
 import { screen } from "../accounts/offers.tsx";
 
@@ -18,6 +25,13 @@ const PAGES: [string, string, string, boolean][] = [
   ["careers", "Careers at Needpedia", CAREERS_TEXT, false],
 ];
 
+type Faq = { id: string; question: string; answer: string; created_at: Date };
+
+function text(form: Record<string, unknown>, key: string): string {
+  const v = form[key];
+  return typeof v === "string" ? v : "";
+}
+
 const PICTURES = ["logo", "founder", "engineer", "lotte", "florence"];
 
 export const room: Room = {
@@ -33,6 +47,186 @@ export const room: Room = {
         "content-type": file.type,
         "cache-control": "public, max-age=86400",
       });
+    });
+
+    // ---- FAQs ----
+    const faqs = async (): Promise<Faq[]> =>
+      kit.db.sql<Faq[]>`
+        select id, question, answer, created_at from site_pages_faqs order by created_at, id limit 500
+      `;
+    const may = async (c: Context) => allowed(await actorOf(kit.db, c), "site-pages.write");
+
+    // The old FAQs page: each question opens to its answer, the first one open.
+    router.get("/faq", async (c) => {
+      const rows = await faqs();
+      return screen(
+        c,
+        kit,
+        "FAQs",
+        <div class="site-page">
+          <h1 class="center">
+            <b>FAQs</b>
+          </h1>
+          <div class="card faq-list">
+            {rows.map((f, i) => (
+              <details class="faq" open={i === 0}>
+                <summary>
+                  <strong>Question:</strong> {f.question}
+                </summary>
+                <div class="faq-answer">
+                  <strong>Answer:</strong> <PostText html={toPostHtml(f.answer)} />
+                </div>
+              </details>
+            ))}
+          </div>
+        </div>,
+      );
+    });
+
+    // The old master admin FAQs list: Id, Question, Answer, Created at, with New, Edit, Destroy.
+    const short = (id: string) => id.slice(-6);
+    const words = (html: string) => {
+      const plain = html
+        .replace(/<[^>]*>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return plain.length > 50 ? plain.slice(0, 50) + "..." : plain;
+    };
+    const Form = (props: { f: Faq | null }) => (
+      <form
+        method="post"
+        action={props.f === null ? "/site-pages/admin" : `/site-pages/admin/${props.f.id}`}
+      >
+        <Field label="Question" name="question" value={props.f?.question ?? ""} />
+        <label>Answer</label>
+        <PostTextBox html={props.f?.answer ?? ""} />
+        <button class="button button-main" type="submit">
+          {props.f === null ? "Create Faq" : "Update Faq"}
+        </button>
+      </form>
+    );
+    router.get("/admin", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const rows = await faqs();
+      const note = c.req.query("note");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          {note === undefined ? null : <p class="notice">{note.slice(0, 200)}</p>}
+          <div class="admin-head">
+            <h1>Faqs</h1>
+            <a class="button button-main" href="/master_admin/faqs/new">
+              New faq
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Id</th>
+                <th>Question</th>
+                <th>Answer</th>
+                <th>Created at</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((f) => (
+                <tr>
+                  <td>{short(f.id)}</td>
+                  <td>{f.question.length > 50 ? f.question.slice(0, 50) + "..." : f.question}</td>
+                  <td>{words(toPostHtml(f.answer))}</td>
+                  <td>{f.created_at.toUTCString().slice(5, 22)}</td>
+                  <td>
+                    <a href={`/site-pages/admin/${f.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/site-pages/admin/${f.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "Faqs", body);
+    });
+    router.get("/admin/new", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/faqs">Faqs</a>
+          </p>
+          <h1>New Faq</h1>
+          <Form f={null} />
+        </>
+      );
+      return screen(c, kit, "New Faq", body);
+    });
+    router.get("/admin/:id/edit", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const f = (await faqs()).find((r) => r.id === c.req.param("id"));
+      if (f === undefined) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/faqs">Faqs</a>
+          </p>
+          <h1>Edit Faq #{short(f.id)}</h1>
+          <Form f={f} />
+        </>
+      );
+      return screen(c, kit, "Edit Faq", body);
+    });
+    const save = async (c: Context, id: string | null) => {
+      if (!(await may(c))) return c.notFound();
+      const form = await c.req.parseBody();
+      const question = text(form, "question").trim().slice(0, 2000);
+      const raw = text(form, "body").trim();
+      const back = (note: string) =>
+        c.redirect(`/master_admin/faqs?note=${encodeURIComponent(note)}`, 303);
+      if (question === "" || raw === "") return back("Question and Answer can't be blank");
+      const checked = await kit.doorIn.takeIn(raw + " " + question, "site");
+      if (!checked.ok) return back("That content is not allowed.");
+      const answer = toPostHtml(raw);
+      if (id === null) {
+        await kit.db.sql`
+          insert into site_pages_faqs (id, question, answer) values (${newId()}, ${question}, ${answer})
+        `;
+        return back("Faq was successfully created.");
+      }
+      await kit.db.sql`
+        update site_pages_faqs set question = ${question}, answer = ${answer},
+          updated_at = clock_timestamp()
+        where id = ${id}
+      `;
+      return back("Faq was successfully updated.");
+    };
+    router.post("/admin", (c) => save(c, null));
+    router.post("/admin/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? save(c, id) : c.notFound();
+    });
+    router.post("/admin/:id/destroy", async (c) => {
+      if (!(await may(c))) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await kit.db.sql`delete from site_pages_faqs where id = ${id}`;
+      return c.redirect(
+        `/master_admin/faqs?note=${encodeURIComponent("Faq was successfully destroyed.")}`,
+        303,
+      );
     });
 
     for (const [path, heading, words, centred] of PAGES) {

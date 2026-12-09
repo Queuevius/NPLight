@@ -829,6 +829,19 @@ for (const m of await rows(
   add("messages");
 }
 
+// The FAQs page's questions and answers.
+for (const f of await rows(
+  "faqs",
+  () => old`select id, question, answer, created_at, updated_at from faqs order by id`,
+)) {
+  await sql`
+    insert into site_pages_faqs (id, question, answer, created_at, updated_at)
+    values (${idFor("faq", num(f["id"]))}, ${str(f["question"])}, ${cleanHtml(str(f["answer"]))},
+      ${f["created_at"] as Date}, ${f["updated_at"] as Date})
+    on conflict (id) do nothing`;
+  add("FAQs");
+}
+
 // Everyone here gets the one free credit the old site gave at sign-up, if they have none yet.
 const freeCredits = await sql`
   insert into bartering_credits (id, recipient_id, actor_id, kind, amount)

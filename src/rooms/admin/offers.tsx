@@ -236,6 +236,10 @@ export const room: Room = {
                   </div>
                 </li>
                 <li>
+                  <a href="/master_admin/faqs">FAQs</a>
+                  <div class="meta">The questions and answers on the FAQs page.</div>
+                </li>
+                <li>
                   <a href="/assistants/prompts">AI Prompts</a>
                   <div class="meta">
                     The instructions each AI helper is given, every version kept.

@@ -103,7 +103,7 @@ area, top to bottom.
 - feedbacks/new | /feedbacks/new | partly | - | survey | Feedback form built; old address not answered
 - home/about_us | /about_us | done | /site-pages/about | site-pages | Pictures put in place by tools/site-pictures.ts
 - home/contact_us | /contact_us | done | /site-pages/contact | site-pages | -
-- home/faq | /faq | to do | - | - | -
+- home/faq | /faq | done | /site-pages/faq | faqs | Questions open and close with the browser's own fold-out
 - home/privacy | /privacy | done | /site-pages/privacy | site-pages | -
 - home/terms | /terms | done | /site-pages/terms | site-pages | -
 - home/careers | /careers | done | /site-pages/careers | site-pages | No VolunteerMatch logo
@@ -185,7 +185,7 @@ area, top to bottom.
 - dashboards/impact | /master_admin/impacts | to do | - | - | -
 - dashboards/question | /master_admin/questions | to do | - | - | -
 - dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -
-- dashboards/faq | /master_admin/faqs | to do | - | - | -
+- dashboards/faq | /master_admin/faqs | done | /site-pages/admin | faqs | No Show page (Edit shows it all)
 - dashboards/how_to | /master_admin/how_tos | to do | - | - | -
 - dashboards/home_video | /master_admin/home_videos | to do | - | - | -
 - dashboards/announcement | /master_admin/announcements | to do | - | - | -

@@ -20,6 +20,13 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/terms$/, () => "/site-pages/terms"],
   [/^\/privacy$/, () => "/site-pages/privacy"],
   [/^\/careers$/, () => "/site-pages/careers"],
+  [/^\/faq$/, () => "/site-pages/faq"],
+  [/^\/(?:master_)?admin\/faqs$/, () => "/site-pages/admin"],
+  [/^\/(?:master_)?admin\/faqs\/new$/, () => "/site-pages/admin/new"],
+  [
+    /^\/(?:master_)?admin\/faqs\/([0-9a-z]{26})\/edit$/,
+    (m) => `/site-pages/admin/${m[1] ?? ""}/edit`,
+  ],
   [/^\/pictures$/, () => "/accounts/pictures"],
   [/^\/add_pictures$/, () => "/accounts/pictures?edit=1"],
   [/^\/tracking$/, () => "/notifications/tracking"],

@@ -82,6 +82,7 @@ export const TABLE: Readonly<Record<string, Rule>> = Object.freeze({
   "webhooks-api.manage": row("master_admin", "anyone", false),
   "onboarding.read": row("visitor", "anyone", true),
   "onboarding.write": row("master_admin", "anyone", false),
+  "site-pages.write": row("master_admin", "anyone", false),
   "survey.answer": row("person", "anyone", false),
   "survey.read-answers": row("admin", "anyone", false),
   "moderation.banned-words": row("admin", "anyone", false),

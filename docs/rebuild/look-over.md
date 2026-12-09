@@ -16,4 +16,5 @@ Each line: what was chosen, what else it could have been, and the file.
 - About Us pictures are kept in the copy's files, not in this code (it keeps no picture files);
   tools/site-pictures.ts copies them from the old code. Careers has no VolunteerMatch logo.
 - The footer's API Docs link is left out: this copy has no API docs page.
-- The FAQs page is not built: its questions are in the old database and are not imported yet.
+- FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
+  The site-pages.write rule (master admins only) was added to the who-can-do-what table.
