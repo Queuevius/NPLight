@@ -279,6 +279,8 @@ export function taskFor(p: Page, old: string): string {
     "## Done means",
     "",
     "- `pnpm run build` then `node tools/gate.ts` prints GATE PASSED.",
+    "- Scratch files and test scripts of your own go in /tmp, never in this folder: every file",
+    "  left here is checked, and the run formats every file before the gate.",
     `- Your line in ${LIST} reads: ${pageLine({ ...p, status: "look over", journey: journeyName(p), here: p.here || "ADDRESS" })}`,
     "  with ADDRESS replaced by this copy's own address for the page.",
     "",
@@ -309,7 +311,7 @@ export function prepTaskFor(p: Page, old: string): string {
     "",
     "Change no code. Write one file, " + out + ", and nothing else.",
     "",
-    "## Old files to read (the old site's code, in the folder ../Needpedia)",
+    `## Old files to read (the old site's code, in the folder ${old})`,
     "",
     ...(files.length > 0
       ? files.map((f) => `- ${f}`)
@@ -554,7 +556,7 @@ async function run(): Promise<void> {
   const helper = value("--helper");
   if (helper === undefined) {
     console.log(
-      'Use: node tools/rebuild.ts run --helper "COMMAND" [--pages N] [--look each] [--stack]',
+      'Use: node tools/rebuild.ts run --helper "COMMAND" [--pages N] [--look each] [--stack] [--lane 2/5]',
     );
     process.exit(1);
   }
@@ -569,6 +571,10 @@ async function run(): Promise<void> {
   const lookEach = value("--look") === "each";
   const prepOnly = has("--prep");
   const failLimit = Number(value("--fails") ?? "3");
+  // --lane 2/5: this run takes only every fifth page (the second of each five), so up to five runs
+  // can work side by side in their own folders without picking the same page.
+  const [laneNo, lanes] = (value("--lane") ?? "1/1").split("/").map(Number);
+  const inLane = (x: Page): boolean => x.line % (lanes || 1) === (laneNo || 1) - 1;
   const report = resolve(value("--report") ?? join("..", "rebuild-report.md"));
   const ask = createInterface({ input: process.stdin, output: process.stdout });
   let base = start;
@@ -577,7 +583,7 @@ async function run(): Promise<void> {
   for (let n = 0; n < most && Date.now() < until; n += 1) {
     git(["switch", "-q", base]);
     const p = waiting(load().pages, value("--area")).find(
-      (x) => !tried.has(x.name) && !(prepOnly && existsSync(prepFile(x))),
+      (x) => inLane(x) && !tried.has(x.name) && !(prepOnly && existsSync(prepFile(x))),
     );
     if (p === undefined) break;
     tried.add(p.name);
@@ -612,6 +618,8 @@ async function run(): Promise<void> {
       row.status = "look over";
       save(now.text, [row]);
     }
+    // The formatter fixes its own complaints, so a page never fails on spacing alone.
+    spawnSync("node_modules/.bin/prettier", ["--write", "--log-level", "silent", "."]);
     git(["add", "-A"]);
     const gate = gatePasses();
     const word = gate.ok ? "gate passed" : "gate FAILED";

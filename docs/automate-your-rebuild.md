@@ -97,7 +97,8 @@ The helper reads each waiting page's old code and this code, and writes notes on
 docs/rebuild/prep (what the page shows, what each button does, the tables, which room and
 functions to reuse, a test outline, traps). No site code changes, so it's cheap and safe; the
 notes are committed on the branch you started from. A later build task for that page tells the
-helper (or the person) to read them first. Add `--fails N` to any run to stop after N failures in
+helper (or the person) to read them first. Add `--lane 2/5` to run up to five side by side, each in its own folder (each takes every fifth
+page). Add `--fails N` to any run to stop after N failures in
 a row (default 3); failed gates are written into the report with their last lines.
 
 ### Which AI helper
