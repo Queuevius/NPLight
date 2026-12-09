@@ -18,3 +18,18 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## dashboards/connection
+
+- Chose to put the admin Connections list, Show, New, Edit and Destroy in the admin room
+  (src/rooms/admin/offers.tsx), as the old Administrate dashboard did. The old site's
+  connections table had no id of its own, so a connection is named by its pair of person ids
+  joined with a dash; the list shows the first eight letters of each id, as the other admin
+  pages do. Could have given each connection a made-up id, but the pair is what the old table
+  keys on.
+- The data lives in the messages room (messages_friends). Added connectionsForAdmin,
+  connectionForAdmin, addConnection, setConnectionFriend and dropConnection to
+  src/rooms/messages/offers.tsx and called them from the admin room.
+- The old address /admin/connections is the same as this copy's address, so no swap was added
+  to src/old-addresses.ts (a swap to itself loops).
+- File: src/rooms/admin/offers.tsx, src/rooms/messages/offers.tsx.

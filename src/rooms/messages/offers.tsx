@@ -71,6 +71,87 @@ export async function blockedIds(db: Database, personId: string): Promise<string
   return rows.map((r) => r.blocked_id);
 }
 
+// One line of the old site's connections table, for the admin Connections list: the person who
+// accepted, the friend, and when. The old site kept one line for each pair.
+export type AdminConnection = {
+  id: string;
+  personId: string;
+  friendId: string;
+  at: Date;
+};
+
+// Every connection, newest first, for the admin Connections list. The old site's connections
+// table had no id of its own, so the pair of ids stands in for one.
+export async function connectionsForAdmin(db: Database): Promise<AdminConnection[]> {
+  const rows = await db.sql<{ person_id: string; friend_id: string; at: Date }[]>`
+    select person_id, friend_id, at from messages_friends order by at desc, person_id, friend_id
+  `;
+  return rows.map((r) => ({
+    id: `${r.person_id}-${r.friend_id}`,
+    personId: r.person_id,
+    friendId: r.friend_id,
+    at: r.at,
+  }));
+}
+
+// One connection by its pair of ids, for the admin Show, Edit and Destroy pages.
+export async function connectionForAdmin(
+  db: Database,
+  id: string,
+): Promise<AdminConnection | null> {
+  const at = id.indexOf("-");
+  if (at <= 0) return null;
+  const personId = id.slice(0, at);
+  const friendId = id.slice(at + 1);
+  const rows = await db.sql<{ person_id: string; friend_id: string; at: Date }[]>`
+    select person_id, friend_id, at from messages_friends
+    where person_id = ${personId} and friend_id = ${friendId}
+  `;
+  const r = rows[0];
+  return r === undefined ? null : { id, personId: r.person_id, friendId: r.friend_id, at: r.at };
+}
+
+// Make a connection, as the old admin New form did: the person and the friend.
+export async function addConnection(
+  db: Database,
+  personId: string,
+  friendId: string,
+): Promise<void> {
+  await db.sql`
+    insert into messages_friends (person_id, friend_id) values (${personId}, ${friendId})
+    on conflict (person_id, friend_id) do nothing
+  `;
+}
+
+// Change a connection's friend, as the old admin Edit form did.
+export async function setConnectionFriend(
+  db: Database,
+  id: string,
+  friendId: string,
+): Promise<void> {
+  const at = id.indexOf("-");
+  if (at <= 0) return;
+  const personId = id.slice(0, at);
+  await db.sql`
+    update messages_friends set friend_id = ${friendId}
+    where person_id = ${personId} and friend_id = ${id.slice(at + 1)}
+  `;
+}
+
+// Remove a connection, as the old admin Destroy did.
+export async function dropConnection(db: Database, id: string): Promise<boolean> {
+  const at = id.indexOf("-");
+  if (at <= 0) return false;
+  const personId = id.slice(0, at);
+  const friendId = id.slice(at + 1);
+  const rows = await db.sql<{ person_id: string }[]>`
+    delete from messages_friends
+    where person_id = ${personId} and friend_id = ${friendId}
+    returning person_id
+  `;
+  return rows.length > 0;
+}
+
 async function areFriends(db: Database, a: string, b: string): Promise<boolean> {
   const rows = await db.sql`
     select 1 from messages_friends

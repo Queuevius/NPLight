@@ -37,6 +37,13 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { dropFeedback, feedbacksForAdmin } from "../survey/offers.tsx";
+import {
+  addConnection,
+  connectionForAdmin,
+  connectionsForAdmin,
+  dropConnection,
+  setConnectionFriend,
+} from "../messages/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -46,6 +53,12 @@ import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versio
 // eight letters stand in for it.
 function short(id: string): string {
   return id.slice(0, 8);
+}
+
+// One value from a sent form, as words.
+function text(form: Record<string, unknown>, key: string): string {
+  const v = form[key];
+  return typeof v === "string" ? v : "";
 }
 
 // The first words of a longer text, as the old admin lists cut it.
@@ -1242,6 +1255,201 @@ export const room: Room = {
       if (!gone) return c.notFound();
       await record(actor, "feedback-destroy", null, c.req.param("id"));
       return c.redirect(withNote("/admin/feedback", "Feedback was successfully destroyed."), 303);
+    });
+
+    // Connections, as the old admin Connections list: User, Friend, Id, Friend id, with New,
+    // Edit and Destroy. The old site kept one line for each pair of friends.
+    router.get("/connections", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await connectionsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.flatMap((r) => [r.personId, r.friendId]));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Connections</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/connections/new">
+                New connection
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Friend</th>
+                  <th>Id</th>
+                  <th>Friend id</th>
+                  {canChange ? <th></th> : null}
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>{who.get(r.personId) ?? ""}</td>
+                    <td>{who.get(r.friendId) ?? ""}</td>
+                    <td>{short(r.id)}</td>
+                    <td>{short(r.friendId)}</td>
+                    {canChange ? (
+                      <td>
+                        <a href={`/admin/connections/${r.id}/edit`}>Edit</a>
+                      </td>
+                    ) : null}
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/connections/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/connections" />
+        </>
+      );
+      return screen(c, kit, "Connections", body);
+    });
+
+    // The New and Edit forms, as the old admin form did: the person and the friend.
+    const ConnectionForm = (props: { id: string | null; personId: string; friendId: string }) => (
+      <form
+        method="post"
+        action={props.id === null ? "/admin/connections" : `/admin/connections/${props.id}`}
+      >
+        <Field label="User" name="person_id" value={props.personId} />
+        <Field label="Friend" name="friend_id" value={props.friendId} />
+        <button class="button button-main" type="submit">
+          {props.id === null ? "Create Connection" : "Update Connection"}
+        </button>
+      </form>
+    );
+    router.get("/connections/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/connections">Connections</a>
+          </p>
+          <h1>New Connection</h1>
+          <ConnectionForm id={null} personId="" friendId="" />
+        </>
+      );
+      return screen(c, kit, "New Connection", body);
+    });
+    router.get("/connections/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await connectionForAdmin(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/connections">Connections</a>
+          </p>
+          <h1>Edit Connection #{short(r.id)}</h1>
+          <ConnectionForm id={r.id} personId={r.personId} friendId={r.friendId} />
+        </>
+      );
+      return screen(c, kit, "Edit Connection", body);
+    });
+    const saveConnection = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const form = await c.req.parseBody();
+      const personId = text(form, "person_id").trim().slice(0, 100);
+      const friendId = text(form, "friend_id").trim().slice(0, 100);
+      const back = (note: string) => c.redirect(withNote("/admin/connections", note), 303);
+      if (personId === "" || friendId === "") return back("User and Friend can't be blank");
+      if (id === null) {
+        await addConnection(kit.db, personId, friendId);
+        await record(actor, "connection-create", null, `${personId}-${friendId}`);
+        return back("Connection was successfully created.");
+      }
+      await setConnectionFriend(kit.db, id, friendId);
+      await record(actor, "connection-update", null, id);
+      return back("Connection was successfully updated.");
+    };
+    router.post("/connections", (c) => saveConnection(c, null));
+    router.post("/connections/:id", (c) => saveConnection(c, c.req.param("id")));
+    router.post("/connections/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropConnection(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "connection-destroy", null, c.req.param("id"));
+      return c.redirect(
+        withNote("/admin/connections", "Connection was successfully destroyed."),
+        303,
+      );
+    });
+
+    // One connection, as the old admin Show page did: User, Friend, Id, Friend id, Created at,
+    // Updated at.
+    router.get("/connections/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const r = await connectionForAdmin(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const who = await names([r.personId, r.friendId]);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Connection #${short(r.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/connections">Connections</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/connections/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/connections/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("User", who.get(r.personId) ?? "")}
+            {field("Friend", who.get(r.friendId) ?? "")}
+            {field("Id", short(r.id))}
+            {field("Friend id", short(r.friendId))}
+            {field("Created at", adminTime(r.at))}
+            {field("Updated at", adminTime(r.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
     });
   },
 };
