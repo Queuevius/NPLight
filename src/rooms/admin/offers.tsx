@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { allNotices, dropNotice } from "../notifications/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -211,6 +212,10 @@ export const room: Room = {
             <li>
               <a href="/admin/deletion_requests">Deletion Requests</a>
               <div class="meta">Asks to delete an old version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/notifications">Notifications</a>
+              <div class="meta">Every notice on the site, with a Destroy that removes it.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1150,6 +1155,82 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // The old Notification dashboard: every notice on the site, newest first, with the person
+    // it went to, its words, a look at its link, and a Destroy that removes it.
+    router.get("/notifications", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await allNotices(kit.db, 500);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((n) => n.personId));
+      const canChange = allowed(actor, "admin.open");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Notifications</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Notice</th>
+                  <th>Seen</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr>
+                    <td>{short(n.id)}</td>
+                    <td>{who.get(n.personId) ?? ""}</td>
+                    <td>
+                      <a href={n.link}>{cut(n.text)}</a>
+                    </td>
+                    <td>{n.seen ? "Yes" : "No"}</td>
+                    <td>{adminTime(n.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/notifications/${n.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/notifications" />
+        </>
+      );
+      return screen(c, kit, "Notifications", body);
+    });
+
+    router.post("/notifications/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const id = c.req.param("id");
+      const found = (await allNotices(kit.db, 500)).find((n) => n.id === id);
+      if (found === undefined) return c.notFound();
+      await dropNotice(kit.db, id);
+      await record(actor, "notice-destroy", null, id);
+      return c.redirect(withNote("/admin/notifications", "Notice was destroyed successfully"), 303);
     });
   },
 };

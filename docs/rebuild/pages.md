@@ -149,7 +149,7 @@ area, top to bottom.
 - dashboards/gig | /admin/gigs | to do | - | - | -
 - dashboards/group | /admin/groups | to do | - | - | -
 - dashboards/banned_term | /admin/banned_terms | to do | - | - | -
-- dashboards/notification | /admin/notifications | to do | - | - | -
+- dashboards/notification | /admin/notifications | look over | - | - | -
 - dashboards/post_version | /admin/post_versions | to do | - | - | -
 - dashboards/post_token | /admin/post_tokens | to do | - | - | -
 - dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -

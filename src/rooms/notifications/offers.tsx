@@ -214,6 +214,39 @@ export async function notifyPerson(
   await leave(db, personId, kind, text, link);
 }
 
+// Every notice on the site, newest first, for the admin Notification dashboard: the person it
+// went to, its words, its link, whether it was seen, and when.
+export type AnyNotice = {
+  id: string;
+  personId: string;
+  text: string;
+  link: string;
+  seen: boolean;
+  at: Date;
+};
+
+export async function allNotices(db: Database, most = 500): Promise<AnyNotice[]> {
+  const rows = await db.sql<
+    { id: string; person_id: string; text: string; link: string; seen: boolean; at: Date }[]
+  >`
+    select id, person_id, text, link, seen, at from notifications_items
+    order by at desc limit ${most}
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    text: r.text,
+    link: r.link,
+    seen: r.seen,
+    at: r.at,
+  }));
+}
+
+// Removes one notice, as the admin Notification dashboard's Destroy does.
+export async function dropNotice(db: Database, id: string): Promise<void> {
+  await db.sql`delete from notifications_items where id = ${id}`;
+}
+
 function ChoiceBoxes(props: { choices: TrackChoices; withRelated: boolean }) {
   return (
     <>
