@@ -139,7 +139,7 @@ area, top to bottom.
 - admin/users/user_history | /admin/users/:id/user_history | look over | /admin/users/:id/user_history | admin-users-user-history | -
 - admin/deletions/show | /admin/deletions/:id | to do | - | - | -
 - admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
-- admin/answers/index | /admin/answers | to do | - | - | -
+- admin/answers/index | /admin/answers | look over | /admin/answers | admin-answers-index | -
 - admin/answers/show | /admin/answers/:id | to do | - | - | -
 - admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
 - admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -

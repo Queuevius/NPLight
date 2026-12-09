@@ -1,6 +1,7 @@
 // Room 18: Feedback survey. The old site's User Survey (feedbacks/new): every question with its
 // answers to pick from and a comment box, then Save. Signed-in people only, as on the old site.
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { screen } from "../accounts/offers.tsx";
@@ -128,3 +129,51 @@ export const room: Room = {
     });
   },
 };
+
+// The admin Answers list reads this room's answers: each answer with who gave it, the question
+// it answered and what they said. The old admin page listed Answer rows (user, body); here the
+// closest record is a survey answer, so the question's words stand in for the old body.
+export type AdminAnswer = {
+  id: string;
+  personId: string;
+  question: string;
+  body: string;
+  at: Date;
+};
+
+export async function adminAnswers(db: Database): Promise<AdminAnswer[]> {
+  const rows = await db.sql<
+    { id: string; person_id: string; question: string; comment: string; at: Date }[]
+  >`
+    select a.id, f.person_id, q.body as question, a.comment,
+           a.created_at as at
+    from survey_answers a
+    join survey_feedbacks f on f.id = a.feedback_id
+    join survey_questions q on q.id = a.question_id
+    order by a.created_at, a.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    question: r.question,
+    body: r.comment,
+    at: r.at,
+  }));
+}
+
+// Bulk Delete and Delete All Answers on the old admin page remove the chosen answers.
+export async function deleteAnswers(db: Database, ids: string[]): Promise<number> {
+  let gone = 0;
+  for (const id of ids) {
+    const rows = await db.sql<{ id: string }[]>`
+      delete from survey_answers where id = ${id} returning id
+    `;
+    gone += rows.length;
+  }
+  return gone;
+}
+
+export async function deleteAllAnswers(db: Database): Promise<number> {
+  const rows = await db.sql<{ id: string }[]>`delete from survey_answers returning id`;
+  return rows.length;
+}

@@ -32,3 +32,21 @@ Each line: what was chosen, what else it could have been, and the file.
   a script and submitted). The old page's per-activity profile image, "User iP:" line and the
   per-type wording (gig, message, token) are left out: this copy has no such data for them.
 - The old page's pagination is kept as Prev/Next, as the other admin lists here.
+
+## admin/answers/index
+
+- The old page listed Answer rows (a user's answer to a question: columns Id, User, Body). This
+  copy keeps no answers table of its own; the closest record is a survey answer (survey_answers
+  in the survey room), so each row is one survey answer and the question's words stand in for
+  the old Body. Could instead have shown nothing, or built a new answers table (a bigger
+  change). The functions are adminAnswers, deleteAnswers and deleteAllAnswers in
+  src/rooms/survey/offers.tsx; the page is in src/rooms/admin/offers.tsx.
+- The old page's "New answer" button points at /admin/answers/new, which is a separate page not
+  built here yet (admin/answers/show and the new/edit forms are their own tasks). The button is
+  kept as the old site had it.
+- The old page's Bulk Delete and Delete All Answers forms posted to master_admin paths; here
+  they post to /admin/answers/bulk_delete and /admin/answers/all_delete and come back to
+  /admin/answers with the old notices. The old select-all checkbox script is kept as a plain
+  checkbox (this copy's scripts are tiny inline event attributes only).
+- The old address /admin/answers is already this copy's own address, so it is not listed in
+  OLD_ADDRESSES (listing it would loop). /master_admin/answers is a separate task.

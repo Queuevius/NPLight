@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1326,6 +1327,121 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, title, body);
+    });
+
+    // Answers, as the old admin Answers list: Id, User, Body columns, a checkbox on each row
+    // and a select-all box, a Bulk Delete submit, a Delete All Answers button and a New answer
+    // button. The old page read Answer rows (a user's answer to a question); this copy keeps
+    // survey answers, so each row is one survey answer (see docs/rebuild/look-over.md).
+    router.get("/answers", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "survey.read-answers")) return c.notFound();
+      const page = pageOf(c);
+      const all = await adminAnswers(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Answers</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action="/admin/answers/all_delete"
+                onsubmit="return confirm('Are you sure you want to delete all answers?')"
+              >
+                <button class="button button-main" type="submit">
+                  Delete All Answers
+                </button>
+              </form>
+            ) : null}
+            {canChange ? (
+              <a class="button button-main" href="/admin/answers/new">
+                New answer
+              </a>
+            ) : null}
+          </div>
+          <form method="post" action="/admin/answers/bulk_delete">
+            <div class="chat-table">
+              <table class="old-table admin-table">
+                <thead>
+                  <tr>
+                    <th>Id</th>
+                    <th>User</th>
+                    <th>Body</th>
+                    <th>
+                      <input type="checkbox" id="select-all-checkbox" />
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((a) => (
+                    <tr>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{short(a.id)}</a>
+                      </td>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{who.get(a.personId) ?? ""}</a>
+                      </td>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{cut(a.body)}</a>
+                      </td>
+                      <td>
+                        <input type="checkbox" name="answers_ids[]" value={a.id} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {canChange ? (
+              <p>
+                <button class="button button-main" type="submit">
+                  Bulk Delete
+                </button>
+              </p>
+            ) : null}
+          </form>
+          <Pages page={page} more={all.length > page * 20} path="/admin/answers" />
+        </>
+      );
+      return screen(c, kit, "Answers", body);
+    });
+
+    // Bulk Delete removes the chosen answers, as the old controller did.
+    router.post("/answers/bulk_delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const f = await c.req.parseBody({ all: true });
+      const raw = f["answers_ids[]"];
+      const ids = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter(
+        (x): x is string => typeof x === "string",
+      );
+      if (ids.length === 0) return c.redirect("/admin/answers", 303);
+      await deleteAnswers(kit.db, ids);
+      await record(actor, "answers-bulk-delete", null, `${ids.length} answers`);
+      return c.redirect(
+        withNote("/admin/answers", "Selected answers have been deleted successfully."),
+        303,
+      );
+    });
+
+    // Delete All Answers removes every answer, as the old controller did.
+    router.post("/answers/all_delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      await deleteAllAnswers(kit.db);
+      await record(actor, "answers-delete-all", null, "");
+      return c.redirect(
+        withNote("/admin/answers", "All answers have been deleted successfully."),
+        303,
+      );
     });
   },
 };
