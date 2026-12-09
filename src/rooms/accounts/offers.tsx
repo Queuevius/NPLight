@@ -140,6 +140,92 @@ export async function everyone(db: Database): Promise<{ personId: string; name: 
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
+// One person's details for the admin Users show page, as the old site's UserDashboard showed
+// them. The old site kept email, approved, disabled, confirmed_at and the daily notification
+// settings; this copy keeps none of those, so they come back empty. The level is admin or
+// master_admin, and the features are the switches the old site set on one person at a time.
+export type AdminUser = {
+  personId: string;
+  name: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  admin: boolean;
+  masterAdmin: boolean;
+  approved: boolean;
+  disabled: boolean;
+  confirmedAt: Date | null;
+  answers: number;
+  createdAt: Date | null;
+  updatedAt: Date | null;
+  picture: boolean;
+  dailyNotificationTime: string;
+  trackNotifications: boolean;
+  dailyReportSentAt: Date | null;
+  dailyNotifications: boolean;
+  features: string[];
+  comment: string;
+};
+
+export async function adminUser(db: Database, personId: string): Promise<AdminUser | null> {
+  const rows = await db.sql<
+    {
+      name: string;
+      joined_at: Date | null;
+      deleted_at: Date | null;
+      about: string;
+      location: string;
+    }[]
+  >`
+    select name, joined_at, deleted_at, about, location from accounts_people
+    where person_id = ${personId}
+  `;
+  const p = rows[0];
+  if (p === undefined) return null;
+  const level = await levelOf(db, personId);
+  const features = await db.sql<{ feature: string }[]>`
+    select feature from accounts_features where person_id = ${personId} order by feature
+  `;
+  const pics = await db.sql<{ person_id: string }[]>`
+    select person_id from accounts_pictures where person_id = ${personId}
+  `;
+  const parts = p.name.split(" ");
+  return {
+    personId,
+    name: p.name,
+    email: "",
+    firstName: parts[0] ?? "",
+    lastName: parts.slice(1).join(" "),
+    admin: level === "admin" || level === "master_admin",
+    masterAdmin: level === "master_admin",
+    approved: false,
+    disabled: p.deleted_at !== null,
+    confirmedAt: null,
+    answers: 0,
+    createdAt: p.joined_at,
+    updatedAt: p.joined_at,
+    picture: pics.length > 0,
+    dailyNotificationTime: "",
+    trackNotifications: false,
+    dailyReportSentAt: null,
+    dailyNotifications: false,
+    features: features.map((f) => f.feature),
+    comment: "",
+  };
+}
+
+// Sets the old site's per-person switches (its user features) from the admin form's checkboxes.
+export async function setAdminFeatures(db: Database, personId: string, on: string[]): Promise<void> {
+  await db.sql`delete from accounts_features where person_id = ${personId}`;
+  for (const feature of on) {
+    if (feature === "") continue;
+    await db.sql`
+      insert into accounts_features (person_id, feature) values (${personId}, ${feature})
+      on conflict do nothing
+    `;
+  }
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,
