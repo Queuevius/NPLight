@@ -39,7 +39,16 @@ import {
 import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { receivingEnabled, setReceivingEnabled } from "../webhooks-api/offers.tsx";
-import { destroyHowTo, howToById, howTos, saveHowTo } from "../site-pages/offers.tsx";
+import {
+  destroyHowTo,
+  destroyPreformattedMessage,
+  howToById,
+  howTos,
+  preformattedMessageById,
+  preformattedMessages,
+  saveHowTo,
+  savePreformattedMessage,
+} from "../site-pages/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -246,6 +255,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/how_tos">How Tos</a>
                   <div class="meta">The how-to entries on the How Tos page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+                  <div class="meta">Short ready-made messages master admins can reuse.</div>
                 </li>
                 <li>
                   <a href="/master_admin/flags">Flags</a>
@@ -1481,6 +1494,149 @@ export const room: Room = {
       if (!isId(id)) return c.notFound();
       await destroyHowTo(kit.db, id);
       return c.redirect(withNote("/admin/how-tos", "How to was successfully destroyed."), 303);
+    });
+
+    // The old master admin Preformatted Messages list: Id, Title, Body, Created at, with New,
+    // Edit and Destroy. The entries themselves are site content, kept by the site-pages room.
+    const preformattedForm = (m: { id: string; title: string; body: string } | null) => (
+      <form
+        method="post"
+        action={
+          m === null ? "/admin/preformatted-messages" : `/admin/preformatted-messages/${m.id}`
+        }
+      >
+        <Field label="Title" name="title" value={m?.title ?? ""} />
+        <label>Body</label>
+        <PostTextBox html={m?.body ?? ""} />
+        <button class="button button-main" type="submit">
+          {m === null ? "Create Preformatted message" : "Update Preformatted message"}
+        </button>
+      </form>
+    );
+    router.get("/preformatted-messages", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const rows = await preformattedMessages(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Preformatted Messages</h1>
+            <a class="button button-main" href="/master_admin/preformatted_messages/new">
+              New preformatted message
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Id</th>
+                <th>Title</th>
+                <th>Body</th>
+                <th>Created at</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr>
+                  <td>{short(m.id)}</td>
+                  <td>{m.title.length > 50 ? m.title.slice(0, 50) + "..." : m.title}</td>
+                  <td>{cut(m.body)}</td>
+                  <td>{adminTime(m.created_at)}</td>
+                  <td>
+                    <a href={`/admin/preformatted-messages/${m.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/admin/preformatted-messages/${m.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "Preformatted Messages", body);
+    });
+    router.get("/preformatted-messages/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+          </p>
+          <h1>New Preformatted message</h1>
+          {preformattedForm(null)}
+        </>
+      );
+      return screen(c, kit, "New Preformatted message", body);
+    });
+    router.get("/preformatted-messages/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const m = await preformattedMessageById(kit.db, id);
+      if (m === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+          </p>
+          <h1>Edit Preformatted message #{short(m.id)}</h1>
+          {preformattedForm(m)}
+        </>
+      );
+      return screen(c, kit, "Edit Preformatted message", body);
+    });
+    const savePreformattedForm = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const form = await c.req.parseBody();
+      const title = (typeof form.title === "string" ? form.title : "").trim().slice(0, 2000);
+      const raw = (typeof form.body === "string" ? form.body : "").trim();
+      const back = (note: string) =>
+        c.redirect(withNote("/admin/preformatted-messages", note), 303);
+      if (title === "" || raw === "") return back("Title and Body can't be blank");
+      const checked = await kit.doorIn.takeIn(raw + " " + title, "site");
+      if (!checked.ok) return back("That content is not allowed.");
+      await savePreformattedMessage(kit.db, id, title, toPostHtml(raw));
+      return back(
+        id === null
+          ? "Preformatted message was successfully created."
+          : "Preformatted message was successfully updated.",
+      );
+    };
+    router.post("/preformatted-messages", (c) => savePreformattedForm(c, null));
+    router.post("/preformatted-messages/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? savePreformattedForm(c, id) : c.notFound();
+    });
+    router.post("/preformatted-messages/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await destroyPreformattedMessage(kit.db, id);
+      return c.redirect(
+        withNote(
+          "/admin/preformatted-messages",
+          "Preformatted message was successfully destroyed.",
+        ),
+        303,
+      );
     });
   },
 };

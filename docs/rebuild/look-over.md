@@ -55,3 +55,18 @@ site_pages_how_tos table) because they are site content like the FAQs. The old a
 The old HowTo model's exact columns were not in this copy; I used Title and Body, the same shape
 as the FAQs dashboard. If the old model had more columns (a video or a link), those would need
 adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/old-addresses.ts.
+
+## dashboards/preformatted_message
+
+- The old site's source files for this page were not in this copy, so the page was built from
+  the closest master admin dashboard already here, the How Tos list (same Id, Title, Body,
+  Created at columns, New/Edit/Destroy, and a Title field plus Body box form). The old page
+  could have had different column names or a Name field instead of Title; a person can rename
+  them.
+- The entries are site content like the How Tos, so they are kept by the site-pages room in a
+  new table site_pages_preformatted_messages, with functions preformattedMessages,
+  preformattedMessageById, savePreformattedMessage and destroyPreformattedMessage. The admin
+  room calls them. Could have kept the table in the admin room, but the task asks for a small
+  function in the room that keeps the data.
+- File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx,
+  src/rooms/site-pages/migrations/0003-preformatted-messages.sql, src/old-addresses.ts.

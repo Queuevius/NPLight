@@ -74,6 +74,47 @@ export async function destroyHowTo(db: Database, id: string): Promise<void> {
   await db.sql`delete from site_pages_how_tos where id = ${id}`;
 }
 
+// The Preformatted Messages master admins write: short ready-made messages kept here because
+// they are site content like the How Tos. The master admin list in the admin room reads and
+// writes them through these functions.
+export async function preformattedMessages(db: Database): Promise<HowTo[]> {
+  return db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_preformatted_messages
+    order by created_at, id limit 500
+  `;
+}
+
+export async function preformattedMessageById(db: Database, id: string): Promise<HowTo | null> {
+  const rows = await db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_preformatted_messages where id = ${id} limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function savePreformattedMessage(
+  db: Database,
+  id: string | null,
+  title: string,
+  body: string,
+): Promise<void> {
+  if (id === null) {
+    await db.sql`
+      insert into site_pages_preformatted_messages (id, title, body)
+      values (${newId()}, ${title}, ${body})
+    `;
+    return;
+  }
+  await db.sql`
+    update site_pages_preformatted_messages
+    set title = ${title}, body = ${body}, updated_at = clock_timestamp()
+    where id = ${id}
+  `;
+}
+
+export async function destroyPreformattedMessage(db: Database, id: string): Promise<void> {
+  await db.sql`delete from site_pages_preformatted_messages where id = ${id}`;
+}
+
 export const room: Room = {
   key: "site-pages",
   mount(router, kit) {

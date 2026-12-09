@@ -30,6 +30,12 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/master_admin\/how_tos$/, () => "/admin/how-tos"],
   [/^\/master_admin\/how_tos\/new$/, () => "/admin/how-tos/new"],
   [/^\/master_admin\/how_tos\/([0-9a-z]{26})\/edit$/, (m) => `/admin/how-tos/${m[1] ?? ""}/edit`],
+  [/^\/master_admin\/preformatted_messages$/, () => "/admin/preformatted-messages"],
+  [/^\/master_admin\/preformatted_messages\/new$/, () => "/admin/preformatted-messages/new"],
+  [
+    /^\/master_admin\/preformatted_messages\/([0-9a-z]{26})\/edit$/,
+    (m) => `/admin/preformatted-messages/${m[1] ?? ""}/edit`,
+  ],
   [/^\/pictures$/, () => "/accounts/pictures"],
   [/^\/add_pictures$/, () => "/accounts/pictures?edit=1"],
   [/^\/tracking$/, () => "/notifications/tracking"],
