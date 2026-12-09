@@ -43,7 +43,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
-import { dropFeedback, feedbacksForAdmin } from "../survey/offers.tsx";
+import { answersForAdmin, dropAnswer, dropFeedback, feedbacksForAdmin } from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1713,6 +1713,81 @@ export const room: Room = {
       if (!gone) return c.notFound();
       await record(actor, "user-destroy", null, c.req.param("id"));
       return c.redirect(withNote("/admin/users", "User was successfully destroyed."), 303);
+    });
+
+    // Answers, as the old master admin Answers list: Id, User, the Question, its Answer and
+    // Comment, and Created at, with a Destroy that removes the answer. Newest first, 20 a page.
+    router.get("/answers", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await answersForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Answers</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Question</th>
+                  <th>Answer</th>
+                  <th>Comment</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>{short(a.id)}</td>
+                    <td>{who.get(a.personId) ?? ""}</td>
+                    <td>{a.question}</td>
+                    <td>{a.answer}</td>
+                    <td>{a.comment}</td>
+                    <td>{adminTime(a.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/answers/${a.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/answers" />
+        </>
+      );
+      return screen(c, kit, "Answers", body);
+    });
+
+    // Destroy on an answer removes it, as the old master admin Destroy did.
+    router.post("/answers/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropAnswer(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "answer-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
     });
   },
 };

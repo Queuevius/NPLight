@@ -49,6 +49,7 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/admin\/feedbacks$/, () => "/admin/feedback"],
   [/^\/admin\/button_images$/, () => "/admin/button-images"],
   [/^\/master_admin\/users$/, () => "/admin/users"],
+  [/^\/master_admin\/answers$/, () => "/admin/answers"],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],
   [/^\/wall$/, () => "/posts/wall"],

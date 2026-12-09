@@ -169,3 +169,51 @@ export async function dropFeedback(db: Database, id: string): Promise<boolean> {
   `;
   return rows.length > 0;
 }
+
+// One answer with everything the admin Answers list shows: who sent it, when, the question,
+// the chosen answer (if any) and the comment, as the old master admin Answers page showed.
+export type AdminAnswer = {
+  id: string;
+  personId: string;
+  at: Date;
+  question: string;
+  answer: string;
+  comment: string;
+};
+
+// Every answer, newest first, for the master admin Answers list.
+export async function answersForAdmin(db: Database): Promise<AdminAnswer[]> {
+  const rows = await db.sql<
+    {
+      id: string;
+      person_id: string;
+      created_at: Date;
+      question: string;
+      answer: string | null;
+      comment: string;
+    }[]
+  >`
+    select a.id, f.person_id, a.created_at, q.body as question, o.body as answer, a.comment
+    from survey_answers a
+    join survey_feedbacks f on f.id = a.feedback_id
+    join survey_questions q on q.id = a.question_id
+    left join survey_options o on o.id = a.option_id
+    order by a.created_at desc, a.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    at: r.created_at,
+    question: r.question,
+    answer: r.answer ?? "",
+    comment: r.comment,
+  }));
+}
+
+// Removes one answer, as the old master admin Destroy did.
+export async function dropAnswer(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_answers where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}

@@ -32,3 +32,16 @@ Each line: what was chosen, what else it could have been, and the file.
 - The data comes from the accounts room through usersForAdmin, userForAdmin and dropUser in
   src/rooms/accounts/offers.tsx; the admin room never touches those tables.
 - File: src/rooms/admin/offers.tsx (routes /users, /users/:id, /users/:id/destroy).
+
+## master_admin/answers/index
+
+- The old code was not in this folder, so the page was rebuilt from the sibling admin pages
+  (admin/users, admin/feedback) and the standard Rails admin list: columns Id, User, Question,
+  Answer, Comment, Created at, with a Destroy form and 20 a page. The old page may have had a
+  Show link and Edit/New buttons; those belong to the separate answers/show page, so they are
+  left out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users list; the sibling admin/feedback list only needs admin.
+- The data comes from the survey room through answersForAdmin and dropAnswer in
+  src/rooms/survey/offers.tsx; the admin room never touches those tables.
+- File: src/rooms/admin/offers.tsx (routes /answers, /answers/:id/destroy).
