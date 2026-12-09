@@ -39,6 +39,7 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
+import { impactById, impacts, removeImpact } from "../impacts/offers.tsx";
 import {
   feedbackById,
   feedbacks,
@@ -267,6 +268,10 @@ export const room: Room = {
                   <div class="meta">
                     The instructions each AI helper is given, every version kept.
                   </div>
+                </li>
+                <li>
+                  <a href="/admin/impacts">Impacts</a>
+                  <div class="meta">People's achievements and badges.</div>
                 </li>
               </>
             ) : null}
@@ -1416,6 +1421,136 @@ export const room: Room = {
       await removeFeedback(kit.db, f.id);
       await record(actor, "feedback-destroy", null, f.id);
       return c.redirect(withNote("/admin/feedbacks", "Feedback was successfully destroyed."), 303);
+    });
+
+    // The old master admin Impact list (dashboards/impact): every achievement or badge, 20 a
+    // page, with the person who earned it and a Destroy that removes it. The old page's exact
+    // columns were not in this repo, so the fields follow the Administrate default for an
+    // Impact: Id, Badge, Description, User, Created at, Updated at.
+    router.get("/impacts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await impacts(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((i) => i.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Impacts</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Badge</th>
+                  <th>Description</th>
+                  <th>User</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((i) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{short(i.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{i.badge}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{cut(i.description)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{who.get(i.personId) ?? ""}</a>
+                    </td>
+                    <td>{adminTime(i.at)}</td>
+                    <td>{adminTime(i.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/impacts/${i.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/impacts" />
+        </>
+      );
+      return screen(c, kit, "Impacts", body);
+    });
+
+    // One impact's page, as the old Administrate show page: Id, Badge, Description, User,
+    // Created at, Updated at, with a Destroy button.
+    router.get("/impacts/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const i = await impactById(kit.db, c.req.param("id"));
+      if (i === null) return c.notFound();
+      const who = await names([i.personId]);
+      const title = `Impact #${short(i.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/impacts">Impacts</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/impacts/${i.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(i.id))}
+            {field("Badge", i.badge)}
+            {field("Description", i.description)}
+            {field("User", who.get(i.personId) ?? "")}
+            {field("Created at", adminTime(i.at))}
+            {field("Updated at", adminTime(i.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on an impact removes the record and returns to the list.
+    router.post("/impacts/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const i = await impactById(kit.db, c.req.param("id"));
+      if (i === null) return c.notFound();
+      await removeImpact(kit.db, i.id);
+      await record(actor, "impact-destroy", null, i.id);
+      return c.redirect(withNote("/admin/impacts", "Impact was successfully destroyed."), 303);
     });
 
     // One questionnaire's page, as the old master admin show page: Id, Name, Description,

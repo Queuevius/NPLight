@@ -91,3 +91,19 @@ Each line: what was chosen, what else it could have been, and the file.
   src/old-addresses.ts; an old number finds the record the import copied (its ID comes from
   oldSiteId("questionnaire", number)). The copy's own address is /admin/questionnaires/:id
   (admin pages live under /admin/SECTION).
+
+## dashboards/impact
+
+- The old page is the Administrate index for Impact records: every achievement or badge, 20 a
+  page, with the person who earned it and a Destroy on each row. Here an Impact is an
+  impacts_items row, so the page reads it through new impacts, impactById and removeImpact
+  functions in src/rooms/impacts/offers.tsx (the room that owns the table) and shows the person
+  who earned it.
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for an Impact: Id, Badge, Description, User,
+  Created at, Updated at. A person may want to check the old dashboard for extra columns.
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/impacts is answered by a new line in src/old-addresses.ts, and the
+  copy's own address is /admin/impacts (admin pages live under /admin/SECTION). The show page's
+  old address /master_admin/impacts/:id is answered too, through the record's own id.
+- File: src/rooms/admin/offers.tsx.

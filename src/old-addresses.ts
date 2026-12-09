@@ -92,6 +92,8 @@ export const OLD_ADDRESSES: Swap[] = [
     one("token-ans-debate", (id) => `/admin/token_ans_debates/${id}/edit`),
   ],
   [/^\/master_admin\/feedbacks$/, () => "/admin/feedbacks"],
+  [/^\/master_admin\/impacts$/, () => "/admin/impacts"],
+  [/^\/master_admin\/impacts\/([0-9a-z]{26})$/, (m) => `/admin/impacts/${m[1] ?? ""}`],
   [/^\/master_admin\/feedbacks\/(\d+)$/, one("feedback", (id) => `/admin/feedbacks/${id}`)],
   [
     /^\/master_admin\/questionnaires\/(\d+)$/,
