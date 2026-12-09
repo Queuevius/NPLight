@@ -120,6 +120,25 @@ export async function personCredits(db: Database, personId: string): Promise<num
   return rows[0]?.credits ?? null;
 }
 
+// The guests (visitors) the old master_admin/guests dashboard listed: each visitor's ID, the
+// internet address of their last message, and the AI credits they have left. A guest is a
+// visitor seen in a chat, named by the ID kept in their browser or the old site's guest token.
+export type Guest = { id: string; ip: string; credits: number | null };
+
+export async function guests(db: Database): Promise<Guest[]> {
+  const rows = await db.sql<{ guest: string; ip: string | null; credits: number | null }[]>`
+    select coalesce(t.visitor_id, t.old_guest) as guest,
+      (select m.ip from assistants_messages m where m.thread_id = t.id
+        order by m.at desc, m.n desc limit 1) as ip,
+      (select c.credits from assistants_credits c
+        where c.holder = 'v' || coalesce(t.visitor_id, t.old_guest)) as credits
+    from assistants_threads t
+    where t.person_id is null and coalesce(t.visitor_id, t.old_guest) is not null
+    group by guest, ip, credits
+    order by guest`;
+  return rows.map((r) => ({ id: r.guest, ip: r.ip ?? "", credits: r.credits }));
+}
+
 // The active instructions for a helper, or a short stand-in when there are none yet.
 export async function instructionsFor(db: Database, helper: string): Promise<string> {
   const rows = await db.sql<{ body: string }[]>`

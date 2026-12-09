@@ -50,3 +50,25 @@ Each line: what was chosen, what else it could have been, and the file.
 - The old dashboard's columns are Post Type, Title, Deletions, Private, User, Disabled, Editing
   Disabled, Layering Disabled, with a search box, New post, Deleted Posts, Upload, Edit and
   Destroy, as the admin list has.
+
+## master_admin/guests/index
+
+- The old master_admin/guests dashboard is the Administrate Guests list: columns Id and Ip, a
+  "Remaining Tokens" column added by the old view, a search box, a New guest button, Edit and
+  Destroy per row, and Prev/Next pages. Built as a plain admin list at /admin/master-guests in
+  src/rooms/admin/offers.tsx, gated to master admins (admin.master-open), reusing the plain list
+  layout of the admin pages.
+- The old address /master_admin/guests maps to /admin/master-guests in src/old-addresses.ts.
+- The old site kept a guests table (id, fingerprint, ip, last_ip, user_agent, uuid, created_at,
+  updated_at) with its own AI tokens. This copy keeps no such table: a guest is a visitor the AI
+  helper saw, named by the ID in their browser (assistants_threads.visitor_id) or the old site's
+  guest token (assistants_threads.old_guest). The data lives in the assistants room, so
+  assistants/offers.tsx gained a `guests` function returning each guest's ID, the internet
+  address of their last message and their credits (assistants_credits holder v<id>), called from
+  the admin room (a room may only touch its own tables).
+- The old dashboard's New guest, Edit and Destroy buttons were left out: a guest here is a
+  visitor seen in a chat, not a record an admin makes, edits or destroys, and the old form only
+  held an ip. The columns, the search box and the pages were kept. The old fingerprint, last_ip,
+  user_agent, created_at and updated_at columns were left out too: this copy keeps none of them.
+- The old "Remaining Tokens" cell showed N/A when a guest had no tokens line; this copy shows
+  N/A the same way.

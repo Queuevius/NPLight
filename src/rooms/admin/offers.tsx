@@ -36,6 +36,7 @@ import {
 } from "../posts/offers.tsx";
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { guests } from "../assistants/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -238,6 +239,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/faqs">FAQs</a>
                   <div class="meta">The questions and answers on the FAQs page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/guests">Guests</a>
+                  <div class="meta">The visitors the AI helper saw, and their credits.</div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -458,6 +463,76 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin.master-open")) return c.notFound();
       return postsList(c, actor, "/admin/master-posts");
+    });
+
+    // The master admin Guests list, as the old master_admin/guests dashboard: the guests
+    // (visitors) the AI helper saw, with their ID, the internet address of their last message
+    // and the AI credits they have left, a search box and Prev/Next pages.
+    router.get("/master-guests", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const page = pageOf(c);
+      const all = (await guests(kit.db)).filter(
+        (g) => search === "" || g.id.toLowerCase().includes(search) || g.ip.includes(search),
+      );
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const link = (p: number) => {
+        const q = new URLSearchParams();
+        if (search !== "") q.set("search", search);
+        if (p > 1) q.set("page", String(p));
+        const s = q.toString();
+        return s === "" ? "/admin/master-guests" : `/admin/master-guests?${s}`;
+      };
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>Guests</h1>
+            <form class="admin-search" method="get" action="/admin/master-guests" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search Guests"
+              />
+              {search === "" ? null : <a href="/admin/master-guests">Clear search</a>}
+            </form>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Ip</th>
+                  <th>Remaining Tokens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((g) => (
+                  <tr>
+                    <td>{short(g.id)}</td>
+                    <td>{g.ip}</td>
+                    <td>{g.credits === null ? "N/A" : String(g.credits)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="row">
+            {page > 1 ? <a href={link(page - 1)}>{ARROWS[2]} Prev</a> : null}
+            {page > 1 || all.length > page * 20 ? <span>{page}</span> : null}
+            {all.length > page * 20 ? <a href={link(page + 1)}>Next {ARROWS[3]}</a> : null}
+          </p>
+        </>
+      );
+      return screen(c, kit, "Guests", body);
     });
 
     // The New and Edit forms, as the old admin form: Content, User, Post type, the three
