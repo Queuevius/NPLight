@@ -3,6 +3,7 @@
 // list. Open to everyone, signed in or not.
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
@@ -27,12 +28,51 @@ const PAGES: [string, string, string, boolean][] = [
 
 type Faq = { id: string; question: string; answer: string; created_at: Date };
 
+type HowTo = { id: string; title: string; body: string; created_at: Date };
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
 }
 
 const PICTURES = ["logo", "founder", "engineer", "lotte", "florence"];
+
+// The How Tos page's entries, kept here because they are site content like the FAQs. The
+// master admin list in the admin room reads and writes them through these functions.
+export async function howTos(db: Database): Promise<HowTo[]> {
+  return db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_how_tos order by created_at, id limit 500
+  `;
+}
+
+export async function howToById(db: Database, id: string): Promise<HowTo | null> {
+  const rows = await db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_how_tos where id = ${id} limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function saveHowTo(
+  db: Database,
+  id: string | null,
+  title: string,
+  body: string,
+): Promise<void> {
+  if (id === null) {
+    await db.sql`
+      insert into site_pages_how_tos (id, title, body) values (${newId()}, ${title}, ${body})
+    `;
+    return;
+  }
+  await db.sql`
+    update site_pages_how_tos set title = ${title}, body = ${body}, updated_at = clock_timestamp()
+    where id = ${id}
+  `;
+}
+
+export async function destroyHowTo(db: Database, id: string): Promise<void> {
+  await db.sql`delete from site_pages_how_tos where id = ${id}`;
+}
 
 export const room: Room = {
   key: "site-pages",

@@ -42,3 +42,16 @@ new webhooks_api_settings table) because the data belongs to that room. The old 
 read @logging_enabled but the view never showed it, so nothing is shown for it. The old
 navigation had a "Webhooks" link, so I added one to the Master Admin Area list. The old address
 /master_admin/webhooks opens it here.
+
+## dashboards/how_to
+
+The old page is the Administrate list of How Tos: Id, Title, Body, Created at, with New, Edit
+and Destroy, and a New/Edit form with Title and Body. I put the page in src/rooms/admin/offers.tsx
+(routes /how-tos, /how-tos/new, /how-tos/:id/edit, and the POSTs) since that room holds the other
+master admin pages, and kept the entries themselves in the site-pages room
+(src/rooms/site-pages/offers.tsx, functions howTos, howToById, saveHowTo, destroyHowTo, with a new
+site_pages_how_tos table) because they are site content like the FAQs. The old address
+/master_admin/how_tos opens it here, and a "How Tos" link was added to the Master Admin Area list.
+The old HowTo model's exact columns were not in this copy; I used Title and Body, the same shape
+as the FAQs dashboard. If the old model had more columns (a video or a link), those would need
+adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/old-addresses.ts.

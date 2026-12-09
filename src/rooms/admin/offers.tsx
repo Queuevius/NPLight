@@ -7,6 +7,8 @@ import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
+import { toPostHtml } from "../../core/post-text/offers.ts";
+import { isId } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
@@ -37,6 +39,7 @@ import {
 import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { receivingEnabled, setReceivingEnabled } from "../webhooks-api/offers.tsx";
+import { destroyHowTo, howToById, howTos, saveHowTo } from "../site-pages/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -239,6 +242,10 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/faqs">FAQs</a>
                   <div class="meta">The questions and answers on the FAQs page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/how_tos">How Tos</a>
+                  <div class="meta">The how-to entries on the How Tos page.</div>
                 </li>
                 <li>
                   <a href="/master_admin/flags">Flags</a>
@@ -1345,6 +1352,135 @@ export const room: Room = {
       const form = await c.req.parseBody();
       await setReceivingEnabled(kit.db, form.receiving_enabled === "yes");
       return c.redirect(withNote("/admin/webhooks", "Webhook settings updated."), 303);
+    });
+
+    // The old master admin How Tos list: Id, Title, Body, Created at, with New, Edit, Destroy.
+    // The entries themselves are site content, kept by the site-pages room.
+    const howToForm = (h: { id: string; title: string; body: string } | null) => (
+      <form method="post" action={h === null ? "/admin/how-tos" : `/admin/how-tos/${h.id}`}>
+        <Field label="Title" name="title" value={h?.title ?? ""} />
+        <label>Body</label>
+        <PostTextBox html={h?.body ?? ""} />
+        <button class="button button-main" type="submit">
+          {h === null ? "Create How to" : "Update How to"}
+        </button>
+      </form>
+    );
+    router.get("/how-tos", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const rows = await howTos(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>How Tos</h1>
+            <a class="button button-main" href="/master_admin/how_tos/new">
+              New how to
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Id</th>
+                <th>Title</th>
+                <th>Body</th>
+                <th>Created at</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((h) => (
+                <tr>
+                  <td>{short(h.id)}</td>
+                  <td>{h.title.length > 50 ? h.title.slice(0, 50) + "..." : h.title}</td>
+                  <td>{cut(h.body)}</td>
+                  <td>{adminTime(h.created_at)}</td>
+                  <td>
+                    <a href={`/admin/how-tos/${h.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/admin/how-tos/${h.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "How Tos", body);
+    });
+    router.get("/how-tos/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/how_tos">How Tos</a>
+          </p>
+          <h1>New How to</h1>
+          {howToForm(null)}
+        </>
+      );
+      return screen(c, kit, "New How to", body);
+    });
+    router.get("/how-tos/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const h = await howToById(kit.db, id);
+      if (h === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/how_tos">How Tos</a>
+          </p>
+          <h1>Edit How to #{short(h.id)}</h1>
+          {howToForm(h)}
+        </>
+      );
+      return screen(c, kit, "Edit How to", body);
+    });
+    const saveHowToForm = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const form = await c.req.parseBody();
+      const title = (typeof form.title === "string" ? form.title : "").trim().slice(0, 2000);
+      const raw = (typeof form.body === "string" ? form.body : "").trim();
+      const back = (note: string) => c.redirect(withNote("/admin/how-tos", note), 303);
+      if (title === "" || raw === "") return back("Title and Body can't be blank");
+      const checked = await kit.doorIn.takeIn(raw + " " + title, "site");
+      if (!checked.ok) return back("That content is not allowed.");
+      await saveHowTo(kit.db, id, title, toPostHtml(raw));
+      return back(
+        id === null ? "How to was successfully created." : "How to was successfully updated.",
+      );
+    };
+    router.post("/how-tos", (c) => saveHowToForm(c, null));
+    router.post("/how-tos/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveHowToForm(c, id) : c.notFound();
+    });
+    router.post("/how-tos/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await destroyHowTo(kit.db, id);
+      return c.redirect(withNote("/admin/how-tos", "How to was successfully destroyed."), 303);
     });
   },
 };
