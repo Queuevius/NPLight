@@ -18,3 +18,18 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## admin/deletions/show
+
+- The old page is the Administrate show page for a Deletion record: Id, Deletable, Reason, User,
+  Created at, Updated at, with Edit and Destroy buttons. Here a Deletion is a posts_deletions
+  row, so the page reads it through a new deletionById function in src/rooms/posts/offers.tsx
+  (the room that owns the table) and shows the post it deleted as the Deletable link.
+- The old site's Edit button goes to the deletion's edit form and Destroy deletes the record and
+  returns to the deletions list. This copy has neither the edit page nor the deletions list
+  (only the show page is in the page list), so Edit points at /admin/deletions/:id/edit, which
+  is not built yet, and Destroy returns to the Admin Area with the old notice. Could have left
+  the Edit button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /admin/deletions/:id is answered by a new line in src/old-addresses.ts; an old
+  number finds the record the import copied (its ID comes from oldSiteId("deletion", number)).

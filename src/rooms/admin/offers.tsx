@@ -20,12 +20,14 @@ import {
   adminSave,
   commentById,
   deleteTree,
+  deletionById,
   deletionsOf,
   destroyTree,
   oldTypeOf,
   postById,
   postTitled,
   removeComment,
+  removeDeletion,
   restoreTree,
   showOlderText,
   setSwitches,
@@ -1033,6 +1035,71 @@ export const room: Room = {
       else await deleteTree(kit.db, post, post.ownerId === "" ? by : post.ownerId);
       return true;
     };
+
+    // One deletion record's page, as the old admin show page: Id, Deletable, Reason, User,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/deletions/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const d = await deletionById(kit.db, c.req.param("id"));
+      if (d === null) return c.notFound();
+      const post = await adminPost(kit.db, d.postId);
+      const who = await names([d.personId]);
+      const title = `Deletion #${short(d.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/deletions">Deletions</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/deletions/${d.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/deletions/${d.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(d.id))}
+            {field(
+              "Deletable",
+              post === null ? "" : <a href={`/admin/posts/${post.number}`}>{post.title}</a>,
+            )}
+            {field("Reason", d.reason)}
+            {field("User", who.get(d.personId) ?? "")}
+            {field("Created at", adminTime(d.at))}
+            {field("Updated at", adminTime(d.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a deletion record removes the record itself (the post stays deleted).
+    router.post("/deletions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const d = await deletionById(kit.db, c.req.param("id"));
+      if (d === null) return c.notFound();
+      const post = await adminPost(kit.db, d.postId);
+      await removeDeletion(kit.db, d.id);
+      await record(actor, "deletion-destroy", post, d.id);
+      return c.redirect(withNote("/admin", "Deletion was successfully destroyed."), 303);
+    });
 
     // Deletion Requests, as the old admin list: Id, Post Version, Reason, Version Author (the
     // old heading; it shows who asked), a look at the version, and a Destroy that deletes it.

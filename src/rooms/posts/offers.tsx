@@ -2254,6 +2254,34 @@ export async function deletionsOf(
   return rows.map((r) => ({ personId: r.person_id, reason: r.reason }));
 }
 
+// One deletion record by its ID, with the post it deleted, for the admin show page.
+export type Deletion = {
+  id: string;
+  postId: string;
+  personId: string;
+  reason: string;
+  at: Date;
+};
+
+export async function deletionById(db: Database, id: string): Promise<Deletion | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<
+    { id: string; post_id: string; person_id: string; reason: string; at: Date }[]
+  >`
+    select id, post_id, person_id, reason, at from posts_deletions where id = ${id}
+  `;
+  const r = rows[0];
+  return r === undefined
+    ? null
+    : { id: r.id, postId: r.post_id, personId: r.person_id, reason: r.reason, at: r.at };
+}
+
+// Removes one deletion record, as the old admin Destroy on a Deletion did. The post it
+// recorded stays as it is.
+export async function removeDeletion(db: Database, id: string): Promise<void> {
+  await db.sql`delete from posts_deletions where id = ${id}`;
+}
+
 // A post's long ID and every post under it (problems, ideas, layers), deleted or not.
 async function treeOf(db: Database, id: string): Promise<string[]> {
   const rows = await db.sql<{ id: string }[]>`

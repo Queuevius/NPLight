@@ -137,7 +137,7 @@ area, top to bottom.
 - admin/users/new | /admin/users/new | to do | - | - | -
 - admin/users/edit | /admin/users/:id/edit | to do | - | - | -
 - admin/users/user_history | /admin/users/:id/user_history | to do | - | - | -
-- admin/deletions/show | /admin/deletions/:id | to do | - | - | -
+- admin/deletions/show | /admin/deletions/:id | look over | /admin/deletions/:id | admin-deletions-show | -
 - admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
 - admin/answers/index | /admin/answers | to do | - | - | -
 - admin/answers/show | /admin/answers/:id | to do | - | - | -
