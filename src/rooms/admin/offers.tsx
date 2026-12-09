@@ -8,7 +8,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { dropInvite, everyone, invites, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -1148,6 +1148,114 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // Invitations, as the old admin list: Email, Invited by, Created at, and a Destroy that
+    // removes the invitation waiting to become an account.
+    router.get("/invitations", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await invites(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.invitedBy));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Invitations</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Invited by</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>{a.email}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>
+                        {who.get(a.invitedBy) ?? ""}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>
+                        {adminTime(a.madeAt)}
+                      </a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/invitations/${encodeURIComponent(a.email)}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/invitations" />
+        </>
+      );
+      return screen(c, kit, "Invitations", body);
+    });
+
+    router.get("/invitations/:email", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const email = c.req.param("email");
+      const found = (await invites(kit.db)).find((a) => a.email === email);
+      if (found === undefined) return c.notFound();
+      const who = await names([found.invitedBy]);
+      const title = `Invitation #${short(found.email)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/invitations">Invitations</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("Email", found.email)}
+            {field("Invited by", who.get(found.invitedBy) ?? "")}
+            {field("Created at", adminTime(found.madeAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.post("/invitations/:email/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const email = c.req.param("email");
+      const gone = await dropInvite(kit.db, email);
+      if (!gone) return c.notFound();
+      await record(actor, "invitation-destroy", null, email);
+      return c.redirect(
+        withNote("/admin/invitations", "Invitation was successfully destroyed."),
         303,
       );
     });

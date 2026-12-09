@@ -886,6 +886,29 @@ export async function canInvite(db: Database, personId: string | null): Promise<
   return rows.length > 0;
 }
 
+// One invitation waiting to become an account, as the old admin Invitations list showed it.
+export type Invite = {
+  email: string;
+  invitedBy: string;
+  madeAt: Date;
+};
+
+// Every invitation waiting to become an account, newest first, as the old admin list showed.
+export async function invites(db: Database): Promise<Invite[]> {
+  const rows = await db.sql<{ email: string; invited_by: string; made_at: Date }[]>`
+    select email, invited_by, made_at from accounts_invites order by made_at desc, email asc
+  `;
+  return rows.map((r) => ({ email: r.email, invitedBy: r.invited_by, madeAt: r.made_at }));
+}
+
+// Removes one invitation by its email, as the old admin Destroy did.
+export async function dropInvite(db: Database, email: string): Promise<boolean> {
+  const rows = await db.sql`
+    delete from accounts_invites where email = ${email} returning email
+  `;
+  return rows.length > 0;
+}
+
 export const room: Room = {
   key: "accounts",
   mount(router, kit) {
