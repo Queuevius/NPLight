@@ -63,6 +63,48 @@ export async function removeFeedback(db: Database, id: string): Promise<boolean>
   return rows.length > 0;
 }
 
+// One questionnaire, as the old site's master admin Questionnaires pages keep it: a named set
+// of survey questions.
+export type AdminQuestionnaire = {
+  id: string;
+  name: string;
+  description: string;
+  at: Date;
+  updatedAt: Date;
+};
+
+// One questionnaire by its id, or null.
+export async function questionnaireById(
+  db: Database,
+  id: string,
+): Promise<AdminQuestionnaire | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<
+    { id: string; name: string; description: string; created_at: Date; updated_at: Date }[]
+  >`
+    select id, name, description, created_at, updated_at
+    from survey_questionnaires where id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    at: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+// Removes one questionnaire. True when a record was there to remove.
+export async function removeQuestionnaire(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_questionnaires where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
 export const room: Room = {
   key: "survey",
   mount(router, kit) {

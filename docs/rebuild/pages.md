@@ -177,7 +177,7 @@ area, top to bottom.
 - master_admin/answers/show | /master_admin/answers/:id | to do | - | - | -
 - master_admin/guests/index | /master_admin/guests | to do | - | - | -
 - master_admin/guests/show | /master_admin/guests/:id | to do | - | - | -
-- master_admin/questionnaires/show | /master_admin/questionnaires/:id | to do | - | - | -
+- master_admin/questionnaires/show | /master_admin/questionnaires/:id | look over | /admin/questionnaires/:id | master-admin-questionnaires-show | -
 - master_admin/admin_histories/show | /master_admin/admin_histories/:id | to do | - | - | -
 - master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | to do | - | - | -
 - master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -

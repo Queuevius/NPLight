@@ -39,7 +39,13 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
-import { feedbackById, feedbacks, removeFeedback } from "../survey/offers.tsx";
+import {
+  feedbackById,
+  feedbacks,
+  questionnaireById,
+  removeFeedback,
+  removeQuestionnaire,
+} from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1410,6 +1416,64 @@ export const room: Room = {
       await removeFeedback(kit.db, f.id);
       await record(actor, "feedback-destroy", null, f.id);
       return c.redirect(withNote("/admin/feedbacks", "Feedback was successfully destroyed."), 303);
+    });
+
+    // One questionnaire's page, as the old master admin show page: Id, Name, Description,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/questionnaires/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const q = await questionnaireById(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      const title = `Questionnaire #${short(q.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/questionnaires/${q.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/questionnaires/${q.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(q.id))}
+            {field("Name", q.name)}
+            {field("Description", q.description)}
+            {field("Created at", adminTime(q.at))}
+            {field("Updated at", adminTime(q.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a questionnaire removes the record itself.
+    router.post("/questionnaires/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const q = await questionnaireById(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      await removeQuestionnaire(kit.db, q.id);
+      await record(actor, "questionnaire-destroy", null, q.id);
+      return c.redirect(withNote("/admin", "Questionnaire was successfully destroyed."), 303);
     });
 
     // The old admin TokenAnsDebate pages (dashboards/token_ans_debate): the answers to

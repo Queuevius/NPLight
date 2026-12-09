@@ -69,3 +69,25 @@ Each line: what was chosen, what else it could have been, and the file.
   (admin pages live under /admin/SECTION). The show page's old address
   /master_admin/feedbacks/:id is answered too, through oldSiteId("feedback", number).
 - File: src/rooms/admin/offers.tsx.
+
+## master_admin/questionnaires/show
+
+- The old page is the Administrate show page for a Questionnaire record: Id, Name, Description,
+  Created at, Updated at, with Edit and Destroy buttons. This copy had no questionnaire table,
+  so one was added to the survey room (survey_questionnaires), which already keeps the survey
+  questions, and the page reads it through new questionnaireById and removeQuestionnaire
+  functions in src/rooms/survey/offers.tsx (the room that owns the table).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a Questionnaire: Id, Name, Description, Created
+  at, Updated at. A person may want to check the old dashboard for extra columns (the old site's
+  Questionnaire may have had questions or a survey link, which this copy's table does not keep).
+- The old site's Edit button goes to the questionnaire's edit form and Destroy deletes the
+  record and returns to the list. This copy has neither the edit page nor the list (only the
+  show page is in the page list), so Edit points at /admin/questionnaires/:id/edit, which is not
+  built yet, and Destroy returns to the Master Admin Area with the old notice. Could have left
+  the Edit button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /master_admin/questionnaires/:id is answered by a new line in
+  src/old-addresses.ts; an old number finds the record the import copied (its ID comes from
+  oldSiteId("questionnaire", number)). The copy's own address is /admin/questionnaires/:id
+  (admin pages live under /admin/SECTION).
