@@ -8,7 +8,14 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import {
+  dropUser,
+  everyone,
+  nameOf,
+  screen,
+  userForAdmin,
+  usersForAdmin,
+} from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -1579,6 +1586,133 @@ export const room: Room = {
         withNote("/admin/button-images", "Button image was successfully destroyed."),
         303,
       );
+    });
+
+    // Users, as the old master admin Users list: Id, Name, Email, Level and Created at, with
+    // Edit and Destroy on each row and a New user button. Newest first, 20 a page.
+    router.get("/users", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await usersForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Users</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Level</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((u) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{short(u.personId)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.email}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.level}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{adminTime(u.joinedAt)}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/users/${u.personId}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/users" />
+        </>
+      );
+      return screen(c, kit, "Users", body);
+    });
+
+    // One person's page: Id, Name, Email, Level and Created at, with Edit and Destroy.
+    router.get("/users/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const u = await userForAdmin(kit.db, c.req.param("id"));
+      if (u === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/users">Users</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {u.name}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/users/${u.personId}/edit`}>
+                  Edit {u.name}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/users/${u.personId}/destroy`}
+                  onsubmit="return confirm('Are you sure you want to delete this?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(u.personId))}
+            {field("Name", u.name)}
+            {field("Email", u.email)}
+            {field("Level", u.level)}
+            {field("Created at", adminTime(u.joinedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${u.name}`, body);
+    });
+
+    // Destroy removes the person, as the old admin Destroy did.
+    router.post("/users/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropUser(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "user-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/users", "User was successfully destroyed."), 303);
     });
   },
 };

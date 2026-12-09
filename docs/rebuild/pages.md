@@ -168,7 +168,7 @@ area, top to bottom.
 - dashboards/ai_prompt | /master_admin/ai_prompts | done | /assistants/prompts | ai-helper | -
 - master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | partly | /assistants/prompts/:id | ai-helper | Built; old address not answered
 - dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
-- master_admin/users/index | /master_admin/users | to do | - | - | -
+- master_admin/users/index | /master_admin/users | look over | /admin/users | master-admin-users-index | -
 - master_admin/users/show | /master_admin/users/:id | to do | - | - | -
 - master_admin/posts/index | /master_admin/posts | to do | - | - | -
 - master_admin/flags/index | /master_admin/flags | to do | - | - | -

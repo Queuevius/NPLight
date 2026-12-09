@@ -18,3 +18,17 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## master_admin/users/index
+
+- The old code was not in this folder, so the page was rebuilt from the sibling admin pages
+  (admin/posts, admin/button-images) and the standard Rails admin list: columns Id, Name,
+  Email, Level, Created at, each row linking to the person's page, with a Destroy form and
+  20 a page. The old page may have had Edit and New user buttons; those belong to the separate
+  users/edit and users/new pages, so they are left out here.
+- Destroy marks the account gone (deleted_at), the same way a person deletes their own account
+  here, rather than a hard delete: other rooms' tables point at the person, so a hard delete
+  would fail. Gone people drop off the list.
+- The data comes from the accounts room through usersForAdmin, userForAdmin and dropUser in
+  src/rooms/accounts/offers.tsx; the admin room never touches those tables.
+- File: src/rooms/admin/offers.tsx (routes /users, /users/:id, /users/:id/destroy).
