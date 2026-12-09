@@ -81,6 +81,16 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
   [/^\/admin\/deletions\/(\d+)$/, one("deletion", (id) => `/admin/deletions/${id}`)],
   [/^\/admin\/blocked_ips\/(\d+)$/, one("blocked-ip", (id) => `/admin/blocked_ips/${id}`)],
+  [/^\/admin\/token_ans_debates$/, () => "/admin/token_ans_debates"],
+  [/^\/admin\/token_ans_debates\/new$/, () => "/admin/token_ans_debates/new"],
+  [
+    /^\/admin\/token_ans_debates\/(\d+)$/,
+    one("token-ans-debate", (id) => `/admin/token_ans_debates/${id}`),
+  ],
+  [
+    /^\/admin\/token_ans_debates\/(\d+)\/edit$/,
+    one("token-ans-debate", (id) => `/admin/token_ans_debates/${id}/edit`),
+  ],
   [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
   [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],

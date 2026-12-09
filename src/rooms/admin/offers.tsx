@@ -7,7 +7,7 @@ import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
-import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
+import { Button, Check, Field, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
@@ -43,6 +43,15 @@ import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
 import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  TOKEN_NAMES,
+  addReply,
+  allReplies,
+  removeReply,
+  replyById,
+  writeReply,
+  type AdminReply,
+} from "../tokens/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -214,6 +223,10 @@ export const room: Room = {
             <li>
               <a href="/admin/deletion_requests">Deletion Requests</a>
               <div class="meta">Asks to delete an old version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/token_ans_debates">Token Ans Debates</a>
+              <div class="meta">Answers to questions and arguments in debates.</div>
             </li>
             <li>
               <a href="/moderation/words">Banned Terms</a>
@@ -1274,6 +1287,281 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // The old admin TokenAnsDebate pages (dashboards/token_ans_debate): the answers to
+    // questions and the arguments in debates, each with the token it answers, the person and
+    // the post. The old list showed Content, Post token, User and Post, 20 a page.
+    const replyTitle = (r: AdminReply) => `TokenAnsDebate #${short(r.id)}`;
+    const replyForm = async (
+      c: Context,
+      r: AdminReply | null,
+      v: { body: string; side: string; personId: string; tokenId: string },
+      problem = "",
+    ) => {
+      const people = await everyone(kit.db);
+      const heading = r === null ? "New TokenAnsDebate" : `Edit ${replyTitle(r)}`;
+      const action =
+        r === null ? "/admin/token_ans_debates/new" : `/admin/token_ans_debates/${r.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/token_ans_debates">Token Ans Debates</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {r === null ? null : (
+              <a class="button button-main" href={`/admin/token_ans_debates/${r.id}`}>
+                Show {replyTitle(r)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this token ans debate from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <TextArea label="Content" name="content" value={v.body} />
+            <Select
+              label="User"
+              name="user"
+              value={v.personId}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Select
+              label="Debate type"
+              name="debate_type"
+              value={v.side}
+              choices={[
+                { value: "", label: "" },
+                { value: "answer", label: "answer" },
+                { value: "for", label: "for" },
+                { value: "neutral", label: "neutral" },
+                { value: "against", label: "against" },
+              ]}
+            />
+            <Field label="Post token" name="post_token" value={v.tokenId} />
+            <Button label={r === null ? "Create TokenAnsDebate" : "Update TokenAnsDebate"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/token_ans_debates", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await allReplies(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((r) => r.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Token Ans Debates</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/token_ans_debates/new">
+                New token ans debate
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Content</th>
+                  <th>Post token</th>
+                  <th>User</th>
+                  <th>Post</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{cut(r.body)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>
+                        {`${TOKEN_NAMES[r.tokenKind]} #${short(r.tokenId)}`}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{who.get(r.personId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{short(r.postId)}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/token_ans_debates/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/token_ans_debates" />
+        </>
+      );
+      return screen(c, kit, "Token Ans Debates", body);
+    });
+
+    router.get("/token_ans_debates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return replyForm(c, null, { body: "", side: "", personId: "", tokenId: "" });
+    });
+
+    router.post("/token_ans_debates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        side: typeof form["debate_type"] === "string" ? form["debate_type"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+        tokenId: typeof form["post_token"] === "string" ? form["post_token"] : "",
+      };
+      if (v.personId === "" || (await nameOf(kit.db, v.personId)) === null)
+        return replyForm(c, null, v, "User must exist");
+      const made = await addReply(kit.db, v.tokenId, v.personId, v.side, v.body);
+      if (made === null) return replyForm(c, null, v, "Post token must exist");
+      await record(actor, "token-ans-debate-create", null, made);
+      return c.redirect(
+        withNote("/admin/token_ans_debates", "TokenAnsDebate was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/token_ans_debates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const who = await names([r.personId]);
+      const post = await adminPost(kit.db, r.postId);
+      const title = replyTitle(r);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/token_ans_debates">Token Ans Debates</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/token_ans_debates/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/token_ans_debates/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Content", <PostText html={r.body} />)}
+            {field(
+              "Post token",
+              <a href={`/tokens/${r.tokenId}`}>
+                {`${TOKEN_NAMES[r.tokenKind]} #${short(r.tokenId)}`}
+              </a>,
+            )}
+            {field("User", who.get(r.personId) ?? "")}
+            {field(
+              "Post",
+              post === null ? "" : <a href={`/admin/posts/${post.number}`}>{post.title}</a>,
+            )}
+            {field("Likes", String(r.ups))}
+            {field("Flags", String(r.downs))}
+            {field("Id", short(r.id))}
+            {field("Debate type", r.side)}
+            {field("Created at", adminTime(r.at))}
+            {field("Updated at", adminTime(r.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/token_ans_debates/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      return replyForm(c, r, {
+        body: r.body,
+        side: r.side,
+        personId: r.personId,
+        tokenId: r.tokenId,
+      });
+    });
+
+    router.post("/token_ans_debates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        side: typeof form["debate_type"] === "string" ? form["debate_type"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+        tokenId: typeof form["post_token"] === "string" ? form["post_token"] : "",
+      };
+      if (v.personId === "" || (await nameOf(kit.db, v.personId)) === null)
+        return replyForm(c, r, v, "User must exist");
+      await writeReply(kit.db, r.id, v.body);
+      await record(actor, "token-ans-debate-update", null, r.id);
+      return c.redirect(
+        withNote(`/admin/token_ans_debates/${r.id}`, "TokenAnsDebate was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/token_ans_debates/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      await removeReply(kit.db, r.id);
+      await record(actor, "token-ans-debate-destroy", null, r.id);
+      return c.redirect(
+        withNote("/admin/token_ans_debates", "TokenAnsDebate was successfully destroyed."),
         303,
       );
     });

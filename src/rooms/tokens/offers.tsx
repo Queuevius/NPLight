@@ -409,3 +409,103 @@ export async function newToken(
   `;
   return id;
 }
+
+// One answer or debate argument, as the old admin TokenAnsDebate page showed it: the words,
+// the token it answers, the person, the post, and its votes.
+export type AdminReply = {
+  id: string;
+  tokenId: string;
+  tokenKind: TokenKind;
+  postId: string;
+  personId: string;
+  side: string;
+  body: string;
+  ups: number;
+  downs: number;
+  at: Date;
+};
+
+type AdminReplyRow = {
+  id: string;
+  token_id: string;
+  kind: string;
+  post_id: string;
+  person_id: string;
+  side: string;
+  body: string;
+  ups: number;
+  downs: number;
+  at: Date;
+};
+
+function adminReplyFromRow(r: AdminReplyRow): AdminReply {
+  return {
+    id: r.id,
+    tokenId: r.token_id,
+    tokenKind: (TOKEN_KINDS as readonly string[]).includes(r.kind) ? (r.kind as TokenKind) : "note",
+    postId: r.post_id,
+    personId: r.person_id,
+    side: r.side,
+    body: r.body,
+    ups: r.ups,
+    downs: r.downs,
+    at: r.at,
+  };
+}
+
+// Every answer and debate argument, newest first, for the admin list. The old admin page
+// listed them 20 a page; the caller cuts the page it wants.
+export async function allReplies(db: Database): Promise<AdminReply[]> {
+  const rows = await db.sql<AdminReplyRow[]>`
+    select r.id, r.token_id, t.kind, t.post_id, r.person_id, r.side, r.body,
+      (select count(*)::int from tokens_votes v where v.reply_id = r.id and v.up = true) as ups,
+      (select count(*)::int from tokens_votes v where v.reply_id = r.id and v.up = false) as downs,
+      r.at
+    from tokens_replies r join tokens_tokens t on t.id = r.token_id
+    order by r.at desc, r.id
+  `;
+  return rows.map(adminReplyFromRow);
+}
+
+// One answer or debate argument by its ID, for the admin show and edit pages.
+export async function replyById(db: Database, id: string): Promise<AdminReply | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<AdminReplyRow[]>`
+    select r.id, r.token_id, t.kind, t.post_id, r.person_id, r.side, r.body,
+      (select count(*)::int from tokens_votes v where v.reply_id = r.id and v.up = true) as ups,
+      (select count(*)::int from tokens_votes v where v.reply_id = r.id and v.up = false) as downs,
+      r.at
+    from tokens_replies r join tokens_tokens t on t.id = r.token_id
+    where r.id = ${id}
+  `;
+  const row = rows[0];
+  return row === undefined ? null : adminReplyFromRow(row);
+}
+
+// Changes the words of an answer or argument, as the old admin edit form did.
+export async function writeReply(db: Database, id: string, body: string): Promise<void> {
+  await db.sql`update tokens_replies set body = ${body} where id = ${id}`;
+}
+
+// Removes an answer or debate argument, as the old admin Destroy did.
+export async function removeReply(db: Database, id: string): Promise<void> {
+  await db.sql`delete from tokens_replies where id = ${id}`;
+}
+
+// Adds an answer or debate argument, as the old admin New form did. Gives back its ID, or
+// null when the token it answers is not there.
+export async function addReply(
+  db: Database,
+  tokenId: string,
+  personId: string,
+  side: string,
+  body: string,
+): Promise<string | null> {
+  if ((await tokenById(db, tokenId)) === null) return null;
+  const id = newId();
+  await db.sql`
+    insert into tokens_replies (id, token_id, person_id, side, body)
+    values (${id}, ${tokenId}, ${personId}, ${side}, ${body})
+  `;
+  return id;
+}

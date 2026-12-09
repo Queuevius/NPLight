@@ -152,7 +152,7 @@ area, top to bottom.
 - dashboards/notification | /admin/notifications | to do | - | - | -
 - dashboards/post_version | /admin/post_versions | to do | - | - | -
 - dashboards/post_token | /admin/post_tokens | to do | - | - | -
-- dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
+- dashboards/token_ans_debate | /admin/token_ans_debates | look over | - | - | -
 - dashboards/connection | /admin/connections | to do | - | - | -
 - dashboards/user_gig | /admin/user_gigs | to do | - | - | -
 - dashboards/invitation | /admin/invitations | to do | - | - | -
