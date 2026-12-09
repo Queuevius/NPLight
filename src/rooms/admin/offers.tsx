@@ -34,7 +34,7 @@ import {
   type Linked,
   type PostType,
 } from "../posts/offers.tsx";
-import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
+import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
@@ -238,6 +238,12 @@ export const room: Room = {
                 <li>
                   <a href="/master_admin/faqs">FAQs</a>
                   <div class="meta">The questions and answers on the FAQs page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/flags">Flags</a>
+                  <div class="meta">
+                    What people flagged, with a look at it and a Destroy button.
+                  </div>
                 </li>
                 <li>
                   <a href="/assistants/prompts">AI Prompts</a>
@@ -1020,6 +1026,152 @@ export const room: Room = {
       }
       await record(actor, `flag-destroy-${found.kind}`, post, found.itemId);
       return c.redirect(withNote("/admin/flags", `${kind} was destroyed successfully`), 303);
+    });
+
+    // The master admin Flags list, as the old master_admin/flags page: the same columns, the
+    // same eye pop-up and the same Destroy as the admin Flags page, but master admins only.
+    // The old address /master_admin/flags opens it here.
+    router.get("/master-flags", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await liveFlags();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Flags</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Reason</th>
+                  <th>User</th>
+                  <th class="center">Pereview</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{short(f.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{cut(f.reason)}</a>
+                    </td>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{who.get(f.personId) ?? ""}</a>
+                    </td>
+                    <td class="center">
+                      <Peek
+                        id={f.id}
+                        title={
+                          f.kind === "post"
+                            ? "Post"
+                            : f.kind === "comment"
+                              ? "Comment"
+                              : f.kind === "group"
+                                ? "Group"
+                                : "PostVersion"
+                        }
+                        html={f.text}
+                        plain={f.kind === "comment" || f.kind === "group"}
+                      />
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/master-flags/${f.id}/delete_flag`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/master-flags" />
+        </>
+      );
+      return screen(c, kit, "Flags", body);
+    });
+
+    router.get("/master-flags/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      const found = (await liveFlags()).find((f) => f.id === id);
+      if (found === undefined) return c.notFound();
+      const who = await names([found.personId]);
+      const title = `Flag #${short(found.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/flags">Flags</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field(
+              "Flagable",
+              <a href={found.address}>{flaggedName(found.kind, found.itemId, found.title)}</a>,
+            )}
+            {field("User", who.get(found.personId) ?? "")}
+            {field("Id", short(found.id))}
+            {field("Reason", found.reason)}
+            {field("Created at", adminTime(found.at))}
+            {field("Updated at", adminTime(found.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a flag removes the thing that was flagged, as on the admin Flags page.
+    router.post("/master-flags/:id/delete_flag", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open") || actor.personId === null) return c.notFound();
+      const id = c.req.param("id");
+      const raw = await openFlagById(kit.db, id);
+      if (raw !== null) {
+        const post = await adminPost(kit.db, raw.postId);
+        if (post === null) return c.notFound();
+        let kind = "Post";
+        if (raw.kind === "post") {
+          await destroyTree(kit.db, post);
+        } else if (raw.kind === "comment") {
+          kind = "Comment";
+          await removeComment(kit.db, raw.itemId);
+        } else {
+          kind = "PostVersion";
+          await dropVersion(raw.itemId, actor.personId);
+        }
+        await record(actor, `flag-destroy-${raw.kind}`, post, raw.itemId);
+        return c.redirect(
+          withNote("/admin/master-flags", `${kind} was destroyed successfully`),
+          303,
+        );
+      }
+      const group = (await openGroupFlags(kit.db)).find((f) => f.id === id);
+      if (group === undefined) return c.notFound();
+      await dropGroupFlag(kit.db, id);
+      return c.redirect(withNote("/admin/master-flags", "Flag was destroyed successfully"), 303);
     });
 
     // Destroys an old version. As on the old site, the post then shows its newest version left,

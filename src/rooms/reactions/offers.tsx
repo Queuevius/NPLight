@@ -146,6 +146,38 @@ export async function allOpenFlags(db: Database): Promise<AnyFlag[]> {
   }));
 }
 
+// One open flag by its id, for the master admin Flags page. Null when it is gone.
+export async function openFlagById(db: Database, id: string): Promise<AnyFlag | null> {
+  const rows = await db.sql<
+    {
+      id: string;
+      kind: string;
+      item_id: string;
+      post_id: string;
+      person_id: string;
+      reason: string;
+      at: Date;
+    }[]
+  >`
+    select id, 'post' as kind, post_id as item_id, post_id, person_id, reason, at
+    from reactions_flags where id = ${id} and open
+    union all
+    select id, item_kind as kind, item_id, post_id, person_id, reason, at
+    from reactions_item_flags where id = ${id} and open
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return {
+    id: r.id,
+    kind: r.kind === "comment" ? "comment" : r.kind === "version" ? "version" : "post",
+    itemId: r.item_id,
+    postId: r.post_id,
+    personId: r.person_id,
+    reason: r.reason,
+    at: r.at,
+  };
+}
+
 // The open flags on one post, oldest first, for its admin page.
 export async function flagsOnPost(
   db: Database,

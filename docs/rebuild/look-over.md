@@ -18,3 +18,15 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## master_admin/flags/index
+
+- The old master_admin/flags page is the same list as admin/flags (same dashboard, same
+  columns, same eye pop-up and Destroy), only master admins may open it. Chose to build it as
+  its own page at /admin/master-flags in the admin room, with the old address
+  /master_admin/flags opening it. Could have been a second route on /admin/flags, but the old
+  site keeps the two pages apart and the admin one is already done.
+- The flag list and the Destroy come from the reactions room's new openFlagById function (and
+  the groups room's openGroupFlags for a group's flag). Could have reused the admin room's
+  local liveFlags only, but the task asks for a small function in the room that keeps the data.
+- File: src/rooms/admin/offers.tsx, src/rooms/reactions/offers.tsx, src/old-addresses.ts.
