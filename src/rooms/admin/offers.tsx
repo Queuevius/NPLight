@@ -47,7 +47,17 @@ import {
   removeFeedback,
   removeQuestionnaire,
 } from "../survey/offers.tsx";
-import { homeVideoById, homeVideos, removeHomeVideo } from "../site-pages/offers.tsx";
+import {
+  addSetting,
+  homeVideoById,
+  homeVideos,
+  removeHomeVideo,
+  removeSetting,
+  settingById,
+  settings,
+  writeSetting,
+  type Setting,
+} from "../site-pages/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -273,6 +283,12 @@ export const room: Room = {
                 <li>
                   <a href="/admin/impacts">Impacts</a>
                   <div class="meta">People's achievements and badges.</div>
+                </li>
+                <li>
+                  <a href="/admin/settings">Settings</a>
+                  <div class="meta">
+                    The site-wide settings: freeze accounts or posts, and the nuclear note.
+                  </div>
                 </li>
               </>
             ) : null}
@@ -1428,6 +1444,248 @@ export const room: Room = {
     // page, with a Destroy that removes it. The old page's exact columns were not in this repo,
     // so the fields follow the Administrate default for a HomeVideo: Id, Title, Url, Created at,
     // Updated at.
+    // The old master admin Settings list (dashboards/setting): the site-wide settings record,
+    // with its freeze switches and the nuclear note, and New, Edit and Destroy.
+    const settingForm = (
+      c: Context,
+      r: Setting | null,
+      v: {
+        freezeAccounts: boolean;
+        freezePosts: boolean;
+        activeNuclearNote: boolean;
+        nuclearNote: string;
+      },
+    ) => {
+      const heading = r === null ? "New Setting" : `Edit Setting #${short(r.id)}`;
+      const action = r === null ? "/admin/settings/new" : `/admin/settings/${r.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/settings">Settings</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {r === null ? null : (
+              <a class="button button-main" href={`/admin/settings/${r.id}`}>
+                Show Setting #{short(r.id)}
+              </a>
+            )}
+          </div>
+          <form class="admin-form" method="post" action={action}>
+            <Check
+              label="Freeze accounts activity"
+              name="freeze_accounts_activity"
+              checked={v.freezeAccounts}
+            />
+            <Check
+              label="Freeze posts activity"
+              name="freeze_posts_activity"
+              checked={v.freezePosts}
+            />
+            <Check
+              label="Active nuclear note"
+              name="active_nuclear_note"
+              checked={v.activeNuclearNote}
+            />
+            <TextArea label="Nuclear note" name="nuclear_note" value={v.nuclearNote} />
+            <Button label={r === null ? "Create Setting" : "Update Setting"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await settings(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Settings</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/settings/new">
+                New setting
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Freeze accounts activity</th>
+                  <th>Freeze posts activity</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>{short(r.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>
+                        {r.freeze_accounts_activity ? "Yes" : "No"}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>
+                        {r.freeze_posts_activity ? "Yes" : "No"}
+                      </a>
+                    </td>
+                    <td>{adminTime(r.created_at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/settings/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/settings" />
+        </>
+      );
+      return screen(c, kit, "Settings", body);
+    });
+
+    // One setting's page, as the old Administrate show page: Id, Freeze accounts activity,
+    // Freeze posts activity, Active nuclear note, Nuclear note, Created at, Updated at, with
+    // Edit and Destroy buttons.
+    router.get("/settings/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const title = `Setting #${short(r.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/settings">Settings</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/settings/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/settings/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(r.id))}
+            {field("Freeze accounts activity", r.freeze_accounts_activity ? "Yes" : "No")}
+            {field("Freeze posts activity", r.freeze_posts_activity ? "Yes" : "No")}
+            {field("Active nuclear note", r.active_nuclear_note ? "Yes" : "No")}
+            {field("Nuclear note", r.nuclear_note)}
+            {field("Created at", adminTime(r.created_at))}
+            {field("Updated at", adminTime(r.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/settings/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return settingForm(c, null, {
+        freezeAccounts: false,
+        freezePosts: false,
+        activeNuclearNote: false,
+        nuclearNote: "",
+      });
+    });
+
+    router.get("/settings/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      return settingForm(c, r, {
+        freezeAccounts: r.freeze_accounts_activity,
+        freezePosts: r.freeze_posts_activity,
+        activeNuclearNote: r.active_nuclear_note,
+        nuclearNote: r.nuclear_note,
+      });
+    });
+
+    // What the New and Edit forms sent.
+    const settingValues = (form: Record<string, unknown>) => ({
+      freezeAccounts: form["freeze_accounts_activity"] === "yes",
+      freezePosts: form["freeze_posts_activity"] === "yes",
+      activeNuclearNote: form["active_nuclear_note"] === "yes",
+      nuclearNote: typeof form["nuclear_note"] === "string" ? form["nuclear_note"] : "",
+    });
+
+    router.post("/settings/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = settingValues(await c.req.parseBody());
+      const id = await addSetting(kit.db, v);
+      await record(actor, "setting-create", null, id);
+      return c.redirect(
+        withNote(`/admin/settings/${id}`, "Setting was successfully created."),
+        303,
+      );
+    });
+
+    router.post("/settings/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const v = settingValues(await c.req.parseBody());
+      await writeSetting(kit.db, r.id, v);
+      await record(actor, "setting-update", null, r.id);
+      return c.redirect(
+        withNote(`/admin/settings/${r.id}`, "Setting was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/settings/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      await removeSetting(kit.db, r.id);
+      await record(actor, "setting-destroy", null, r.id);
+      return c.redirect(withNote("/admin/settings", "Setting was successfully destroyed."), 303);
+    });
+
     router.get("/home_videos", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin.master-open")) return c.notFound();

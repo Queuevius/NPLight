@@ -62,6 +62,82 @@ export async function removeHomeVideo(db: Database, id: string): Promise<boolean
   return rows.length > 0;
 }
 
+// One site-wide setting record, as the old site's master admins wrote it: whether accounts and
+// posts are frozen, and the nuclear note shown in place of the site.
+export type Setting = {
+  id: string;
+  freeze_accounts_activity: boolean;
+  freeze_posts_activity: boolean;
+  active_nuclear_note: boolean;
+  nuclear_note: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+// Every setting record, oldest first, as the old admin list showed them.
+export async function settings(db: Database): Promise<Setting[]> {
+  return db.sql<Setting[]>`
+    select id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note,
+      created_at, updated_at from site_pages_settings order by created_at, id limit 500
+  `;
+}
+
+// One setting record by its id, or null.
+export async function settingById(db: Database, id: string): Promise<Setting | null> {
+  const rows = await db.sql<Setting[]>`
+    select id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note,
+      created_at, updated_at from site_pages_settings where id = ${id}
+  `;
+  return rows[0] ?? null;
+}
+
+// Adds one setting record and returns its id.
+export async function addSetting(
+  db: Database,
+  v: {
+    freezeAccounts: boolean;
+    freezePosts: boolean;
+    activeNuclearNote: boolean;
+    nuclearNote: string;
+  },
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into site_pages_settings
+      (id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note)
+    values (${id}, ${v.freezeAccounts}, ${v.freezePosts}, ${v.activeNuclearNote}, ${v.nuclearNote})
+  `;
+  return id;
+}
+
+// Changes one setting record. True when a record was there to change.
+export async function writeSetting(
+  db: Database,
+  id: string,
+  v: {
+    freezeAccounts: boolean;
+    freezePosts: boolean;
+    activeNuclearNote: boolean;
+    nuclearNote: string;
+  },
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    update site_pages_settings set freeze_accounts_activity = ${v.freezeAccounts},
+      freeze_posts_activity = ${v.freezePosts}, active_nuclear_note = ${v.activeNuclearNote},
+      nuclear_note = ${v.nuclearNote}, updated_at = clock_timestamp()
+    where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
+// Removes one setting record. True when a record was there to remove.
+export async function removeSetting(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from site_pages_settings where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";

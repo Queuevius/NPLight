@@ -125,3 +125,27 @@ Each line: what was chosen, what else it could have been, and the file.
   page's old address /master_admin/home_videos/:id is not answered, as the old site's routes
   only named the list.
 - File: src/rooms/admin/offers.tsx.
+
+## dashboards/setting
+
+- The old page is the Administrate dashboard for Setting records: the site-wide settings, with
+  the freeze switches and the nuclear note, and New, Edit and Destroy. This copy had no settings
+  table, so one was added to the site-pages room (site_pages_settings), which already keeps the
+  site's own content (the FAQs and home videos), and the page reads it through new settings,
+  settingById, addSetting, writeSetting and removeSetting functions in
+  src/rooms/site-pages/offers.tsx (the room that owns the table).
+- The old site kept one Setting record (Setting.first) and read it as accounts_freezed,
+  posts_freezed and nuclear_note_active?. This copy keeps the same columns and lets master admins
+  add, edit and destroy records as the old Administrate dashboard did; the freeze and nuclear
+  note are not yet read by the rest of the site (the old site used them to block posting and to
+  show the nuclear note in place of every page). Could have wired those behaviours in; left as
+  the old dashboard's own page for a person to decide.
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the dashboard read from the old site's GitHub: Id, Freeze accounts activity,
+  Freeze posts activity, Active nuclear note, Nuclear note, Created at, Updated at.
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/settings is answered by a new line in src/old-addresses.ts, and the
+  copy's own address is /admin/settings (admin pages live under /admin/SECTION). The show page's
+  old address /master_admin/settings/:id is not answered, as the old site's routes only named the
+  list.
+- File: src/rooms/admin/offers.tsx.
