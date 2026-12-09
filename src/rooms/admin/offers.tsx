@@ -6,7 +6,7 @@
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { makeRef } from "../../core/ids/offers.ts";
+import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
 import { everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
@@ -1242,6 +1242,343 @@ export const room: Room = {
       if (!gone) return c.notFound();
       await record(actor, "feedback-destroy", null, c.req.param("id"));
       return c.redirect(withNote("/admin/feedback", "Feedback was successfully destroyed."), 303);
+    });
+
+    // ---- Button images, as the old admin Button Images list ----
+    // The old site's dashboard: the list shows Id, Name and Page name; one record's page shows
+    // its picture, Id, Name, Page name, Created at and Updated at; the New and Edit forms take
+    // Name, Page name and a picture. The picture was Active Storage; here it is a file key.
+    type ButtonImage = {
+      id: string;
+      name: string;
+      pageName: string;
+      avatarKey: string | null;
+      avatarType: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    };
+    type ButtonImageRow = {
+      id: string;
+      name: string;
+      page_name: string;
+      avatar_key: string | null;
+      avatar_type: string | null;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const buttonImageFromRow = (r: ButtonImageRow): ButtonImage => ({
+      id: r.id,
+      name: r.name,
+      pageName: r.page_name,
+      avatarKey: r.avatar_key,
+      avatarType: r.avatar_type,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    });
+    const buttonImages = async (): Promise<ButtonImage[]> => {
+      const rows = await kit.db.sql<ButtonImageRow[]>`
+        select id, name, page_name, avatar_key, avatar_type, created_at, updated_at
+        from admin_button_images order by created_at desc, id limit 500
+      `;
+      return rows.map(buttonImageFromRow);
+    };
+    const buttonImageById = async (id: string): Promise<ButtonImage | null> => {
+      if (!isId(id)) return null;
+      const rows = await kit.db.sql<ButtonImageRow[]>`
+        select id, name, page_name, avatar_key, avatar_type, created_at, updated_at
+        from admin_button_images where id = ${id}
+      `;
+      const r = rows[0];
+      return r === undefined ? null : buttonImageFromRow(r);
+    };
+    // A JPEG or PNG picture of a sensible size, as the old site's Active Storage took.
+    const buttonPictureType = (bytes: Uint8Array): string | null => {
+      if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+        return "image/png";
+      return null;
+    };
+    // Keeps an uploaded picture, replacing the old one. Returns false when the file is not a
+    // JPEG or PNG picture of a sensible size.
+    const saveButtonPicture = async (
+      id: string,
+      form: Record<string, unknown>,
+    ): Promise<boolean> => {
+      const f = form["avatar"];
+      if (!(f instanceof File) || f.size === 0) return true;
+      if (f.size > 3 * 1024 * 1024) return false;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const type = buttonPictureType(bytes);
+      if (type === null) return false;
+      const key = `admin/button-images/${id}/avatar-${newId()}`;
+      await kit.files.put(key, { bytes, type });
+      const before = await kit.db.sql<{ avatar_key: string | null }[]>`
+        select avatar_key from admin_button_images where id = ${id}
+      `;
+      await kit.db.sql`
+        update admin_button_images
+        set avatar_key = ${key}, avatar_type = ${type}, updated_at = now()
+        where id = ${id}
+      `;
+      const old = before[0]?.avatar_key;
+      if (old !== undefined && old !== null) await kit.files.remove(old);
+      return true;
+    };
+    // The New and Edit forms, as the old admin form: Name, Page name and a picture.
+    const buttonImageForm = (
+      c: Context,
+      image: ButtonImage | null,
+      v: { name: string; pageName: string },
+      problem = "",
+    ) => {
+      const heading = image === null ? "New Button Image" : `Edit ${image.name}`;
+      const action =
+        image === null ? "/admin/button-images/new" : `/admin/button-images/${image.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/button-images">Button Images</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {image === null ? null : (
+              <a class="button button-main" href={`/admin/button-images/${image.id}`}>
+                Show {image.name}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this button image from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action} enctype="multipart/form-data">
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Page name" name="page_name" value={v.pageName} />
+            <div class="field">
+              <label for="button-avatar">Avatar</label>
+              <input id="button-avatar" type="file" name="avatar" accept="image/jpeg, image/png" />
+            </div>
+            <Button label={image === null ? "Create Button image" : "Update Button image"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    // The list: Id, Name and Page name, newest first, 20 a page.
+    router.get("/button-images", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await buttonImages();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Button Images</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/button-images/new">
+                New button image
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Name</th>
+                  <th>Page name</th>
+                  {canChange ? <th></th> : null}
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((b) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{short(b.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{b.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{b.pageName}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <a href={`/admin/button-images/${b.id}/edit`}>Edit</a>
+                      </td>
+                    ) : null}
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/button-images/${b.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/button-images" />
+        </>
+      );
+      return screen(c, kit, "Button Images", body);
+    });
+
+    // One record's page: its picture, Id, Name, Page name, Created at and Updated at.
+    router.get("/button-images/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/button-images">Button Images</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {b.name}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/button-images/${b.id}/edit`}>
+                  Edit {b.name}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/button-images/${b.id}/destroy`}
+                  onsubmit="return confirm('Are you sure you want to delete this?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field(
+              "Avatar",
+              b.avatarKey === null ? (
+                ""
+              ) : (
+                <img src={`/admin/button-images/${b.id}/avatar`} alt={b.name} />
+              ),
+            )}
+            {field("Id", short(b.id))}
+            {field("Name", b.name)}
+            {field("Page name", b.pageName)}
+            {field("Created at", adminTime(b.createdAt))}
+            {field("Updated at", adminTime(b.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${b.name}`, body);
+    });
+
+    // The record's picture.
+    router.get("/button-images/:id/avatar", async (c) => {
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null || b.avatarKey === null) return c.notFound();
+      const file = await kit.files.get(b.avatarKey);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
+    });
+
+    router.get("/button-images/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return buttonImageForm(c, null, { name: "", pageName: "" });
+    });
+
+    router.post("/button-images/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const name = String(form["name"] ?? "").trim();
+      const pageName = String(form["page_name"] ?? "").trim();
+      if (name === "") return buttonImageForm(c, null, { name, pageName }, "Name can't be blank");
+      const id = newId();
+      await kit.db.sql`
+        insert into admin_button_images (id, name, page_name)
+        values (${id}, ${name}, ${pageName})
+      `;
+      if (!(await saveButtonPicture(id, form)))
+        return buttonImageForm(c, null, { name, pageName }, "Avatar must be a JPEG or PNG picture");
+      await record(actor, "button-image-create", null, id);
+      return c.redirect(
+        withNote(`/admin/button-images/${id}`, "Button image was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/button-images/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      return buttonImageForm(c, b, { name: b.name, pageName: b.pageName });
+    });
+
+    router.post("/button-images/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const name = String(form["name"] ?? "").trim();
+      const pageName = String(form["page_name"] ?? "").trim();
+      if (name === "") return buttonImageForm(c, b, { name, pageName }, "Name can't be blank");
+      await kit.db.sql`
+        update admin_button_images
+        set name = ${name}, page_name = ${pageName}, updated_at = now()
+        where id = ${b.id}
+      `;
+      if (!(await saveButtonPicture(b.id, form)))
+        return buttonImageForm(c, b, { name, pageName }, "Avatar must be a JPEG or PNG picture");
+      await record(actor, "button-image-update", null, b.id);
+      return c.redirect(
+        withNote(`/admin/button-images/${b.id}`, "Button image was successfully updated."),
+        303,
+      );
+    });
+
+    // Destroy removes the record and its picture, as the old admin Destroy did.
+    router.post("/button-images/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      if (b.avatarKey !== null) await kit.files.remove(b.avatarKey);
+      await kit.db.sql`delete from admin_button_images where id = ${b.id}`;
+      await record(actor, "button-image-destroy", null, b.id);
+      return c.redirect(
+        withNote("/admin/button-images", "Button image was successfully destroyed."),
+        303,
+      );
     });
   },
 };

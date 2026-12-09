@@ -158,7 +158,7 @@ area, top to bottom.
 - dashboards/invitation | /admin/invitations | to do | - | - | -
 - dashboards/membership | /admin/membership | to do | - | - | -
 - dashboards/request | /admin/request | to do | - | - | -
-- dashboards/button_image | /admin/button_images | to do | - | - | -
+- dashboards/button_image | /admin/button_images | look over | - | - | -
 - dashboards/email_template | /admin/email_templates | to do | - | - | -
 
 ## Master Admin Area
