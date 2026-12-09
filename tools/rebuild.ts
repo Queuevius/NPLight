@@ -24,6 +24,7 @@ export type Page = {
 const LIST = "docs/rebuild/pages.md";
 const LOOK_OVER = "docs/rebuild/look-over.md";
 const GUIDE = "docs/automate-your-rebuild.md";
+const PREP = "docs/rebuild/prep";
 
 function value(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -80,10 +81,12 @@ function save(text: string, changed: Page[]): void {
 }
 
 // Pages still to build, in the order they are picked.
+// An area starting with ! means every area but that one (for example !admin).
 export function waiting(pages: Page[], area?: string): Page[] {
-  const want = (area ?? "").toLowerCase();
+  const not = (area ?? "").startsWith("!");
+  const want = (area ?? "").replace(/^!/, "").toLowerCase();
   return pages.filter(
-    (p) => p.status === "to do" && (want === "" || p.area.toLowerCase().includes(want)),
+    (p) => p.status === "to do" && (want === "" || p.area.toLowerCase().includes(want) !== not),
   );
 }
 
@@ -202,8 +205,23 @@ function journeyName(p: Page): string {
   return p.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
 }
 
+// Where an autobot's notes on one page go, gathered before anyone builds it.
+export function prepFile(p: Page): string {
+  return `${PREP}/${journeyName(p)}.md`;
+}
+
+const isAdminPage = (p: Page): boolean => /^(dashboards|admin|master_admin)\//.test(p.name);
+
+const ADMIN_LOOKS = [
+  'Looks do not matter on admin and master admin pages. The owner (8 Dec 2026): "All of the',
+  "admin and master_admin pages can look like whatever, their appearance doesn't matter at all.\"",
+  "Copy the columns, buttons and forms and what they do; for looks reuse the plain list, show",
+  "and form layout of the admin pages already in src/rooms/admin/offers.tsx.",
+  "Data kept by another room: add a small function to that room's offers file and call it.",
+].join("\n");
+
 // The task for one page, written for any AI coding helper.
-export function taskFor(p: Page, old: string): string {
+function oldFiles(p: Page, old: string): string[] {
   const show = (f: string): string => f.slice(old.length + 1);
   const files = viewFiles(old, p.name).map(show);
   const folder = dirname(p.name);
@@ -211,13 +229,26 @@ export function taskFor(p: Page, old: string): string {
     ? basename(p.name)
     : basename(folder).replace(/s$/, "");
   const board = join(old, "app", "dashboards", `${one}_dashboard.rb`);
-  const isAdmin = /^(dashboards|admin|master_admin)\//.test(p.name);
-  if (isAdmin && existsSync(board)) files.unshift(show(board));
+  if (isAdminPage(p) && existsSync(board)) files.unshift(show(board));
   const ctl = controllerFor(old, p.name);
   if (ctl !== null)
     files.push(
       `${show(ctl.file)}${ctl.line > 0 ? ` (the action starts at line ${ctl.line})` : ""}`,
     );
+  return files;
+}
+
+export function taskFor(p: Page, old: string): string {
+  const files = oldFiles(p, old);
+  const isAdmin = isAdminPage(p);
+  const prep = existsSync(prepFile(p))
+    ? [
+        "## Notes gathered earlier",
+        "",
+        `Read ${prepFile(p)} first: an autobot's notes on this page.`,
+        "",
+      ]
+    : [];
   const room = roomFor(p.name);
   const test = `journeys/${journeyName(p)}.test.ts`;
   const oldNote = existsSync(old) ? "" : `\n(The old code is not at ${old}: clone it there first.)`;
@@ -227,6 +258,9 @@ export function taskFor(p: Page, old: string): string {
     `Old address: ${p.old}   Area: ${p.area}`,
     p.notes === "" ? "" : `Notes from the page list: ${p.notes}`,
     "",
+    isAdmin ? ADMIN_LOOKS : "",
+    "",
+    ...prep,
     "## Read these old files first (the old site's code)" + oldNote,
     "",
     ...(files.length > 0
@@ -256,6 +290,48 @@ export function taskFor(p: Page, old: string): string {
     "A person looks these over afterwards and changes what they want.",
     "",
     guideSection("Rules every task follows"),
+    "",
+  ]
+    .filter((l, i, all) => !(l === "" && all[i - 1] === ""))
+    .join("\n");
+}
+
+// A smaller task: read the old page and NP Light, and write notes that make building it quick.
+// Nothing in the site changes, so a cheap AI can do it even for pages too hard for it to build.
+export function prepTaskFor(p: Page, old: string): string {
+  const files = oldFiles(p, old);
+  const out = prepFile(p);
+  return [
+    `# Gather notes on one needpedia.org page before it is built on NP Light: ${p.name}`,
+    "",
+    `Old address: ${p.old}   Area: ${p.area}`,
+    p.notes === "" ? "" : `Notes from the page list: ${p.notes}`,
+    "",
+    "Change no code. Write one file, " + out + ", and nothing else.",
+    "",
+    "## Old files to read (the old site's code, in the folder ../Needpedia)",
+    "",
+    ...(files.length > 0
+      ? files.map((f) => `- ${f}`)
+      : ["- (no view file found; search the old code)"]),
+    "- config/routes.rb (the lines that name this page)",
+    "",
+    `## What goes in ${out}`,
+    "",
+    `Start with the heading: # ${p.name}`,
+    "Then these sections, short and exact (file names and line numbers, not guesses):",
+    "",
+    "1. What the old page shows: every column, word, button, link and form field, in order.",
+    "2. What each button and form does: the controller action, what it changes, where it goes after.",
+    "3. Old tables it reads or writes (db/schema.rb), with the columns used.",
+    "4. Where it fits here: which room in src/rooms already keeps that data (grep for the table),",
+    "   which existing offers functions to reuse, and what is missing (a table, a function).",
+    "5. The closest page already built here, to copy (search src/rooms for a similar page).",
+    "6. A journey outline: the steps a test takes, each with what it checks.",
+    "7. Questions or traps: anything odd, broken or risky in the old page.",
+    "",
+    "Lines under 100 characters. Plain words. No code blocks longer than 10 lines.",
+    isAdminPage(p) ? `\n${ADMIN_LOOKS}` : "",
     "",
   ]
     .filter((l, i, all) => !(l === "" && all[i - 1] === ""))
@@ -440,6 +516,38 @@ function gatePasses(): { ok: boolean; tail: string } {
   };
 }
 
+function addToReport(report: string, text: string): void {
+  const before = existsSync(report) ? readFileSync(report, "utf8") : "# Rebuild runs\n\n";
+  writeFileSync(report, `${before}${text}\n`);
+}
+
+// One page's notes, committed on the branch the run started from. A note that breaks the file
+// rules is thrown away, so notes can never stop the builds that come after.
+function prepOne(p: Page, helper: string, minutes: number, report: string): void {
+  const task = prepTaskFor(p, oldFolder());
+  const taskFile = join(tmpdir(), `prep-${journeyName(p)}.md`);
+  writeFileSync(taskFile, task);
+  say(`${p.name}: gathering notes (${minutes} minutes at most).`);
+  runHelper(helper, taskFile, task, minutes);
+  const out = prepFile(p);
+  git(["checkout", "-q", "--", "."]);
+  git(["clean", "-q", "-fd", "--exclude", out]);
+  if (!existsSync(out)) {
+    addToReport(report, `- ${new Date().toISOString()} ${p.name}: no notes written`);
+    return;
+  }
+  spawnSync("node_modules/.bin/prettier", ["--write", "--log-level", "silent", out]);
+  const ok = spawnSync("node", ["tools/check-basics.ts"], { encoding: "utf8" }).status === 0;
+  if (!ok) {
+    git(["clean", "-q", "-f", "--", out]);
+    addToReport(report, `- ${new Date().toISOString()} ${p.name}: notes broke the file rules`);
+    return;
+  }
+  git(["add", "--", out]);
+  git(["commit", "-q", "-m", `prep: notes on ${p.name} (autobot)`]);
+  addToReport(report, `- ${new Date().toISOString()} ${p.name}: notes written, ${out}`);
+}
+
 // Runs the AI helper page after page. Each page gets a branch of its own, so nothing is lost
 // and nothing joins the main line until a person says so.
 async function run(): Promise<void> {
@@ -459,6 +567,8 @@ async function run(): Promise<void> {
   const minutes = Number(value("--minutes") ?? "60");
   const until = Date.now() + Number(value("--hours") ?? "12") * 3600 * 1000;
   const lookEach = value("--look") === "each";
+  const prepOnly = has("--prep");
+  const failLimit = Number(value("--fails") ?? "3");
   const report = resolve(value("--report") ?? join("..", "rebuild-report.md"));
   const ask = createInterface({ input: process.stdin, output: process.stdout });
   let base = start;
@@ -466,9 +576,15 @@ async function run(): Promise<void> {
   const tried = new Set<string>();
   for (let n = 0; n < most && Date.now() < until; n += 1) {
     git(["switch", "-q", base]);
-    const p = waiting(load().pages, value("--area")).find((x) => !tried.has(x.name));
+    const p = waiting(load().pages, value("--area")).find(
+      (x) => !tried.has(x.name) && !(prepOnly && existsSync(prepFile(x))),
+    );
     if (p === undefined) break;
     tried.add(p.name);
+    if (prepOnly) {
+      prepOne(p, helper, minutes, report);
+      continue;
+    }
     const branch = `rebuild/${journeyName(p)}`;
     if (!git(["switch", "-q", "-c", branch, base]).ok) {
       say(`${p.name}: branch ${branch} already exists, so this page was tried before; skipped.`);
@@ -486,8 +602,8 @@ async function run(): Promise<void> {
       git(["switch", "-q", base]);
       git(["branch", "-q", "-D", branch]);
       failsInRow += 1;
-      if (failsInRow >= 3) say("Three pages in a row came to nothing, so the run stopped.");
-      if (failsInRow >= 3) break;
+      if (failsInRow >= failLimit) say(`${failLimit} pages in a row came to nothing; stopped.`);
+      if (failsInRow >= failLimit) break;
       continue;
     }
     const now = load();
@@ -507,12 +623,17 @@ async function run(): Promise<void> {
       `rebuild: ${p.name} (AI built, ${word}, look over)`,
     ]);
     const line = `- ${new Date().toISOString()} ${p.name}: ${word}${helperOk ? "" : " (helper stopped early)"}, branch ${branch}`;
-    writeFileSync(
-      report,
-      `${existsSync(report) ? readFileSync(report, "utf8") : "# Rebuild runs\n\n"}${line}\n`,
-    );
+    addToReport(report, line);
     say(line.slice(2));
     if (!gate.ok) console.log(gate.tail);
+    if (!gate.ok)
+      addToReport(
+        report,
+        gate.tail
+          .split("\n")
+          .map((l) => `    ${l}`)
+          .join("\n"),
+      );
     failsInRow = gate.ok ? 0 : failsInRow + 1;
     if (gate.ok && has("--stack")) base = branch;
     if (gate.ok && lookEach) {
@@ -522,8 +643,8 @@ async function run(): Promise<void> {
       const answer = (await ask.question("[rebuild] Enter to carry on, q to stop: ")).trim();
       if (answer === "q") break;
     }
-    if (failsInRow >= 3) {
-      say("Three pages in a row failed the gate, so the run stopped. Read the report.");
+    if (failsInRow >= failLimit) {
+      say(`${failLimit} pages in a row failed the gate, so the run stopped. Read the report.`);
       break;
     }
   }
@@ -532,7 +653,68 @@ async function run(): Promise<void> {
   say(`Finished. Report: ${report}. See what was built: node tools/rebuild.ts review`);
 }
 
+const esc = (t: string): string =>
+  t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// The page list as a web page (the all-pages status page), so it never goes stale by hand.
+export function statusPage(pages: Page[], when: string): string {
+  const left = pages.filter((p) => p.status === "to do" || p.status === "partly").length;
+  const look = pages.filter((p) => p.status === "look over").length;
+  const done = pages.filter((p) => p.status === "done").length;
+  const areas = [...new Set(pages.map((p) => p.area))];
+  const rows = areas.map((a) => {
+    const inArea = pages.filter((p) => p.area === a);
+    const n = (s: string): number => inArea.filter((p) => p.status === s).length;
+    return `<tr><td>${esc(a)}</td><td>${n("done")}</td><td>${n("look over")}</td><td>${n("to do") + n("partly")}</td><td>${n("ask first")}</td></tr>`;
+  });
+  const lists = areas.map((a) => {
+    const items = pages
+      .filter((p) => p.area === a)
+      .map((p) => {
+        const cls = p.status.replace(/ /g, "-");
+        const note = p.notes === "" ? "" : ` <small>${esc(p.notes)}</small>`;
+        return `<li class="${cls}"><b>${esc(p.status)}</b> <code>${esc(p.old)}</code> ${esc(p.name)}${note}</li>`;
+      });
+    return `<h2>${esc(a)}</h2>\n<ul>\n${items.join("\n")}\n</ul>`;
+  });
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    "<title>NP Light: every needpedia.org page</title>",
+    "<style>body{font:16px/1.5 Arial,sans-serif;max-width:1000px;margin:auto;padding:16px;",
+    "background:#111;color:#eee}code{color:#9cf}small{color:#aaa}table{border-collapse:collapse}",
+    "td,th{border:1px solid #444;padding:4px 10px}.done b{color:#6d6}.to-do b{color:#fa6}",
+    ".look-over b{color:#6cf}.ask-first b{color:#f6c}.not-needed b{color:#888}li{margin:2px 0}",
+    "</style></head><body>",
+    "<h1>NP Light: every needpedia.org page</h1>",
+    `<p><b>${left} pages left to build</b>, ${look} built by autobots waiting for a look, ` +
+      `${done} done, of ${pages.length}. Made from docs/rebuild/pages.md on ${esc(when)}.</p>`,
+    "<table><tr><th>Area</th><th>Done</th><th>Look over</th><th>To do</th><th>Ask first</th></tr>",
+    ...rows,
+    "</table>",
+    ...lists,
+    "</body></html>",
+    "",
+  ].join("\n");
+}
+
+// With --branches, a waiting page whose autobot branch passed the gate shows as "look over".
+function page(): void {
+  const out = value("--out") ?? "all-pages.html";
+  const pages = load().pages;
+  if (has("--branches")) {
+    for (const p of pages.filter((x) => x.status === "to do")) {
+      const last = git(["log", "-1", "--format=%s", `rebuild/${journeyName(p)}`]);
+      if (last.ok && last.out.includes("gate passed")) p.status = "look over";
+    }
+  }
+  writeFileSync(out, statusPage(pages, new Date().toISOString().slice(0, 16)));
+  console.log(`Wrote ${out}`);
+}
+
 const commands: Record<string, () => void | Promise<void>> = {
+  page,
   status,
   next,
   mark,

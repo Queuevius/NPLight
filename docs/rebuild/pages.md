@@ -116,7 +116,7 @@ area, top to bottom.
 - devise/registrations/edit | /users/edit | done | /notifications/settings | settings | Built better on purpose (owner's choice)
 - devise/passwords/new | /users/password/new | done | /accounts/password/new | emails | -
 - devise/passwords/edit | /users/password/edit | done | /accounts/password/edit | emails | -
-- devise/confirmations/new | /users/confirmation/new | ask first | - | - | Asked Tony (LNP13) whether new people must confirm their email before logging in
+- devise/confirmations/new | /users/confirmation/new | not needed | - | - | NP Light lets new people in at once (LNP14)
 - devise/unlocks/new | /users/unlock/new | done | /accounts/unlock/new | sign-in-pages | Five wrong passwords lock an account for an hour
 - devise/invitations/new | /users/invitation/new | not needed | - | - | The old site showed users/invitations/new instead
 - devise/invitations/edit | /users/invitation/accept | not needed | - | - | The old site showed users/invitations/edit instead

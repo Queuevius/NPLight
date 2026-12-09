@@ -2,7 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { pageLine, readPages, roomFor, STATUSES, taskFor, waiting } from "./rebuild.ts";
+import {
+  pageLine,
+  prepFile,
+  prepTaskFor,
+  readPages,
+  roomFor,
+  STATUSES,
+  statusPage,
+  taskFor,
+  waiting,
+} from "./rebuild.ts";
 
 const LIST = readFileSync("docs/rebuild/pages.md", "utf8");
 const pages = readPages(LIST);
@@ -61,4 +71,22 @@ test("the next page is the first one to do, and its task carries the rules", () 
   assert.equal(roomFor("master_admin/chat_threads/show"), "assistants");
   assert.equal(roomFor("gigs/my_accepted"), "bartering");
   assert.equal(waiting(pages, "admin area")[0]?.area, "Admin Area");
+});
+
+test("the status page counts the list, and notes tasks change only their notes file", () => {
+  const html = statusPage(pages, "now");
+  const left = pages.filter((p) => p.status === "to do" || p.status === "partly").length;
+  assert.ok(html.includes(`<b>${left} pages left to build</b>`));
+  const admin = pages.find((p) => p.name.startsWith("dashboards/") && p.status !== "done");
+  assert.ok(admin !== undefined);
+  const task = prepTaskFor(admin, "../Needpedia");
+  assert.ok(task.includes(`Write one file, ${prepFile(admin)}, and nothing else.`));
+  assert.ok(taskFor(admin, "../Needpedia").includes("Looks do not matter on admin"));
+});
+
+test("an area starting with ! picks every other area", () => {
+  const notAdmin = waiting(pages, "!admin");
+  assert.ok(notAdmin.length > 0);
+  assert.ok(notAdmin.every((p) => !p.area.toLowerCase().includes("admin")));
+  assert.equal(notAdmin.length + waiting(pages, "admin").length, waiting(pages).length);
 });

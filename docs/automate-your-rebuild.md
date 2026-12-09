@@ -53,6 +53,8 @@ you want.
 | `node tools/rebuild.ts mark NAME "done"`   | Sets a page's status (add `--journey`, `--at`)     |
 | `node tools/rebuild.ts refresh`            | Adds old pages the list is missing                 |
 | `node tools/rebuild.ts fresh --to FILE`    | A fresh list for your own rebuild                  |
+| `node tools/rebuild.ts run --prep ...`     | Autobots write notes on pages, no code (see below) |
+| `node tools/rebuild.ts page --out FILE`    | The list as a web page (the all-pages status page) |
 
 ## Ways to run it
 
@@ -84,6 +86,19 @@ node tools/rebuild.ts run --helper "HELPER COMMAND" --pages 30 --stack --hours 8
 
 `--stack` builds each page on top of the last one that passed, so later pages can use earlier
 ones. Without it every page starts from where you began, which keeps them independent.
+
+### 4. Notes first, for pages a cheap AI can't finish
+
+```
+node tools/rebuild.ts run --helper "HELPER COMMAND" --prep --pages 70
+```
+
+The helper reads each waiting page's old code and this code, and writes notes on it in
+docs/rebuild/prep (what the page shows, what each button does, the tables, which room and
+functions to reuse, a test outline, traps). No site code changes, so it's cheap and safe; the
+notes are committed on the branch you started from. A later build task for that page tells the
+helper (or the person) to read them first. Add `--fails N` to any run to stop after N failures in
+a row (default 3); failed gates are written into the report with their last lines.
 
 ### Which AI helper
 
