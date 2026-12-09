@@ -124,6 +124,58 @@ export async function nameOf(db: Database, personId: string): Promise<string | n
   return row.gone ? "Deleted account" : row.name;
 }
 
+// One person's details as the admin user pages show and change them: their name, the email
+// they sign in with, their About and Location, and whether they are an admin or master admin.
+export type AdminUser = {
+  personId: string;
+  name: string;
+  email: string;
+  about: string;
+  location: string;
+  admin: boolean;
+  masterAdmin: boolean;
+};
+
+export async function adminUserOf(kit: Kit, personId: string): Promise<AdminUser | null> {
+  const rows = await kit.db.sql<{ name: string; about: string; location: string }[]>`
+    select name, about, location from accounts_people where person_id = ${personId}
+  `;
+  const row = rows[0];
+  if (row === undefined) return null;
+  const email = (await kit.auth.emailOfPerson(personId)) ?? "";
+  const level = await levelOf(kit.db, personId);
+  return {
+    personId,
+    name: row.name,
+    email,
+    about: row.about,
+    location: row.location,
+    admin: level === "admin" || level === "master_admin",
+    masterAdmin: level === "master_admin",
+  };
+}
+
+// Change one person's name, About and Location from the admin user form. Gives back why not,
+// or null when it was saved.
+export async function adminSaveUser(
+  db: Database,
+  personId: string,
+  fields: { name: string; about: string; location: string },
+): Promise<string | null> {
+  const name = cleanName(fields.name);
+  if (name === null) return "Name can't be blank";
+  const taken = await db.sql<{ person_id: string }[]>`
+    select person_id from accounts_people
+    where lower(name) = lower(${name}) and person_id <> ${personId}
+  `;
+  if (taken.length > 0) return "Name has already been taken";
+  await db.sql`
+    update accounts_people set name = ${name}, about = ${fields.about}, location = ${fields.location}
+    where person_id = ${personId}
+  `;
+  return null;
+}
+
 // The person an address's ?uuid= means: their ID here, or the ID they had on needpedia.org.
 export async function personIdFor(db: Database, uuid: string): Promise<string | null> {
   const rows = await db.sql<{ person_id: string }[]>`

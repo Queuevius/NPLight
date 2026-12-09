@@ -45,6 +45,10 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/admin\/pop-ups$/, () => "/onboarding/admin"],
   [/^\/admin\/pop-ups\/new$/, () => "/onboarding/admin/new"],
   [/^\/admin\/pop-ups\/([0-9a-z]{26})\/edit$/, (m) => `/onboarding/admin/${m[1] ?? ""}/edit`],
+  [
+    /^\/admin\/users\/([0-9a-z]{26})\/edit$/,
+    (m) => `/admin/users/${m[1] ?? ""}/edit`,
+  ],
   [/^\/master_admin\/tutorials\/new$/, () => "/onboarding/admin/new"],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],

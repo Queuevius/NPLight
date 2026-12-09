@@ -8,7 +8,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { adminSaveUser, adminUserOf, everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -1148,6 +1148,94 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // One user's Edit form, as the old admin users form: their name, the email they sign in
+    // with, their About and Location, and the Admin and Master Admin switches.
+    const userForm = async (
+      c: Context,
+      actor: Actor,
+      personId: string,
+      v: { name: string; email: string; about: string; location: string; admin: boolean; master: boolean },
+      problem = "",
+    ) => {
+      const master = allowed(actor, "admin.master-open");
+      const heading = `Edit ${v.name}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            <a class="button button-main" href={`/admin/users/${personId}`}>
+              Show {v.name}
+            </a>
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this user from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={`/admin/users/${personId}`}>
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Email" name="email" type="email" value={v.email} />
+            <Field label="Location" name="location" value={v.location} />
+            <Field label="About" name="about" value={v.about} />
+            {master ? <Check label="Admin" name="admin" checked={v.admin} /> : null}
+            {master ? <Check label="Master Admin" name="master_admin" checked={v.master} /> : null}
+            <Button label="Update User" />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/users/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const user = await adminUserOf(kit, c.req.param("id"));
+      if (user === null) return c.notFound();
+      return userForm(c, actor, user.personId, {
+        name: user.name,
+        email: user.email,
+        about: user.about,
+        location: user.location,
+        admin: user.admin,
+        master: user.masterAdmin,
+      });
+    });
+
+    router.post("/users/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open") || actor.personId === null) return c.notFound();
+      const personId = c.req.param("id");
+      const user = await adminUserOf(kit, personId);
+      if (user === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      const v = {
+        name: text("name"),
+        email: text("email"),
+        about: text("about"),
+        location: text("location"),
+        admin: f["admin"] === "yes",
+        master: f["master_admin"] === "yes",
+      };
+      const problem = await adminSaveUser(kit.db, personId, {
+        name: v.name,
+        about: v.about,
+        location: v.location,
+      });
+      if (problem !== null) return userForm(c, actor, personId, v, problem);
+      await record(actor, "user-update", null, personId);
+      return c.redirect(
+        withNote(`/admin/users/${personId}/edit`, "User was successfully updated."),
         303,
       );
     });
