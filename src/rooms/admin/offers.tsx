@@ -8,7 +8,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { makeRef } from "../../core/ids/offers.ts";
 import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { addBlockedIp, everyone, nameOf, screen } from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -216,6 +216,10 @@ export const room: Room = {
             <li>
               <a href="/moderation/words">Banned Terms</a>
               <div class="meta">Words that can't be posted anywhere on the site.</div>
+            </li>
+            <li>
+              <a href="/admin/blocked-ips">Blocked IPs</a>
+              <div class="meta">Addresses that may not sign in, with a New Blocked Ip form.</div>
             </li>
             {master ? (
               <>
@@ -1242,6 +1246,54 @@ export const room: Room = {
       if (!gone) return c.notFound();
       await record(actor, "feedback-destroy", null, c.req.param("id"));
       return c.redirect(withNote("/admin/feedback", "Feedback was successfully destroyed."), 303);
+    });
+
+    // The New Blocked Ip form, as the old admin page: a Back button and one Ip box.
+    const blockedIpForm = (ip: string, problem = "") => (
+      <>
+        <p>
+          <a href="/admin">Admin Area</a>
+        </p>
+        <div class="admin-head">
+          <h1>New Blocked Ip</h1>
+          <a class="button" href="/admin/blocked-ips">
+            Back
+          </a>
+        </div>
+        {problem === "" ? null : (
+          <div class="notice warning" role="alert">
+            <h2>1 error prohibited this blocked ip from being saved:</h2>
+            <ul>
+              <li>{problem}</li>
+            </ul>
+          </div>
+        )}
+        <form class="admin-form" method="post" action="/admin/blocked-ips/new">
+          <Field label="Ip" name="ip" value={ip} />
+          <Button label="Create Blocked ip" />
+        </form>
+      </>
+    );
+
+    router.get("/blocked-ips/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      return screen(c, kit, "New Blocked Ip", blockedIpForm(""));
+    });
+
+    // What the New Blocked Ip form sent: one Ip address.
+    router.post("/blocked-ips/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const ip = typeof f["ip"] === "string" ? f["ip"] : "";
+      const saved = await addBlockedIp(kit.db, ip);
+      if (!saved.ok) return screen(c, kit, "New Blocked Ip", blockedIpForm(ip, saved.problem));
+      await record(actor, "blocked-ip-create", null, saved.id);
+      return c.redirect(
+        withNote("/admin/blocked-ips", "Blocked ip was successfully created."),
+        303,
+      );
     });
   },
 };

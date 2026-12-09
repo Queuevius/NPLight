@@ -886,6 +886,52 @@ export async function canInvite(db: Database, personId: string | null): Promise<
   return rows.length > 0;
 }
 
+// One blocked IP address, as the old admin Blocked IPs list kept it.
+export type BlockedIp = { id: string; ip: string; at: Date };
+
+// Every blocked IP, newest first, as the old admin list showed them.
+export async function blockedIps(db: Database): Promise<BlockedIp[]> {
+  const rows = await db.sql<{ id: string; ip: string; created_at: Date }[]>`
+    select id, ip, created_at from accounts_blocked_ips order by created_at desc, id
+  `;
+  return rows.map((r) => ({ id: r.id, ip: r.ip, at: r.created_at }));
+}
+
+// One blocked IP by its id, or null when there is none.
+export async function blockedIpById(db: Database, id: string): Promise<BlockedIp | null> {
+  const rows = await db.sql<{ id: string; ip: string; created_at: Date }[]>`
+    select id, ip, created_at from accounts_blocked_ips where id = ${id}
+  `;
+  const r = rows[0];
+  return r === undefined ? null : { id: r.id, ip: r.ip, at: r.created_at };
+}
+
+// Adds one blocked IP. The old site refused a blank address and a repeat; the same here.
+export async function addBlockedIp(
+  db: Database,
+  ip: string,
+): Promise<{ ok: true; id: string } | { ok: false; problem: string }> {
+  const clean = ip.trim();
+  if (clean === "") return { ok: false, problem: "Ip can't be blank" };
+  const there = await db.sql<{ id: string }[]>`
+    select id from accounts_blocked_ips where ip = ${clean}
+  `;
+  if (there.length > 0) return { ok: false, problem: "Ip has already been taken" };
+  const id = newId();
+  await db.sql`
+    insert into accounts_blocked_ips (id, ip) values (${id}, ${clean})
+  `;
+  return { ok: true, id };
+}
+
+// Removes one blocked IP, as the old admin Destroy did.
+export async function dropBlockedIp(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from accounts_blocked_ips where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
 export const room: Room = {
   key: "accounts",
   mount(router, kit) {
