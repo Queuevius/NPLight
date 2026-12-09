@@ -2460,6 +2460,11 @@ a.result-points:hover {
   margin-inline: auto;
 }
 
+/* The old invitation pages were wider than Log in. */
+.auth-card.wide {
+  max-inline-size: 730px;
+}
+
 .auth-card .auth-submit {
   display: block;
   inline-size: 100%;

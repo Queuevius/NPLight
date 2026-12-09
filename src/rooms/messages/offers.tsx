@@ -8,7 +8,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
-import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
+import { canInvite, nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 
 const PER_PAGE = 12;
@@ -292,6 +292,9 @@ export async function profileSidebar(
           {mine ? item("bi-gear", "Settings", "/users/edit") : item("bi-gear", "Settings")}
           {item("bi-shield-lock", "2FA Settings")}
           {item("bi-book", "Tutorials", `/user_tutorials${u}`)}
+          {(await canInvite(db, viewerId))
+            ? item("bi-gift", "Invite Friend", "/users/invitation/new")
+            : null}
           {mine ? (
             <span class="side-item side-soon side-danger" title={soon}>
               <Icon name="bi-trash" /> Deactivate Account

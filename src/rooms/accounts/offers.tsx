@@ -4,9 +4,9 @@ import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { visitorId, whoIs, type Change } from "../../core/auth/offers.ts";
+import { newSecret, secretHash, visitorId, whoIs, type Change } from "../../core/auth/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
-import { phoneNumber } from "../../core/adapters/offers.ts";
+import { isEmailAddress, phoneNumber } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { Field, Icon, LinkButton, Page, STAMP } from "../../theme/offers.tsx";
 import { unreadCount } from "../notifications/offers.tsx";
@@ -722,6 +722,8 @@ function SignInForm(props: { email: string; problem?: string | undefined }) {
         <a href="/accounts/sign-up">Sign up</a>
         <br />
         <a href="/accounts/password/new">Forgot your password?</a>
+        <br />
+        <a href="/accounts/unlock/new">Didn&#39;t receive unlock instructions?</a>
       </div>
     </div>
   );
@@ -787,6 +789,101 @@ function resetEmail(email: string, link: string) {
       "If you didn't request this, please ignore this email.\n\n" +
       "Your password won't change until you access the link above and create a new one.",
   };
+}
+
+// The old Resend unlock instructions page: it had none of the other sign-in pages' styling.
+function UnlockForm(props: { email: string; problem?: string | undefined }) {
+  return (
+    <div class="card auth-card">
+      <h2>Resend unlock instructions</h2>
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <form method="post" action="/accounts/unlock/new">
+        <Field label="Email" name="email" type="email" value={props.email} />
+        <button class="button button-main" type="submit">
+          Resend unlock instructions
+        </button>
+      </form>
+      <div>
+        <a href="/accounts/sign-in">Log in</a>
+        <br />
+        <a href="/accounts/sign-up">Sign up</a>
+        <br />
+        <a href="/accounts/password/new">Forgot your password?</a>
+      </div>
+    </div>
+  );
+}
+
+function unlockEmail(email: string, link: string) {
+  return {
+    to: email,
+    subject: "Unlock instructions",
+    text:
+      `Hello ${email}!\n\nYour account has been locked due to an excessive number of ` +
+      `unsuccessful sign in attempts.\n\nClick the link below to unlock your account:\n\n` +
+      `Unlock my account: ${link}`,
+  };
+}
+
+// The old Invite Friend page: Send invitation.
+function InviteForm(props: { email: string; problem?: string | undefined }) {
+  return (
+    <div class="card auth-card wide">
+      <h1 class="center">Send invitation</h1>
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <form method="post" action="/accounts/invitation/new">
+        <Field label="Email" name="email" type="email" value={props.email} hint="Email" />
+        <button class="button button-main auth-submit" type="submit">
+          Send an invitation
+        </button>
+      </form>
+    </div>
+  );
+}
+
+// The page the invitation email links to: Set your password.
+function AcceptForm(props: { code: string; name: string; problem?: string }) {
+  return (
+    <div class="card auth-card wide">
+      <h1 class="center">Set your password</h1>
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <form method="post" action="/accounts/invitation/accept">
+        <input type="hidden" name="invitation_token" value={props.code} />
+        <Field label="Full Name" name="name" value={props.name} quiet />
+        <Field label="Password" name="password" type="password" hint="Password" />
+        <Field
+          label="Password confirmation"
+          name="password_confirmation"
+          type="password"
+          hint="Confirm Password"
+        />
+        <button class="button button-main auth-submit" type="submit">
+          Set my password
+        </button>
+      </form>
+    </div>
+  );
+}
+
+function inviteEmail(email: string, home: string, link: string) {
+  return {
+    to: email,
+    subject: "Invitation instructions",
+    text:
+      `Hello ${email}\n\nSomeone has invited you to ${home}/, you can accept it through the ` +
+      `link below.\n\n${link}\n\nIf you don't want to accept the invitation, please ignore ` +
+      "this email. Your account won't be created until you access the link above and set your " +
+      "password.",
+  };
+}
+
+// True when the old site's Invite Friend switch is on for this person.
+export async function canInvite(db: Database, personId: string | null): Promise<boolean> {
+  if (personId === null) return false;
+  const rows = await db.sql`
+    select 1 from accounts_features where person_id = ${personId} and feature = 'invitable'
+  `;
+  return rows.length > 0;
 }
 
 export const room: Room = {
@@ -933,6 +1030,136 @@ export const room: Room = {
       return c.redirect(`/posts?note=${encodeURIComponent(said)}`, 303);
     });
 
+    // Didn't receive unlock instructions, and the link in the email, as on the old site.
+    const unlockPage = (c: Context, email: string, problem?: string) =>
+      screen(c, kit, "Resend unlock instructions", <UnlockForm email={email} problem={problem} />, {
+        bare: true,
+      });
+    router.get("/unlock/new", (c) => unlockPage(c, ""));
+    router.post("/unlock/new", async (c) => {
+      const form = await c.req.parseBody();
+      const email = text(form, "email").trim().slice(0, 300);
+      const made = await kit.auth.startUnlock(email);
+      if (made === "not found") return unlockPage(c, email, "Email not found");
+      if (made === "not locked") return unlockPage(c, email, "Email was not locked");
+      await mail(unlockEmail(made.email, `${kit.home}/accounts/unlock?unlock_token=${made.code}`));
+      const said =
+        "You will receive an email with instructions for how to unlock your account in a few minutes.";
+      return c.redirect(`/accounts/sign-in?note=${encodeURIComponent(said)}`, 303);
+    });
+    router.get("/unlock", async (c) => {
+      const code = (c.req.query("unlock_token") ?? "").slice(0, 100);
+      const personId = await kit.auth.finishUnlock(code);
+      if (personId === null) return unlockPage(c, "", "Unlock token is invalid");
+      const said = "Your account has been unlocked successfully. Please sign in to continue.";
+      return c.redirect(`/accounts/sign-in?note=${encodeURIComponent(said)}`, 303);
+    });
+
+    // Invite Friend, for people the old site's invitable switch was on for.
+    const sayAt = (to: string, said: string) =>
+      `${to}${to.includes("?") ? "&" : "?"}note=${encodeURIComponent(said)}`;
+    const inviter = async (c: Context) => {
+      const who = whoIs(c);
+      if (who === null)
+        return c.redirect(
+          sayAt("/accounts/sign-in", "You need to sign in or sign up before continuing."),
+          303,
+        );
+      if (!(await canInvite(kit.db, who.personId)))
+        return c.redirect(sayAt("/posts", "You do not have permission to invite friends."), 303);
+      return who.personId;
+    };
+    const invitePage = (c: Context, email: string, problem?: string) =>
+      screen(c, kit, "Send invitation", <InviteForm email={email} problem={problem} />, {
+        bare: true,
+      });
+    router.get("/invitation/new", async (c) => {
+      const who = await inviter(c);
+      return typeof who === "string" ? invitePage(c, "") : who;
+    });
+    router.post("/invitation/new", async (c) => {
+      const who = await inviter(c);
+      if (typeof who !== "string") return who;
+      const form = await c.req.parseBody();
+      const email = text(form, "email").trim().toLowerCase().slice(0, 300);
+      if (email === "") return invitePage(c, email, "Email can't be blank");
+      if (!isEmailAddress(email)) return invitePage(c, email, "Email is invalid");
+      if ((await kit.auth.emailTaken(email)) === true)
+        return invitePage(c, email, "Email has already been taken");
+      const code = newSecret();
+      await kit.db.sql`delete from accounts_invites where email = ${email}`;
+      await kit.db.sql`
+        insert into accounts_invites (email, code_hash, invited_by)
+        values (${email}, ${secretHash(code)}, ${who})
+      `;
+      const link = `${kit.home}/accounts/invitation/accept?invitation_token=${code}`;
+      await mail(inviteEmail(email, kit.home, link));
+      return c.redirect(sayAt("/posts", `An invitation email has been sent to ${email}.`), 303);
+    });
+    const invited = async (code: string) => {
+      if (code === "") return null;
+      const [row] = await kit.db.sql<{ email: string }[]>`
+        select email from accounts_invites where code_hash = ${secretHash(code)}
+      `;
+      return row?.email ?? null;
+    };
+    const badInvite = (c: Context) =>
+      c.redirect(sayAt("/posts", "The invitation token provided is not valid!"), 303);
+    router.get("/invitation/accept", async (c) => {
+      const code = (c.req.query("invitation_token") ?? "").slice(0, 100);
+      if (whoIs(c) !== null) return c.redirect(sayAt("/posts", "You are already signed in."), 303);
+      if ((await invited(code)) === null) return badInvite(c);
+      return screen(c, kit, "Set your password", <AcceptForm code={code} name="" />, {
+        bare: true,
+      });
+    });
+    router.post("/invitation/accept", async (c) => {
+      if (whoIs(c) !== null) return c.redirect(sayAt("/posts", "You are already signed in."), 303);
+      const form = await c.req.parseBody();
+      const code = text(form, "invitation_token").slice(0, 100);
+      const typed = text(form, "name");
+      const name = cleanName(typed) ?? typed.trim();
+      const password = text(form, "password");
+      const email = await invited(code);
+      if (email === null) return badInvite(c);
+      const again = (problem: string) =>
+        screen(
+          c,
+          kit,
+          "Set your password",
+          <AcceptForm code={code} name={name} problem={problem} />,
+          {
+            bare: true,
+          },
+        );
+      if (cleanName(typed) === null)
+        return again("Name can't be blank, and has at most 100 letters and no < > @ , /");
+      const checked = await kit.doorIn.takeIn(name, "profile");
+      if (!checked.ok) return again("That name is not allowed.");
+      if (await nameTaken(kit.db, name, null)) return again("That name is taken.");
+      const weak = passwordProblem(password);
+      if (weak !== null) return again(weak);
+      if (text(form, "password_confirmation") !== password)
+        return again("Password confirmation doesn't match Password");
+      const personId = await kit.auth.addLogin(email, password);
+      if (personId === null) return again("Email has already been taken");
+      try {
+        await kit.db
+          .sql`insert into accounts_people (person_id, name) values (${personId}, ${name})`;
+      } catch {
+        return again("That name is taken.");
+      }
+      await kit.db.sql`delete from accounts_invites where email = ${email}`;
+      await kit.events.emit("accounts.signed-up", { personId, throughAssistant: false }, null, {
+        name,
+      });
+      await kit.auth.signIn(c, email, password);
+      return c.redirect(
+        sayAt("/posts", "Your password was set successfully. You are now signed in."),
+        303,
+      );
+    });
+
     // The one-time check: a code texted to the person's phone, typed in (or filled in) once.
     const leaveFor = (back: string): string =>
       back.includes("type=have")
@@ -1072,9 +1299,18 @@ export const room: Room = {
         return screen(c, kit, "Log in", <SignInForm email={email} problem="Closed." />, {
           bare: true,
         });
-      const personId = await kit.auth.signIn(c, email, password);
-      if (personId === null) {
-        const problem = "That email and password do not match an account.";
+      const tried = await kit.auth.tryPassword(c, email, password);
+      if ("problem" in tried) {
+        if (tried.unlock !== undefined) {
+          const link = `${kit.home}/accounts/unlock?unlock_token=${tried.unlock.code}`;
+          await mail(unlockEmail(tried.unlock.email, link));
+        }
+        const problem =
+          tried.problem === "locked"
+            ? "Your account is locked."
+            : tried.problem === "last try"
+              ? "You have one more attempt before your account is locked."
+              : "That email and password do not match an account.";
         return screen(c, kit, "Log in", <SignInForm email={email} problem={problem} />, {
           bare: true,
         });

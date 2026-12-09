@@ -133,6 +133,8 @@ export function Field(props: {
   type?: "text" | "email" | "password";
   value?: string;
   quiet?: boolean;
+  // A grey hint inside the box, for a field that also shows its label.
+  hint?: string;
 }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const id = "field-" + props.name;
@@ -143,7 +145,7 @@ export function Field(props: {
       name={props.name}
       type={type}
       value={props.value}
-      placeholder={props.quiet === true ? props.label : undefined}
+      placeholder={props.quiet === true ? props.label : props.hint}
     />
   );
   return (

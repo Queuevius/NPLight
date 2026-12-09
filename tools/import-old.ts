@@ -101,7 +101,7 @@ for (const r of await rows(
 }
 for (const u of await old`
   select id, uuid, email, encrypted_password, first_name, last_name, admin, master_admin, location,
-    about, created_at
+    about, created_at, features
   from users order by id`) {
   const email = str(u["email"]).trim().toLowerCase();
   if (email === "") continue;
@@ -144,6 +144,11 @@ for (const u of await old`
   const level = u["master_admin"] === true ? "master_admin" : u["admin"] === true ? "admin" : null;
   if (level !== null) {
     await sql`insert into core_levels (person_id, level) values (${pid}, ${level}) on conflict do nothing`;
+  }
+  // The old Invite Friend switch, set one person at a time.
+  const features = (u["features"] ?? {}) as Record<string, unknown>;
+  if (features["invitable"] === true) {
+    await sql`insert into accounts_features (person_id, feature) values (${pid}, 'invitable') on conflict do nothing`;
   }
   person.set(num(u["id"]), pid);
   add("people");

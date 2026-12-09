@@ -17,6 +17,9 @@ const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 const BROWSER_CLOSE_MS = 24 * 60 * 60 * 1000;
 // Password reset codes work for six hours, as on the old site.
 const RESET_MS = 6 * 60 * 60 * 1000;
+// As on the old site: five wrong passwords in a row lock an account for an hour.
+export const MAX_TRIES = 5;
+const LOCK_MS = 60 * 60 * 1000;
 const DEVICE_KEEP_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_KEEP_SECONDS = 30 * 24 * 60 * 60;
 const RENEW_AFTER_MS = 60 * 60 * 1000;
@@ -64,6 +67,14 @@ function sha256Hex(text: string): string {
 // A fresh random key or token, as a web-safe string of 32 random bytes.
 function freshSecret(): string {
   return randomBytes(32).toString("base64url");
+}
+
+// For rooms that email a one-time link of their own: a fresh code, and the hash to keep.
+export function newSecret(): string {
+  return freshSecret();
+}
+export function secretHash(code: string): string {
+  return sha256Hex(code);
 }
 
 // Hashes a password with scrypt, a fresh 16-byte salt and a 64-byte key.
@@ -125,6 +136,13 @@ export type Auth = {
   middleware: MiddlewareHandler;
   addLogin(email: string, password: string): Promise<string | null>;
   signIn(c: Context, email: string, password: string): Promise<string | null>;
+  // Signs in, or says why not. When this try locks the account, the unlock code to email comes
+  // back too.
+  tryPassword(c: Context, email: string, password: string): Promise<SignInTry>;
+  // Didn't receive unlock instructions: a fresh unlock code for a locked account, or why not.
+  startUnlock(email: string): Promise<{ email: string; code: string } | "not found" | "not locked">;
+  // Opens a locked account with the emailed code. Gives back who, or null for a bad code.
+  finishUnlock(code: string): Promise<string | null>;
   makeSignInCode(personId: string): Promise<string>;
   signInWithCode(c: Context, code: string): Promise<string | null>;
   signOut(c: Context): Promise<void>;
@@ -139,6 +157,8 @@ export type Auth = {
   hasPassword(c: Context): Promise<boolean>;
   changeEmail(c: Context, email: string, current: string): Promise<Change>;
   changePassword(c: Context, current: string, next: string): Promise<Change>;
+  // True when an account already signs in with this email.
+  emailTaken(email: string): Promise<boolean>;
   // The email address a person signs in with, or null.
   emailOfPerson(personId: string): Promise<string | null>;
   // Forgot your password: a one-time code for the account with this email, or null for none.
@@ -155,6 +175,11 @@ export type Auth = {
   // Confirms a new email address. Gives back who, or null for a used-up or old code.
   finishEmailChange(code: string): Promise<string | null>;
 };
+
+// What a try at signing in came to.
+export type SignInTry =
+  | { personId: string }
+  | { problem: "no match" | "last try" | "locked"; unlock?: { email: string; code: string } };
 
 // What a Settings change came to: done, or why not.
 export type Change = "done" | "wrong password" | "bad email" | "email taken" | "signed out";
@@ -305,11 +330,21 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return row === undefined ? null : row.person_id;
   };
 
-  const signIn = async (c: Context, email: string, password: string): Promise<string | null> => {
+  const tryPassword = async (c: Context, email: string, password: string): Promise<SignInTry> => {
     const clean = cleanEmail(email);
+    type Row = {
+      person_id: string;
+      email: string;
+      password_hash: string;
+      sign_out_on_close: boolean;
+      failed_attempts: number;
+      locked: boolean;
+    };
+    const lockedSince = new Date(now().getTime() - LOCK_MS);
     const rows = isEmailAddress(clean)
-      ? await db.sql<{ person_id: string; password_hash: string; sign_out_on_close: boolean }[]>`
-          select person_id, password_hash, sign_out_on_close
+      ? await db.sql<Row[]>`
+          select person_id, email, password_hash, sign_out_on_close, failed_attempts,
+            (locked_at is not null and locked_at > ${lockedSince}) as locked
           from auth_logins where email = ${clean}
         `
       : [];
@@ -317,10 +352,34 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     if (login === undefined) {
       // An unknown email still runs one password check, so both cases take the same time.
       await verifyPassword(password, await fakeStored);
-      return null;
+      return { problem: "no match" };
     }
     const ok = await verifyPassword(password, login.password_hash);
-    if (!ok) return null;
+    if (login.locked) return { problem: "locked" };
+    if (!ok) {
+      // An hour-old lock has run out, so the count starts again from this try.
+      const [row] = await db.sql<{ failed_attempts: number }[]>`
+        update auth_logins set
+          failed_attempts = case when locked_at is null then failed_attempts + 1 else 1 end,
+          locked_at = null, unlock_hash = null
+        where person_id = ${login.person_id}
+        returning failed_attempts
+      `;
+      const tries = row?.failed_attempts ?? 0;
+      if (tries >= MAX_TRIES) {
+        const code = freshSecret();
+        await db.sql`
+          update auth_logins set locked_at = ${now()}, unlock_hash = ${sha256Hex(code)}
+          where person_id = ${login.person_id}
+        `;
+        return { problem: "locked", unlock: { email: login.email, code } };
+      }
+      return { problem: tries === MAX_TRIES - 1 ? "last try" : "no match" };
+    }
+    await db.sql`
+      update auth_logins set failed_attempts = 0, locked_at = null, unlock_hash = null
+      where person_id = ${login.person_id}
+    `;
     if (isOldSiteHash(login.password_hash)) {
       // The old site's password worked: keep it, stored the way this site stores passwords.
       const fresh = await hashPassword(password);
@@ -331,7 +390,38 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     }
     // Two-step login will go here in a later wave.
     await startSession(c, login.person_id, login.sign_out_on_close);
-    return login.person_id;
+    return { personId: login.person_id };
+  };
+
+  const signIn = async (c: Context, email: string, password: string): Promise<string | null> => {
+    const result = await tryPassword(c, email, password);
+    return "personId" in result ? result.personId : null;
+  };
+
+  const startUnlock = async (email: string) => {
+    const clean = cleanEmail(email);
+    const rows = isEmailAddress(clean)
+      ? await db.sql<{ person_id: string; locked: boolean }[]>`
+          select person_id, (locked_at is not null and locked_at > ${new Date(now().getTime() - LOCK_MS)}) as locked
+          from auth_logins where email = ${clean}
+        `
+      : [];
+    const login = rows[0];
+    if (login === undefined) return "not found" as const;
+    if (!login.locked) return "not locked" as const;
+    const code = freshSecret();
+    await db.sql`update auth_logins set unlock_hash = ${sha256Hex(code)} where person_id = ${login.person_id}`;
+    return { email: clean, code };
+  };
+
+  const finishUnlock = async (code: string): Promise<string | null> => {
+    if (code === "") return null;
+    const rows = await db.sql<{ person_id: string }[]>`
+      update auth_logins set failed_attempts = 0, locked_at = null, unlock_hash = null
+      where unlock_hash = ${sha256Hex(code)}
+      returning person_id
+    `;
+    return rows[0]?.person_id ?? null;
   };
 
   // Starts a session for a person on this browser, after their identity is proven.
@@ -602,7 +692,11 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     const personId = rows[0]?.person_id;
     if (personId === undefined) return null;
     const hash = await hashPassword(next);
-    await db.sql`update auth_logins set password_hash = ${hash} where person_id = ${personId}`;
+    await db.sql`
+      update auth_logins set password_hash = ${hash}, failed_attempts = 0, locked_at = null,
+        unlock_hash = null
+      where person_id = ${personId}
+    `;
     await db.sql`delete from auth_reset_codes where person_id = ${personId}`;
     await startSession(c, personId, false);
     return personId;
@@ -643,7 +737,16 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return done[0]?.person_id ?? null;
   };
 
+  const emailTaken = async (email: string): Promise<boolean> => {
+    const rows = await db.sql`select 1 from auth_logins where email = ${cleanEmail(email)}`;
+    return rows.length > 0;
+  };
+
   return {
+    emailTaken,
+    tryPassword,
+    startUnlock,
+    finishUnlock,
     emailOfPerson,
     startReset,
     finishReset,

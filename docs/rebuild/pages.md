@@ -116,12 +116,12 @@ area, top to bottom.
 - devise/registrations/edit | /users/edit | done | /notifications/settings | settings | Built better on purpose (owner's choice)
 - devise/passwords/new | /users/password/new | done | /accounts/password/new | emails | -
 - devise/passwords/edit | /users/password/edit | done | /accounts/password/edit | emails | -
-- devise/confirmations/new | /users/confirmation/new | to do | - | - | -
-- devise/unlocks/new | /users/unlock/new | to do | - | - | -
-- devise/invitations/new | /users/invitation/new | to do | - | - | -
-- devise/invitations/edit | /users/invitation/accept | to do | - | - | -
-- users/invitations/new | /users/invitation/new | to do | - | - | Same page as devise/invitations/new
-- users/invitations/edit | /users/invitation/accept | to do | - | - | Same page as devise/invitations/edit
+- devise/confirmations/new | /users/confirmation/new | ask first | - | - | Asked Tony (LNP13) whether new people must confirm their email before logging in
+- devise/unlocks/new | /users/unlock/new | done | /accounts/unlock/new | sign-in-pages | Five wrong passwords lock an account for an hour
+- devise/invitations/new | /users/invitation/new | not needed | - | - | The old site showed users/invitations/new instead
+- devise/invitations/edit | /users/invitation/accept | not needed | - | - | The old site showed users/invitations/edit instead
+- users/invitations/new | /users/invitation/new | done | /accounts/invitation/new | sign-in-pages | Only for people with the old Invite Friend switch on
+- users/invitations/edit | /users/invitation/accept | done | /accounts/invitation/accept | sign-in-pages | Set your password, from the invitation email
 - profile/otp | /otp | ask first | - | - | Two-step sign-in; ask the owner first
 - users/show_otp | /users/otp | ask first | - | - | Two-step sign-in; ask the owner first
 - otp_verifications/new | /otp_verifications/new | ask first | - | - | Two-step sign-in; ask the owner first
