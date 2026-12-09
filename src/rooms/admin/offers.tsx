@@ -39,6 +39,7 @@ import {
 import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { blockedIpById, removeBlockedIp } from "../moderation/offers.tsx";
+import { feedbackById, feedbacks, removeFeedback } from "../survey/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
@@ -1289,6 +1290,126 @@ export const room: Room = {
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
         303,
       );
+    });
+
+    // The old master admin Feedback list (dashboards/feedback): every saved survey, 20 a
+    // page, with the person who saved it and a Destroy that removes it. The old page's exact
+    // columns were not in this repo, so the fields follow the Administrate default for a
+    // Feedback: Id, User, Created at, Updated at.
+    router.get("/feedbacks", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await feedbacks(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Feedbacks</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/feedbacks/${f.id}`}>{short(f.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/feedbacks/${f.id}`}>{who.get(f.personId) ?? ""}</a>
+                    </td>
+                    <td>{adminTime(f.at)}</td>
+                    <td>{adminTime(f.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/feedbacks/${f.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/feedbacks" />
+        </>
+      );
+      return screen(c, kit, "Feedbacks", body);
+    });
+
+    // One feedback's page, as the old Administrate show page: Id, User, Created at, Updated
+    // at, with a Destroy button.
+    router.get("/feedbacks/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const f = await feedbackById(kit.db, c.req.param("id"));
+      if (f === null) return c.notFound();
+      const who = await names([f.personId]);
+      const title = `Feedback #${short(f.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/feedbacks">Feedbacks</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/feedbacks/${f.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(f.id))}
+            {field("User", who.get(f.personId) ?? "")}
+            {field("Created at", adminTime(f.at))}
+            {field("Updated at", adminTime(f.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a feedback removes the record and its answers.
+    router.post("/feedbacks/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const f = await feedbackById(kit.db, c.req.param("id"));
+      if (f === null) return c.notFound();
+      await removeFeedback(kit.db, f.id);
+      await record(actor, "feedback-destroy", null, f.id);
+      return c.redirect(withNote("/admin/feedbacks", "Feedback was successfully destroyed."), 303);
     });
 
     // The old admin TokenAnsDebate pages (dashboards/token_ans_debate): the answers to

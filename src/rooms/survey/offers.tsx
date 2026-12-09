@@ -2,6 +2,7 @@
 // answers to pick from and a comment box, then Save. Signed-in people only, as on the old site.
 import type { Room } from "../../core/room-kit/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { screen } from "../accounts/offers.tsx";
 
@@ -15,6 +16,51 @@ function text(form: Record<string, unknown>, key: string): string {
 // Only an address on this site, never somewhere else.
 function local(address: string): string {
   return address.startsWith("/") && !address.startsWith("//") ? address : "";
+}
+
+// One feedback (a saved survey), as the master admin list shows it: who saved it and when.
+export type AdminFeedback = {
+  id: string;
+  personId: string;
+  at: Date;
+  answers: number;
+};
+
+// Every feedback, oldest first, as the old admin list showed them.
+export async function feedbacks(db: Database): Promise<AdminFeedback[]> {
+  const rows = await db.sql<{ id: string; person_id: string; created_at: Date; n: number }[]>`
+    select f.id, f.person_id, f.created_at,
+      (select count(*) from survey_answers a where a.feedback_id = f.id) as n
+    from survey_feedbacks f
+    order by f.created_at, f.id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    at: r.created_at,
+    answers: Number(r.n),
+  }));
+}
+
+// One feedback by its id, or null.
+export async function feedbackById(db: Database, id: string): Promise<AdminFeedback | null> {
+  const rows = await db.sql<{ id: string; person_id: string; created_at: Date; n: number }[]>`
+    select f.id, f.person_id, f.created_at,
+      (select count(*) from survey_answers a where a.feedback_id = f.id) as n
+    from survey_feedbacks f
+    where f.id = ${id}
+  `;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, personId: r.person_id, at: r.created_at, answers: Number(r.n) };
+}
+
+// Removes one feedback and its answers, as the old admin Destroy did.
+export async function removeFeedback(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from survey_feedbacks where id = ${id} returning id
+  `;
+  return rows.length > 0;
 }
 
 export const room: Room = {

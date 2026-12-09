@@ -172,7 +172,7 @@ area, top to bottom.
 - master_admin/users/show | /master_admin/users/:id | to do | - | - | -
 - master_admin/posts/index | /master_admin/posts | to do | - | - | -
 - master_admin/flags/index | /master_admin/flags | to do | - | - | -
-- master_admin/feedbacks/index | /master_admin/feedbacks | to do | - | - | -
+- master_admin/feedbacks/index | /master_admin/feedbacks | look over | /admin/feedbacks | master-admin-feedbacks-index | -
 - master_admin/answers/index | /master_admin/answers | to do | - | - | -
 - master_admin/answers/show | /master_admin/answers/:id | to do | - | - | -
 - master_admin/guests/index | /master_admin/guests | to do | - | - | -

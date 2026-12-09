@@ -52,3 +52,20 @@ Each line: what was chosen, what else it could have been, and the file.
 - The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
   the fields follow the Administrate default for a BlockedIp: Ip address, Reason, Created at,
   Updated at. A person may want to check the old dashboard for extra columns.
+
+## master_admin/feedbacks/index
+
+- The old page is the Administrate index for Feedback records: every saved User Survey, 20 a
+  page, with a Destroy on each row. Here a Feedback is a survey_feedbacks row, so the page
+  reads it through new feedbacks, feedbackById and removeFeedback functions in
+  src/rooms/survey/offers.tsx (the room that owns the table) and shows the person who saved it.
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a Feedback: Id, User, Created at, Updated at.
+  A person may want to check the old dashboard for extra columns (the old site's Feedback also
+  had a survey_id, which this copy's survey_feedbacks does not keep).
+- The old site's Destroy deletes the record and returns to the list; here it does the same and
+  the answers go with it (survey_answers cascades). The old address /master_admin/feedbacks is
+  answered by a new line in src/old-addresses.ts, and the copy's own address is /admin/feedbacks
+  (admin pages live under /admin/SECTION). The show page's old address
+  /master_admin/feedbacks/:id is answered too, through oldSiteId("feedback", number).
+- File: src/rooms/admin/offers.tsx.
