@@ -4299,3 +4299,52 @@ export const room: Room = {
     });
   },
 };
+
+// A comment as the admin Comments list (the old dashboards/comment) shows it: the post it is
+// on, who wrote it, its text and its times.
+export type AdminComment = {
+  id: string;
+  postId: string;
+  postNumber: string;
+  postTitle: string;
+  personId: string;
+  body: string;
+  at: Date;
+  changedAt: Date;
+};
+
+// Every comment still there, newest first (or just one by its ID). At most 100000.
+export async function adminComments(
+  db: Database,
+  id: string | null = null,
+): Promise<AdminComment[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`and c.id = ${id}`;
+  const rows = await db.sql<
+    {
+      id: string;
+      post_id: string;
+      number: string | null;
+      title: string;
+      person_id: string;
+      body: string;
+      at: Date;
+      edited_at: Date | null;
+    }[]
+  >`
+    select c.id, c.post_id, p.number, p.title, c.person_id, c.body, c.at, c.edited_at
+    from posts_comments c join posts_posts p on p.id = c.post_id
+    where c.deleted_at is null ${one}
+    order by c.at desc, c.id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    postNumber: r.number ?? r.post_id,
+    postTitle: r.title,
+    personId: r.person_id,
+    body: r.body,
+    at: r.at,
+    changedAt: r.edited_at ?? r.at,
+  }));
+}

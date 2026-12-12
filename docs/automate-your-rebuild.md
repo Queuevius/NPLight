@@ -55,6 +55,7 @@ you want.
 | `node tools/rebuild.ts fresh --to FILE`    | A fresh list for your own rebuild                  |
 | `node tools/rebuild.ts run --prep ...`     | Autobots write notes on pages, no code (see below) |
 | `node tools/rebuild.ts page --out FILE`    | The list as a web page (the all-pages status page) |
+| `... page --roadmap FILE`                  | Also the full roadmap, every page with its links   |
 
 ## Ways to run it
 

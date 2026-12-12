@@ -8,7 +8,9 @@ import {
   pageLine,
   prepFile,
   prepTaskFor,
+  exampleAddress,
   readPages,
+  roadmapPage,
   roomFor,
   STATUSES,
   statusPage,
@@ -72,7 +74,7 @@ test("the next page is the first one to do, and its task carries the rules", () 
   assert.equal(roomFor("admin/users/index"), "admin");
   assert.equal(roomFor("master_admin/chat_threads/show"), "assistants");
   assert.equal(roomFor("gigs/my_accepted"), "bartering");
-  assert.equal(waiting(pages, "admin area")[0]?.area, "Admin Area");
+  assert.equal(waiting(pages, "people and profiles")[0]?.area, "People and profiles");
 });
 
 test("the status page counts the list, and notes tasks change only their notes file", () => {
@@ -109,4 +111,17 @@ test("a retry gets the next branch name and is told what the earlier try's check
     earlierTryNote("rebuild/dashboards-comment", false, ""),
     /Build the page from the start/,
   );
+});
+
+test("the full roadmap has a row for every page, with links, and each post type", () => {
+  const html = roadmapPage(pages, "now");
+  assert.equal([...html.matchAll(/<tr class="/g)].length, pages.length);
+  assert.ok(html.includes('href="https://needpedia.org/posts/179/edit"'));
+  assert.ok(html.includes('href="https://l.needpedia.org/posts/179/edit"'));
+  assert.ok(html.includes("app/dashboards/comment_dashboard.rb"));
+  assert.ok(html.includes("examples/admin.html#comments-list"));
+  for (const t of ["subject", "problem", "idea", "layer"])
+    assert.ok(html.includes(`posts/new?post_type=${t}`), t);
+  assert.equal(exampleAddress("/gigs/:id/edit"), "/gigs/2/edit");
+  assert.equal(exampleAddress("/admin/users/:id"), null);
 });

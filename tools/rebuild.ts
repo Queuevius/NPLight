@@ -798,6 +798,126 @@ export function statusPage(pages: Page[], when: string): string {
   ].join("\n");
 }
 
+// The example record used in needpedia.org links where an address needs one, as the full
+// roadmap has used since NP49 (post 179 and its layers and ideas, group 1, gig 2, task 1).
+const EXAMPLES: [RegExp, string][] = [
+  [/^\/posts\/:id\/ideas$/, "/posts/197/ideas"],
+  [/^\/posts\/:id\/layers$/, "/posts/125/layers"],
+  [/^\/posts\/:id/, "/posts/179"],
+  [/^\/post_tokens\/note$/, "/post_tokens/note?id=27"],
+  [/^\/post_tokens\/question$/, "/post_tokens/question?id=42"],
+  [/^\/post_tokens\/debate$/, "/post_tokens/debate?id=33"],
+  [/^\/posts\/search_result$/, "/posts/search_result?q=water"],
+  [/^\/gigs\/:id/, "/gigs/2"],
+  [/:tag/, "water"],
+];
+
+// An old address with its example record put in, or null when it still needs a number.
+export function exampleAddress(old: string): string | null {
+  let out = old;
+  for (const [from, to] of EXAMPLES) {
+    if (!from.test(out)) continue;
+    out = from.source.includes(":tag") ? out.replace(from, to) : to + out.replace(from, "");
+    break;
+  }
+  out = out.replace(/^\/(groups|tasks|conversations)\/:id/, "/$1/1");
+  return out.includes(":id") ? null : out;
+}
+
+// Where a page's old code lives on GitHub: its view, or the admin dashboard that draws it.
+function oldFileLink(name: string): string {
+  const repo = "https://github.com/Queuevius/Needpedia/blob/master";
+  return name.startsWith("dashboards/")
+    ? `${repo}/app/dashboards/${name.slice(11)}_dashboard.rb`
+    : `${repo}/app/views/${name}.html.erb`;
+}
+
+// The made-up example of an admin page (the real ones are behind a sign-in), by its list,
+// show or form section: the admin examples page, at its users-show part.
+function adminExample(p: Page): string {
+  const master = p.old.startsWith("/master_admin");
+  const parts = p.old.split("/").filter((x) => x !== "" && x !== ":id");
+  const section = parts[1] ?? "";
+  const last = p.name.split("/").pop() ?? "";
+  const kind = /^(new|edit)$/.test(last) ? "form" : last === "show" ? "show" : "list";
+  const file = master ? "master-admin.html" : "admin.html";
+  return `https://nexus.needpedia.org/public/np-rebuild/examples/${file}#${section}-${kind}`;
+}
+
+const POST_TYPES = ["subject", "problem", "idea", "layer", "have", "want", "quick_share"];
+
+// The full roadmap: every page of the list, by area, each with links to its needpedia.org
+// example, its NP Light page (the same old address with l. in front), and the old code on
+// GitHub, and links to each post type. Made from the list, so it never falls out of date.
+export function roadmapPage(pages: Page[], when: string): string {
+  const link = (href: string, text: string): string => `<a href="${esc(href)}">${esc(text)}</a>`;
+  const n = (s: string): number => pages.filter((p) => p.status === s).length;
+  const areas = [...new Set(pages.map((p) => p.area))];
+  const types = POST_TYPES.map(
+    (t) =>
+      `<li>${esc(t)}: ${link(`https://needpedia.org/posts/new?post_type=${t}`, "needpedia.org")}` +
+      ` | ${link(`https://l.needpedia.org/posts/new?post_type=${t}`, "NP Light")}</li>`,
+  );
+  const tables = areas.map((a) => {
+    const inArea = pages.filter((p) => p.area === a);
+    const admin = /admin/i.test(a);
+    const rows = inArea.map((p) => {
+      const ex = exampleAddress(p.old);
+      const example = admin
+        ? link(adminExample(p), "example")
+        : ex === null
+          ? `<code>${esc(p.old)}</code>`
+          : link(`https://needpedia.org${ex}`, ex);
+      const here =
+        p.status !== "done" && p.status !== "partly"
+          ? ""
+          : ex === null
+            ? `<code>${esc(p.here)}</code>`
+            : link(`https://l.needpedia.org${ex}`, p.here === "" ? ex : p.here);
+      const cls = p.status.replace(/ /g, "-");
+      const notes = esc(p.notes);
+      return (
+        `<tr class="${cls}"><td>${esc(p.name)}</td><td><b>${esc(p.status)}</b></td>` +
+        `<td>${example}</td><td>${here}</td><td>${notes}</td>` +
+        `<td>${link(oldFileLink(p.name), "old code")}</td></tr>`
+      );
+    });
+    return `<tr><th colspan="6">${esc(a)} (${inArea.length})</th></tr>\n${rows.join("\n")}`;
+  });
+  return [
+    "<!DOCTYPE html>",
+    '<html lang="en"><head><meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    "<title>NP Light rebuild: every page on needpedia.org</title>",
+    "<style>body{font:15px/1.45 Arial,sans-serif;margin:auto;padding:16px;background:#111;",
+    "color:#eee}a{color:#9cf}code{color:#ccc}table{border-collapse:collapse;width:100%}",
+    "td,th{border:1px solid #444;padding:3px 8px;text-align:left;vertical-align:top}",
+    "th{background:#222}.done b{color:#6d6}.to-do b{color:#fa6}.partly b{color:#fd6}",
+    ".look-over b{color:#6cf}.ask-first b{color:#f6c}.not-needed b{color:#888}",
+    "</style></head><body>",
+    "<h1>NP Light rebuild: every page on needpedia.org</h1>",
+    `<p>Every page of the old site (${link("https://github.com/Queuevius/Needpedia", "its code")}), ` +
+      `by area: ${n("done")} done, ${n("partly")} partly, ${n("to do")} to do, ` +
+      `${n("not needed")} not needed, of ${pages.length}. Made from docs/rebuild/pages.md on ` +
+      `${esc(when)}. The short version: ${link("all-pages.html", "all-pages.html")}.</p>`,
+    "<p>Example links open needpedia.org; NP Light links are the same address with l. in front. " +
+      "Pages behind a sign-in need you signed in. Admin pages link to made-up examples, as the " +
+      "real ones are private.</p>",
+    `<p>The kinds of post: ${link("post-types.html", "post-types.html")}. Write one of each:</p>`,
+    `<ul>\n${types.join("\n")}\n</ul>`,
+    `<p>Make your own copy: ${link(
+      "https://github.com/Queuevius/NPLight/blob/main" + "/docs/make-your-own-instance.md",
+      "docs/make-your-own-instance.md",
+    )}</p>`,
+    "<table><tr><th>Page</th><th>Status</th><th>Example on needpedia.org</th><th>On NP Light</th>" +
+      "<th>Notes</th><th>Old site file</th></tr>",
+    ...tables,
+    "</table>",
+    "</body></html>",
+    "",
+  ].join("\n");
+}
+
 // With --branches, a waiting page whose autobot branch passed the gate shows as "look over".
 function page(): void {
   const out = value("--out") ?? "all-pages.html";
@@ -808,8 +928,14 @@ function page(): void {
       if (last.ok && last.out.includes("gate passed")) p.status = "look over";
     }
   }
-  writeFileSync(out, statusPage(pages, new Date().toISOString().slice(0, 16)));
+  const when = new Date().toISOString().slice(0, 16);
+  writeFileSync(out, statusPage(pages, when));
   console.log(`Wrote ${out}`);
+  const full = value("--roadmap");
+  if (full !== undefined) {
+    writeFileSync(full, roadmapPage(pages, when));
+    console.log(`Wrote ${full}`);
+  }
 }
 
 const commands: Record<string, () => void | Promise<void>> = {

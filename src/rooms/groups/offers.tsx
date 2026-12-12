@@ -1745,3 +1745,107 @@ export const room: Room = {
     });
   },
 };
+
+// A group as the admin Groups list (the old dashboards/group) shows it.
+export type AdminGroup = {
+  id: string;
+  name: string;
+  ownerId: string;
+  createdAt: Date;
+  flags: number;
+  invitations: number;
+  members: string[];
+  requests: string[];
+};
+
+// Every group, newest first (or just one by its ID). At most 100000.
+export async function adminGroups(db: Database, id: string | null = null): Promise<AdminGroup[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`where g.id = ${id}`;
+  const rows = await db.sql<
+    {
+      id: string;
+      name: string;
+      owner_id: string;
+      created_at: Date;
+      flags: number;
+      invitations: number;
+      members: string[] | null;
+      requests: string[] | null;
+    }[]
+  >`
+    select g.id, g.name, g.owner_id, g.created_at,
+      (select count(*)::int from groups_flags f where f.group_id = g.id) as flags,
+      (select count(*)::int from groups_invites i where i.group_id = g.id) as invitations,
+      (select array_agg(m.person_id order by m.joined_at) from groups_members m
+        where m.group_id = g.id and m.status = 'member') as members,
+      (select array_agg(m.person_id order by m.joined_at) from groups_members m
+        where m.group_id = g.id and m.status = 'requested') as requests
+    from groups_groups g ${one}
+    order by g.created_at desc, g.id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    ownerId: r.owner_id,
+    createdAt: r.created_at,
+    flags: r.flags,
+    invitations: r.invitations,
+    members: r.members ?? [],
+    requests: r.requests ?? [],
+  }));
+}
+
+// One person in one group, as the old admin Memberships and Requests lists showed it. The ID
+// is the group's ID and the person's ID joined by a dash.
+export type AdminMember = {
+  id: string;
+  groupId: string;
+  groupName: string;
+  personId: string;
+  role: string;
+  at: Date;
+};
+
+// Every membership (or, with "requested", every ask to join), newest first. At most 100000.
+export async function adminMembers(
+  db: Database,
+  status: "member" | "requested",
+  id: string | null = null,
+): Promise<AdminMember[]> {
+  const at = id === null ? -1 : id.lastIndexOf("-");
+  if (id !== null && at < 0) return [];
+  const one =
+    id === null
+      ? db.sql``
+      : db.sql`and m.group_id = ${id.slice(0, at)} and m.person_id = ${id.slice(at + 1)}`;
+  const rows = await db.sql<
+    { group_id: string; name: string; person_id: string; admin: boolean; joined_at: Date }[]
+  >`
+    select m.group_id, g.name, m.person_id, m.admin, m.joined_at
+    from groups_members m join groups_groups g on g.id = m.group_id
+    where m.status = ${status} ${one}
+    order by m.joined_at desc, m.group_id, m.person_id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: `${r.group_id}-${r.person_id}`,
+    groupId: r.group_id,
+    groupName: r.name,
+    personId: r.person_id,
+    role: r.admin ? "admin" : "member",
+    at: r.joined_at,
+  }));
+}
+
+// The admin Destroy on a membership or an ask to join: the person is taken out of the group
+// (or their ask goes).
+export async function adminDropMember(db: Database, id: string): Promise<boolean> {
+  const at = id.lastIndexOf("-");
+  if (at < 0) return false;
+  const rows = await db.sql<{ group_id: string }[]>`
+    delete from groups_members
+    where group_id = ${id.slice(0, at)} and person_id = ${id.slice(at + 1)}
+    returning group_id
+  `;
+  return rows.length > 0;
+}

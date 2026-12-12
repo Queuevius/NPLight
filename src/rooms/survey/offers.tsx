@@ -300,3 +300,20 @@ export async function dropQuestion(db: Database, id: string): Promise<boolean> {
   `;
   return rows.length > 0;
 }
+
+// Every questionnaire, newest first, for the master admin Questionnaires list. At most 100000.
+export async function questionnaires(db: Database): Promise<AdminQuestionnaire[]> {
+  const rows = await db.sql<
+    { id: string; name: string; description: string; created_at: Date; updated_at: Date }[]
+  >`
+    select id, name, description, created_at, updated_at
+    from survey_questionnaires order by created_at desc, id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    at: r.created_at,
+    updatedAt: r.updated_at,
+  }));
+}

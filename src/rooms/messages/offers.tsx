@@ -1016,3 +1016,42 @@ export const room: Room = {
     });
   },
 };
+
+// A connection (two people who are friends) as the admin Connections list (the old
+// dashboards/connection) shows it. The ID is the two people's IDs joined by a dash.
+export type AdminConnection = { id: string; personId: string; friendId: string; at: Date };
+
+// Every connection, newest first (or just one by its ID). At most 100000.
+export async function adminConnections(
+  db: Database,
+  id: string | null = null,
+): Promise<AdminConnection[]> {
+  const at = id === null ? -1 : id.lastIndexOf("-");
+  if (id !== null && at < 0) return [];
+  const one =
+    id === null
+      ? db.sql``
+      : db.sql`where person_id = ${id.slice(0, at)} and friend_id = ${id.slice(at + 1)}`;
+  const rows = await db.sql<{ person_id: string; friend_id: string; at: Date }[]>`
+    select person_id, friend_id, at from messages_friends ${one}
+    order by at desc, person_id, friend_id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: `${r.person_id}-${r.friend_id}`,
+    personId: r.person_id,
+    friendId: r.friend_id,
+    at: r.at,
+  }));
+}
+
+// The admin Destroy on a connection: the two are no longer friends.
+export async function adminDropConnection(db: Database, id: string): Promise<boolean> {
+  const at = id.lastIndexOf("-");
+  if (at < 0) return false;
+  const rows = await db.sql<{ person_id: string }[]>`
+    delete from messages_friends
+    where person_id = ${id.slice(0, at)} and friend_id = ${id.slice(at + 1)}
+    returning person_id
+  `;
+  return rows.length > 0;
+}

@@ -352,3 +352,48 @@ export const room: Room = {
     });
   },
 };
+
+// A saved version as the admin Post Versions list (the old dashboards/post_version) shows it.
+// Active is true for the newest version of its post that has not been removed.
+export type AdminVersion = Version & { active: boolean; removed: boolean };
+
+// Every version, newest first (or just one by its ID). At most 100000.
+export async function adminVersions(
+  db: Database,
+  id: string | null = null,
+): Promise<AdminVersion[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`where v.id = ${id}`;
+  const rows = await db.sql<
+    {
+      id: string;
+      post_id: string;
+      title: string;
+      body: string;
+      by_id: string;
+      at: Date;
+      restored_from: string | null;
+      removed: boolean;
+      active: boolean;
+    }[]
+  >`
+    select v.id, v.post_id, v.title, v.body, v.by_id, v.at, v.restored_from,
+      v.removed_at is not null as removed,
+      (v.removed_at is null and not exists (
+        select 1 from versions_versions n where n.post_id = v.post_id and n.removed_at is null
+          and (n.at > v.at or (n.at = v.at and n.id > v.id)))) as active
+    from versions_versions v ${one}
+    order by v.at desc, v.id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    title: r.title,
+    body: r.body,
+    byId: r.by_id,
+    at: r.at,
+    restoredFrom: r.restored_from,
+    active: r.active,
+    removed: r.removed,
+  }));
+}

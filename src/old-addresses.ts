@@ -147,6 +147,23 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/master_admin\/user_ai_histories\/show$/, () => "/assistants/ai-histories"],
   [/^\/master_admin\/admin_notifications$/, () => "/admin/admin_notifications"],
   [/^\/master_admin\/webhook_configurations$/, () => "/admin/webhook_configurations"],
+  [/^\/(?:master_)?admin\/banned_terms$/, () => "/moderation/words"],
+  [/^\/master_admin\/questionnaires$/, () => "/admin/questionnaires"],
+  [/^\/master_admin\/guests\/([^/]+)$/, (m) => `/admin/master-guests/${m[1] ?? ""}`],
+  [/^\/master_admin\/answers\/(\d+)$/, one("answer", (id) => `/admin/answers/${id}`)],
+  [
+    /^\/master_admin\/user_assistant_documents\/([0-9a-z]+)$/,
+    (m) => `/admin/user-documents/${m[1] ?? ""}`,
+  ],
+  [/^\/master_admin\/users\/new$/, () => "/admin/users/new"],
+  [/^\/(?:master_)?admin\/users\/(\d+)\/edit$/, one("user", (id) => `/admin/users/${id}/edit`)],
+  [
+    /^\/master_admin\/(comments|gigs|connections|post_tokens|notifications)$/,
+    (m) => `/admin/${m[1] ?? ""}`,
+  ],
+  [/^\/admin\/comments\/(\d+)$/, one("comment", (id) => `/admin/comments/${id}`)],
+  [/^\/admin\/gigs\/(\d+)$/, one("gig", (id) => `/admin/gigs/${id}`)],
+  [/^\/admin\/groups\/(\d+)$/, one("group", (id) => `/admin/groups/${id}`)],
 ];
 
 // This copy's page for an old address, or null when the address is not an old one.

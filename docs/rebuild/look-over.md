@@ -503,3 +503,33 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   find (their notes say "the old code was not in this folder"); their columns are guesses.
   Admin page looks do not matter (Tony, 8 Dec 2026), so they stay; tools/rebuild.ts now gives
   full paths.
+
+## LNP16: the last 16 admin pages (built in the session, not by autobots)
+
+- The 11 old Administrate lists (comments, gigs, groups, notifications, post versions, post
+  tokens, connections, memberships, requests, questionnaires, blocked IPs) share one way of
+  drawing a list (dashList) and a record's page (dashShow) in src/rooms/admin/offers.tsx: the
+  old dashboard's columns, a search box, sortable headings, Show, and Destroy where Administrate
+  had it. Each room hands the rows over through its offers file (adminComments, adminGigs, ...).
+- Groups has no Destroy: removing a group would leave its posts and task cards behind.
+- Notifications here keep only their text and link, so the old Actor column is left out and
+  Notifiable shows the text.
+- Questionnaires here have a name and a description, no Active switch; the list shows Id,
+  Title (the name) and Created at, and has no New form (the old dashboard had one).
+- The old /admin/membership and /admin/request addresses pointed at controllers the old code
+  does not have (MembershipsController and RequestsController are plural), so those old pages
+  most likely showed an error. The lists here work.
+- Banned Terms: the old /admin/banned_terms opens this copy's own Banned Terms list
+  (/moderation/words), which adds and removes terms; the words are kept by core door-in.
+- New User makes an account the way signing up does (same name and password rules, the same
+  welcome credit), without signing anyone in. Edit User changes the name, Disabled (the account
+  is marked gone, as Destroy does), Admin and Master admin (master admins only), and Invitable,
+  which is the old Invite Friend switch. Email and password are set only on New: this copy's
+  sign-in code (core auth) changes them only for the person themself.
+- The Users list now opens for admins too, as the old /admin/users did, with a New user button.
+- A Guest's page shows the first internet address seen; this copy keeps no fingerprint. Old
+  numbered guest addresses don't open, because copied chats keep the guest's token, not number.
+- A bug found on the way: an admin record's action name may not hold an underscore, so the
+  Destroy on lists with one in their address (post_tokens) failed. Names now use dashes.
+- The three post token pages' old addresses were wrong in the list: the old site opens them as
+  /post_tokens/note?id=27 (and debate, question), not /post_tokens/27/note.

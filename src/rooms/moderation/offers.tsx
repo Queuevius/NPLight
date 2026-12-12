@@ -1,7 +1,7 @@
 // Room 19: Moderation. For now: the blocked-word list. Admins add or remove words here, and
 // any writing that holds one is refused with a warning that names the word.
 import type { Database } from "../../core/db/offers.ts";
-import { isId } from "../../core/ids/offers.ts";
+import { isId, newId } from "../../core/ids/offers.ts";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Field, Hidden } from "../../theme/offers.tsx";
@@ -113,3 +113,10 @@ export const room: Room = {
     });
   },
 };
+
+// Adds a blocked address, as the old admin New Blocked IP form did. Returns its ID.
+export async function addBlockedIp(db: Database, ip: string, note: string): Promise<string> {
+  const id = newId();
+  await db.sql`insert into moderation_blocked_ips (id, ip, note) values (${id}, ${ip}, ${note})`;
+  return id;
+}

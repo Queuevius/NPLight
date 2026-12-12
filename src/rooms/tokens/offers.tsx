@@ -509,3 +509,56 @@ export async function addReply(
   `;
   return id;
 }
+
+// A note, question or debate token as the admin Post Tokens list (the old dashboards/post_token)
+// shows it, with how many answers or arguments it has.
+export type AdminToken = {
+  id: string;
+  postId: string;
+  personId: string;
+  kind: string;
+  body: string;
+  replies: number;
+  at: Date;
+};
+
+// Every token still there, newest first (or just one by its ID). At most 100000.
+export async function adminTokens(db: Database, id: string | null = null): Promise<AdminToken[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`and t.id = ${id}`;
+  const rows = await db.sql<
+    {
+      id: string;
+      post_id: string;
+      person_id: string;
+      kind: string;
+      body: string;
+      replies: number;
+      at: Date;
+    }[]
+  >`
+    select t.id, t.post_id, t.person_id, t.kind, t.body, t.at,
+      (select count(*)::int from tokens_replies r where r.token_id = t.id) as replies
+    from tokens_tokens t where t.deleted_at is null ${one}
+    order by t.at desc, t.id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    personId: r.person_id,
+    kind: r.kind,
+    body: r.body,
+    replies: r.replies,
+    at: r.at,
+  }));
+}
+
+// The admin Destroy on a token: it is taken off its post, as when its writer deletes it.
+export async function adminDropToken(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await db.sql<{ id: string }[]>`
+    update tokens_tokens set deleted_at = now() where id = ${id} and deleted_at is null
+    returning id
+  `;
+  return rows.length > 0;
+}

@@ -1916,3 +1916,67 @@ export async function dropUser(db: Database, personId: string): Promise<boolean>
   `;
   return rows.length > 0;
 }
+
+// The admin New User form: makes an account the way signing up does (the same name and
+// password rules, the same welcome for other rooms), without signing anyone in. Returns the
+// new person's ID, or what was wrong.
+export async function adminMakePerson(
+  kit: Kit,
+  v: { name: string; email: string; password: string },
+): Promise<{ personId: string } | { problem: string }> {
+  const name = cleanName(v.name);
+  if (name === null)
+    return { problem: "Name can't be blank, and has at most 100 letters and no < > @ , /" };
+  const checked = await kit.doorIn.takeIn(name, "profile");
+  if (!checked.ok) return { problem: "That name is not allowed." };
+  if (await nameTaken(kit.db, name, null)) return { problem: "That name is taken." };
+  const weak = passwordProblem(v.password);
+  if (weak !== null) return { problem: weak };
+  let personId: string | null;
+  try {
+    personId = await kit.auth.addLogin(v.email.trim(), v.password);
+  } catch {
+    return { problem: "That email address does not look right." };
+  }
+  if (personId === null) return { problem: "Email has already been taken" };
+  try {
+    await kit.db.sql`insert into accounts_people (person_id, name) values (${personId}, ${name})`;
+  } catch {
+    return { problem: "That name is taken." };
+  }
+  await kit.events.emit("accounts.signed-up", { personId, throughAssistant: false }, null, {
+    name,
+  });
+  return { personId };
+}
+
+// The admin Edit User form's parts kept here: the name, whether the account is disabled (gone,
+// as the old Disabled switch), and the old Invite Friend switch. Returns what was wrong, or
+// null when it was saved.
+export async function adminSavePerson(
+  kit: Kit,
+  personId: string,
+  v: { name: string; disabled: boolean; invitable: boolean },
+): Promise<string | null> {
+  const name = cleanName(v.name);
+  if (name === null) return "Name can't be blank, and has at most 100 letters and no < > @ , /";
+  const checked = await kit.doorIn.takeIn(name, "profile");
+  if (!checked.ok) return "That name is not allowed.";
+  if (await nameTaken(kit.db, name, personId)) return "That name is taken.";
+  const rows = await kit.db.sql<{ person_id: string }[]>`
+    update accounts_people set name = ${name},
+      deleted_at = case when ${v.disabled} then coalesce(deleted_at, now()) else null end
+    where person_id = ${personId} returning person_id
+  `;
+  if (rows.length === 0) return "Can not find this User";
+  if (v.invitable)
+    await kit.db.sql`
+      insert into accounts_features (person_id, feature) values (${personId}, 'invitable')
+      on conflict (person_id, feature) do nothing
+    `;
+  else
+    await kit.db.sql`
+      delete from accounts_features where person_id = ${personId} and feature = 'invitable'
+    `;
+  return null;
+}

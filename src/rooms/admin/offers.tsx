@@ -4,8 +4,9 @@
 // forms, a link to the banned terms, Flags (each with a look at what was flagged and a Destroy
 // that removes it) and Deletion Requests (asks to delete an old version, with a Destroy).
 import type { Context } from "hono";
+import type { Child } from "hono/jsx";
 import type { Room } from "../../core/room-kit/offers.ts";
-import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, levelOf, setLevel, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
 import {
@@ -19,6 +20,9 @@ import {
   TextArea,
 } from "../../theme/offers.tsx";
 import {
+  adminMakePerson,
+  adminSavePerson,
+  canInvite,
   dropInvite,
   dropUser,
   everyone,
@@ -34,6 +38,7 @@ import {
   PostText,
   PostTextBox,
   TYPES,
+  adminComments,
   adminLinks,
   adminPost,
   adminPosts,
@@ -60,7 +65,13 @@ import {
 import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
 import { adminAnswer, adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
-import { blockedIp, removeBlockedIp, saveBlockedIp } from "../moderation/offers.tsx";
+import {
+  addBlockedIp,
+  blockedIp,
+  blockedIps,
+  removeBlockedIp,
+  saveBlockedIp,
+} from "../moderation/offers.tsx";
 import {
   dropFeedback,
   dropQuestion,
@@ -79,7 +90,7 @@ import {
   savePreformattedMessage,
 } from "../site-pages/offers.tsx";
 import { impactById, impacts, removeImpact } from "../impacts/offers.tsx";
-import { questionnaireById, removeQuestionnaire } from "../survey/offers.tsx";
+import { questionnaireById, questionnaires, removeQuestionnaire } from "../survey/offers.tsx";
 import {
   addSetting,
   homeVideoById,
@@ -91,8 +102,19 @@ import {
   writeSetting,
   type Setting,
 } from "../site-pages/offers.tsx";
-import { guests } from "../assistants/offers.tsx";
-import { adminDestroyUserGig, adminUserGig, adminUserGigs } from "../bartering/offers.tsx";
+import { guestDetails, guests } from "../assistants/offers.tsx";
+import {
+  adminDestroyGig,
+  adminDestroyUserGig,
+  adminGigs,
+  adminUserGig,
+  adminUserGigs,
+} from "../bartering/offers.tsx";
+import { adminDropMember, adminGroups, adminMembers } from "../groups/offers.tsx";
+import { adminDropItem, adminItems } from "../notifications/offers.tsx";
+import { adminVersions } from "../versions/offers.tsx";
+import { adminDropToken, adminTokens } from "../tokens/offers.tsx";
+import { adminConnections, adminDropConnection } from "../messages/offers.tsx";
 import {
   addEmailTemplate,
   emailTemplate,
@@ -335,6 +357,72 @@ export const room: Room = {
               <a href="/admin/email_templates">Email Templates</a>
               <div class="meta">The wording of the emails the site sends.</div>
             </li>
+            <li>
+              <a href="/admin/users">Users</a>
+              <div class="meta">
+                Everyone with an account: look, edit, add a new one, or remove.
+              </div>
+            </li>
+            <li>
+              <a href="/admin/comments">Comments</a>
+              <div class="meta">Every comment on a post.</div>
+            </li>
+            <li>
+              <a href="/admin/gigs">Gigs</a>
+              <div class="meta">Every Time Bank gig.</div>
+            </li>
+            <li>
+              <a href="/admin/user_gigs">User Gigs</a>
+              <div class="meta">Who took which gig.</div>
+            </li>
+            <li>
+              <a href="/admin/groups">Groups</a>
+              <div class="meta">Every group, with its members and asks to join.</div>
+            </li>
+            <li>
+              <a href="/admin/membership">Memberships</a>
+              <div class="meta">Who is in which group.</div>
+            </li>
+            <li>
+              <a href="/admin/request">Requests</a>
+              <div class="meta">Asks to join a group.</div>
+            </li>
+            <li>
+              <a href="/admin/notifications">Notifications</a>
+              <div class="meta">Every notification people were sent.</div>
+            </li>
+            <li>
+              <a href="/admin/post_versions">Post Versions</a>
+              <div class="meta">Every saved version of a post.</div>
+            </li>
+            <li>
+              <a href="/admin/post_tokens">Post Tokens</a>
+              <div class="meta">Notes, questions and debates on posts.</div>
+            </li>
+            <li>
+              <a href="/admin/connections">Connections</a>
+              <div class="meta">Who is friends with whom.</div>
+            </li>
+            <li>
+              <a href="/admin/answers">Answers</a>
+              <div class="meta">People's answers to the survey questions.</div>
+            </li>
+            <li>
+              <a href="/admin/feedback">Feedback</a>
+              <div class="meta">What people sent with the Feedback form.</div>
+            </li>
+            <li>
+              <a href="/admin/invitations">Invitations</a>
+              <div class="meta">Invite Friend emails waiting to become accounts.</div>
+            </li>
+            <li>
+              <a href="/admin/blocked_ips">Blocked IPs</a>
+              <div class="meta">Internet addresses that are blocked.</div>
+            </li>
+            <li>
+              <a href="/admin/button-images">Button Images</a>
+              <div class="meta">Pictures used on buttons.</div>
+            </li>
             {master ? (
               <>
                 <li>
@@ -401,6 +489,30 @@ export const room: Room = {
                 <li>
                   <a href="/admin/impacts">Impacts</a>
                   <div class="meta">People's achievements and badges.</div>
+                </li>
+                <li>
+                  <a href="/admin/questionnaires">Questionnaires</a>
+                  <div class="meta">Sets of survey questions.</div>
+                </li>
+                <li>
+                  <a href="/admin/questions">Questions</a>
+                  <div class="meta">The survey questions.</div>
+                </li>
+                <li>
+                  <a href="/admin/deletions">Deletions</a>
+                  <div class="meta">Every deleted post version kept for checking.</div>
+                </li>
+                <li>
+                  <a href="/admin/home_videos">Home Videos</a>
+                  <div class="meta">Videos on the front page.</div>
+                </li>
+                <li>
+                  <a href="/admin/admin_notifications">Admin Notifications</a>
+                  <div class="meta">Notifications master admins send to everyone.</div>
+                </li>
+                <li>
+                  <a href="/admin/webhook_configurations">Webhook Configurations</a>
+                  <div class="meta">Where this copy sends posts.</div>
                 </li>
                 <li>
                   <a href="/admin/settings">Settings</a>
@@ -675,7 +787,9 @@ export const room: Room = {
               <tbody>
                 {shown.map((g) => (
                   <tr>
-                    <td>{short(g.id)}</td>
+                    <td>
+                      <a href={`/admin/master-guests/${encodeURIComponent(g.id)}`}>{short(g.id)}</a>
+                    </td>
                     <td>{g.ip}</td>
                     <td>{g.credits === null ? "N/A" : String(g.credits)}</td>
                   </tr>
@@ -1492,6 +1606,9 @@ export const room: Room = {
 
     // One blocked IP record's page, as the old admin show page: Id, Ip, Note,
     // Created at, Updated at, with Edit and Destroy buttons.
+    // Registered before the :id pages, which would take "new" as an ID.
+    router.get("/blocked_ips/new", (c) => blockedIpNew(c));
+    router.get("/users/new", (c) => userForm(c, null));
     router.get("/blocked_ips/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin.open")) return c.notFound();
@@ -2475,7 +2592,7 @@ export const room: Room = {
     // Edit and Destroy on each row and a New user button. Newest first, 20 a page.
     router.get("/users", async (c) => {
       const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      if (!allowed(actor, "admin.open")) return c.notFound();
       const page = pageOf(c);
       const all = await usersForAdmin(kit.db);
       const shown = all.slice((page - 1) * 20, page * 20);
@@ -2488,6 +2605,9 @@ export const room: Room = {
           <Note text={c.req.query("note")} />
           <div class="admin-head">
             <h1>Users</h1>
+            <a class="button button-main" href="/admin/users/new">
+              New user
+            </a>
           </div>
           <div class="chat-table">
             <table class="old-table admin-table">
@@ -5499,6 +5619,997 @@ export const room: Room = {
       await record(actor, "admin-notification-destroy", null, n.id);
       return c.redirect(
         withNote("/admin/admin_notifications", "Admin notification was successfully destroyed."),
+        303,
+      );
+    });
+
+    // The old Administrate lists, drawn one way: a heading, a search box, a table whose headings
+    // sort it, and Show (and Destroy where the old list had it) on each row, 20 a page.
+    type DashRow = { id: string; cells: Child[]; keys: (string | number)[]; text: string };
+    const dashList = (
+      c: Context,
+      actor: Actor,
+      o: {
+        title: string;
+        path: string;
+        heads: [string, string][];
+        rows: DashRow[];
+        destroy: boolean;
+        add?: string;
+        extra?: (r: DashRow) => Child;
+      },
+    ) => {
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const orderRaw = c.req.query("order") ?? "";
+      const order = o.heads.findIndex(([key]) => key === orderRaw);
+      const desc = c.req.query("direction") === "desc";
+      const page = pageOf(c);
+      const found = o.rows.filter((r) => search === "" || r.text.toLowerCase().includes(search));
+      const sorted =
+        order < 0
+          ? found
+          : [...found].sort((a, b) => {
+              const x = a.keys[order] ?? "";
+              const y = b.keys[order] ?? "";
+              const cmp =
+                typeof x === "number" && typeof y === "number"
+                  ? x - y
+                  : String(x).localeCompare(String(y));
+              return desc ? -cmp : cmp;
+            });
+      const shown = sorted.slice((page - 1) * 20, page * 20);
+      const link = (changes: Record<string, string>) => {
+        const p = new URLSearchParams();
+        if (search !== "") p.set("search", search);
+        if (order >= 0) {
+          p.set("order", o.heads[order]?.[0] ?? "");
+          p.set("direction", desc ? "desc" : "asc");
+        }
+        for (const [k, v] of Object.entries(changes)) p.set(k, v);
+        const q = p.toString();
+        return q === "" ? o.path : `${o.path}?${q}`;
+      };
+      const canChange = o.destroy && allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>{o.title}</h1>
+            <form class="admin-search" method="get" action={o.path} role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder={`Search ${o.title}`}
+              />
+              {search === "" ? null : <a href={o.path}>Clear search</a>}
+            </form>
+            {o.add === undefined ? null : (
+              <a class="button button-main" href={`${o.path}/new`}>
+                {o.add}
+              </a>
+            )}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {o.heads.map(([key, label], i) => (
+                    <th>
+                      <a
+                        href={link({
+                          order: key,
+                          direction: order === i && !desc ? "desc" : "asc",
+                          page: "1",
+                        })}
+                      >
+                        {label}
+                        {order === i ? ARROWS[desc ? 1 : 0] : ""}
+                      </a>
+                    </th>
+                  ))}
+                  <th></th>
+                  {o.extra === undefined ? null : <th></th>}
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    {r.cells.map((cell) => (
+                      <td>{cell}</td>
+                    ))}
+                    <td>
+                      <a href={`${o.path}/${r.id}`}>Show</a>
+                    </td>
+                    {o.extra === undefined ? null : <td>{o.extra(r)}</td>}
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`${o.path}/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="row">
+            {page > 1 ? <a href={link({ page: String(page - 1) })}>{ARROWS[2]} Prev</a> : null}
+            {page > 1 || sorted.length > page * 20 ? <span>{page}</span> : null}
+            {sorted.length > page * 20 ? (
+              <a href={link({ page: String(page + 1) })}>Next {ARROWS[3]}</a>
+            ) : null}
+          </p>
+        </>
+      );
+      return screen(c, kit, o.title, body);
+    };
+
+    // One record's page, as the old Administrate show page: Show NAME, its fields, a Destroy.
+    const dashShow = (
+      c: Context,
+      actor: Actor,
+      o: {
+        title: string;
+        back: string;
+        backLabel: string;
+        fields: [string, Child][];
+        destroy?: string;
+        buttons?: Child;
+      },
+    ) => {
+      const canChange = o.destroy !== undefined && allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href={o.back}>{o.backLabel}</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {o.title}</h1>
+            {o.buttons}
+            {canChange ? (
+              <form method="post" action={o.destroy} onsubmit="return confirm('Are you sure?')">
+                <button class="button button-plain admin-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">{o.fields.map(([label, value]) => field(label, value))}</dl>
+        </>
+      );
+      return screen(c, kit, `Show ${o.title}`, body);
+    };
+
+    // The Destroy on one row of these lists: removes it and goes back with the old notice.
+    const dashDestroy = (
+      path: string,
+      what: string,
+      drop: (id: string) => Promise<boolean>,
+      master = false,
+    ) =>
+      router.post(`${path}/:id/destroy`, async (c) => {
+        const actor = await actorOf(kit.db, c);
+        if (!allowed(actor, master ? "admin.master-open" : "posts.admin-edit")) return c.notFound();
+        const id = c.req.param("id");
+        if (!(await drop(id))) return c.notFound();
+        await record(actor, `${path.slice(1).replace(/_/g, "-")}-destroy`, null, id);
+        return c.redirect(withNote(`/admin${path}`, `${what} was successfully destroyed.`), 303);
+      });
+
+    const yes = (b: boolean) => String(b);
+    const personLink = (who: Map<string, string>, id: string) => (
+      <a href={`/admin/users/${id}`}>{who.get(id) ?? ""}</a>
+    );
+    const postLink = (title: string, number: string) => (
+      <a href={`/admin/posts/${number}`}>{title}</a>
+    );
+    const opens = async (c: Context, level: "admin.open" | "admin.master-open") => {
+      const actor = await actorOf(kit.db, c);
+      return allowed(actor, level) ? actor : null;
+    };
+
+    // Comments, as the old admin dashboard over the comments table: what each is on, who wrote
+    // it, its number and its text, with Show and Destroy.
+    router.get("/comments", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminComments(kit.db);
+      const who = await names(all.map((x) => x.personId));
+      return dashList(c, actor, {
+        title: "Comments",
+        path: "/admin/comments",
+        heads: [
+          ["commentable", "Commentable"],
+          ["user", "User"],
+          ["id", "Id"],
+          ["body", "Body"],
+        ],
+        destroy: true,
+        rows: all.map((x) => ({
+          id: x.id,
+          cells: [
+            postLink(x.postTitle, x.postNumber),
+            personLink(who, x.personId),
+            short(x.id),
+            cut(x.body),
+          ],
+          keys: [x.postTitle, who.get(x.personId) ?? "", x.id, x.body],
+          text: `${x.postTitle} ${who.get(x.personId) ?? ""} ${x.body}`,
+        })),
+      });
+    });
+    router.get("/comments/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const x = (await adminComments(kit.db, c.req.param("id")))[0];
+      if (x === undefined) return c.notFound();
+      return dashShow(c, actor, {
+        title: `Comment #${short(x.id)}`,
+        back: "/admin/comments",
+        backLabel: "Comments",
+        destroy: `/admin/comments/${x.id}/destroy`,
+        fields: [
+          ["Commentable", postLink(x.postTitle, x.postNumber)],
+          ["User", personLink(await names([x.personId]), x.personId)],
+          ["Id", short(x.id)],
+          ["Body", x.body],
+          ["Created at", adminTime(x.at)],
+          ["Updated at", adminTime(x.changedAt)],
+        ],
+      });
+    });
+    dashDestroy("/comments", "Comment", async (id) => {
+      if ((await adminComments(kit.db, id)).length === 0) return false;
+      await removeComment(kit.db, id);
+      return true;
+    });
+
+    // Gigs, as the old admin dashboard over the gigs table: User, Title, Area tag, Disabled.
+    router.get("/gigs", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminGigs(kit.db);
+      const who = await names(all.map((g) => g.personId));
+      return dashList(c, actor, {
+        title: "Gigs",
+        path: "/admin/gigs",
+        heads: [
+          ["user", "User"],
+          ["title", "Title"],
+          ["area_tag", "Area tag"],
+          ["disabled", "Disabled"],
+        ],
+        destroy: true,
+        rows: all.map((g) => ({
+          id: g.id,
+          cells: [personLink(who, g.personId), g.title, g.areaTag, yes(g.disabled)],
+          keys: [who.get(g.personId) ?? "", g.title, g.areaTag, yes(g.disabled)],
+          text: `${who.get(g.personId) ?? ""} ${g.title} ${g.areaTag}`,
+        })),
+      });
+    });
+    router.get("/gigs/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const g = (await adminGigs(kit.db, c.req.param("id")))[0];
+      if (g === undefined) return c.notFound();
+      const who = await names([g.personId, ...g.workerIds]);
+      const workers =
+        g.workerIds.length === 0 ? (
+          "None"
+        ) : (
+          <ul class="admin-many">
+            {g.workerIds.map((id) => (
+              <li>{personLink(who, id)}</li>
+            ))}
+          </ul>
+        );
+      return dashShow(c, actor, {
+        title: g.title,
+        back: "/admin/gigs",
+        backLabel: "Gigs",
+        destroy: `/admin/gigs/${g.id}/destroy`,
+        fields: [
+          ["Body", g.body],
+          ["User", personLink(who, g.personId)],
+          ["User gigs", count(g.workerIds.length, "user gig")],
+          ["Users", workers],
+          ["Id", short(g.id)],
+          ["Title", <a href={`/bartering/gigs/${g.id}`}>{g.title}</a>],
+          ["Area tag", g.areaTag],
+          ["Body", g.body],
+          ["Amount", g.amount.toFixed(2)],
+          ["Created at", adminTime(g.createdAt)],
+          ["Updated at", adminTime(g.updatedAt)],
+          ["Status", g.status],
+          ["Disabled", yes(g.disabled)],
+        ],
+      });
+    });
+    dashDestroy("/gigs", "Gig", (id) => adminDestroyGig(kit.db, id));
+
+    // Groups, as the old admin dashboard over the groups table: Id, Name, Flags, Invitations.
+    router.get("/groups", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminGroups(kit.db);
+      return dashList(c, actor, {
+        title: "Groups",
+        path: "/admin/groups",
+        heads: [
+          ["id", "Id"],
+          ["name", "Name"],
+          ["flags", "Flags"],
+          ["invitations", "Invitations"],
+        ],
+        destroy: false,
+        rows: all.map((g) => ({
+          id: g.id,
+          cells: [short(g.id), g.name, count(g.flags, "flag"), count(g.invitations, "invitation")],
+          keys: [g.id, g.name, g.flags, g.invitations],
+          text: g.name,
+        })),
+      });
+    });
+    router.get("/groups/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const g = (await adminGroups(kit.db, c.req.param("id")))[0];
+      if (g === undefined) return c.notFound();
+      const who = await names([g.ownerId, ...g.members, ...g.requests]);
+      const people = (ids: string[]) =>
+        ids.length === 0 ? (
+          "None"
+        ) : (
+          <ul class="admin-many">
+            {ids.map((id) => (
+              <li>{personLink(who, id)}</li>
+            ))}
+          </ul>
+        );
+      return dashShow(c, actor, {
+        title: `Group #${g.name}`,
+        back: "/admin/groups",
+        backLabel: "Groups",
+        fields: [
+          ["Id", short(g.id)],
+          ["Name", <a href={`/groups/${g.id}`}>{g.name}</a>],
+          ["User", personLink(who, g.ownerId)],
+          ["Requests", people(g.requests)],
+          ["Flags", count(g.flags, "flag")],
+          ["Invitations", count(g.invitations, "invitation")],
+          ["Members", people(g.members)],
+          ["Created at", adminTime(g.createdAt)],
+          ["Updated at", adminTime(g.createdAt)],
+        ],
+      });
+    });
+
+    // Notifications, as the old admin dashboard over the notifications table: who got each,
+    // what it was about, and its number, with Show and Destroy.
+    router.get("/notifications", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminItems(kit.db);
+      const who = await names(all.map((n) => n.personId));
+      return dashList(c, actor, {
+        title: "Notifications",
+        path: "/admin/notifications",
+        heads: [
+          ["recipient", "Recipient"],
+          ["notifiable", "Notifiable"],
+          ["id", "Id"],
+        ],
+        destroy: true,
+        rows: all.map((n) => ({
+          id: n.id,
+          cells: [personLink(who, n.personId), cut(n.text), short(n.id)],
+          keys: [who.get(n.personId) ?? "", n.text, n.id],
+          text: `${who.get(n.personId) ?? ""} ${n.text}`,
+        })),
+      });
+    });
+    router.get("/notifications/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const n = (await adminItems(kit.db, c.req.param("id")))[0];
+      if (n === undefined) return c.notFound();
+      return dashShow(c, actor, {
+        title: `Notification #${short(n.id)}`,
+        back: "/admin/notifications",
+        backLabel: "Notifications",
+        destroy: `/admin/notifications/${n.id}/destroy`,
+        fields: [
+          ["Recipient", personLink(await names([n.personId]), n.personId)],
+          ["Notifiable", <a href={n.link}>{n.text}</a>],
+          ["Id", short(n.id)],
+          ["Read", yes(n.seen)],
+          ["Created at", adminTime(n.at)],
+        ],
+      });
+    });
+    dashDestroy("/notifications", "Notification", (id) => adminDropItem(kit.db, id));
+
+    // Post Versions, as the old admin dashboard over the post_versions table: Id, Active and
+    // the flags on each version.
+    router.get("/post_versions", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = (await adminVersions(kit.db)).filter((v) => !v.removed);
+      const flags = (await allOpenFlags(kit.db)).filter((f) => f.kind === "version");
+      const flagsOn = (id: string) => flags.filter((f) => f.itemId === id).length;
+      return dashList(c, actor, {
+        title: "Post Versions",
+        path: "/admin/post_versions",
+        heads: [
+          ["id", "Id"],
+          ["active", "Active"],
+          ["flags", "Flags"],
+        ],
+        destroy: true,
+        rows: all.map((v) => ({
+          id: v.id,
+          cells: [short(v.id), yes(v.active), count(flagsOn(v.id), "flag")],
+          keys: [v.id, yes(v.active), flagsOn(v.id)],
+          text: `${v.id} ${v.title}`,
+        })),
+      });
+    });
+    router.get("/post_versions/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const v = (await adminVersions(kit.db, c.req.param("id")))[0];
+      if (v === undefined || v.removed) return c.notFound();
+      const post = await postById(kit.db, v.postId);
+      const flags = (await allOpenFlags(kit.db)).filter(
+        (f) => f.kind === "version" && f.itemId === v.id,
+      );
+      return dashShow(c, actor, {
+        title: `PostVersion #${short(v.id)}`,
+        back: "/admin/post_versions",
+        backLabel: "Post Versions",
+        destroy: `/admin/post_versions/${v.id}/destroy`,
+        fields: [
+          ["Id", short(v.id)],
+          ["Active", yes(v.active)],
+          ["Content", <PostText html={v.body} />],
+          ["Flags", count(flags.length, "flag")],
+          ["Modification date", adminTime(v.at)],
+          ["Post", post === null ? v.title : postLink(post.title, post.number)],
+          ["Restored by", v.restoredFrom === null ? "" : short(v.restoredFrom)],
+          ["User", personLink(await names([v.byId]), v.byId)],
+          ["Created at", adminTime(v.at)],
+          ["Updated at", adminTime(v.at)],
+        ],
+      });
+    });
+    router.post("/post_versions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const id = c.req.param("id");
+      if (!(await dropVersion(id, actor.personId))) return c.notFound();
+      await record(actor, "post-version-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/post_versions", "Post version was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Post Tokens, as the old admin dashboard over the post_tokens table: the note, question
+    // or debate, who wrote it, its post, and how many answers or arguments it has.
+    router.get("/post_tokens", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminTokens(kit.db);
+      const who = await names(all.map((t) => t.personId));
+      const titles = new Map<string, { title: string; number: string }>();
+      for (const id of new Set(all.map((t) => t.postId))) {
+        const p = await postById(kit.db, id);
+        titles.set(id, { title: p?.title ?? "", number: p?.number ?? id });
+      }
+      return dashList(c, actor, {
+        title: "Post Tokens",
+        path: "/admin/post_tokens",
+        heads: [
+          ["content", "Content"],
+          ["user", "User"],
+          ["post", "Post"],
+          ["token_ans_debate", "Token ans debate"],
+        ],
+        destroy: true,
+        rows: all.map((t) => {
+          const p = titles.get(t.postId) ?? { title: "", number: t.postId };
+          return {
+            id: t.id,
+            cells: [
+              cut(t.body),
+              personLink(who, t.personId),
+              postLink(p.title, p.number),
+              count(t.replies, "token ans debate"),
+            ],
+            keys: [t.body, who.get(t.personId) ?? "", p.title, t.replies],
+            text: `${t.body} ${who.get(t.personId) ?? ""} ${p.title}`,
+          };
+        }),
+      });
+    });
+    router.get("/post_tokens/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const t = (await adminTokens(kit.db, c.req.param("id")))[0];
+      if (t === undefined) return c.notFound();
+      const p = await postById(kit.db, t.postId);
+      return dashShow(c, actor, {
+        title: `PostToken #${short(t.id)}`,
+        back: "/admin/post_tokens",
+        backLabel: "Post Tokens",
+        destroy: `/admin/post_tokens/${t.id}/destroy`,
+        fields: [
+          ["Content", t.body],
+          ["User", personLink(await names([t.personId]), t.personId)],
+          ["Post", p === null ? "" : postLink(p.title, p.number)],
+          [
+            "Token ans debate",
+            <a href="/admin/token_ans_debates">{count(t.replies, "token ans debate")}</a>,
+          ],
+          ["Id", short(t.id)],
+          ["Post token type", t.kind],
+          ["Created at", adminTime(t.at)],
+          ["Updated at", adminTime(t.at)],
+        ],
+      });
+    });
+    dashDestroy("/post_tokens", "Post token", (id) => adminDropToken(kit.db, id));
+
+    // Connections, as the old admin dashboard over the connections table: two people who are
+    // friends, with Show and Destroy.
+    router.get("/connections", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminConnections(kit.db);
+      const who = await names(all.flatMap((x) => [x.personId, x.friendId]));
+      return dashList(c, actor, {
+        title: "Connections",
+        path: "/admin/connections",
+        heads: [
+          ["user", "User"],
+          ["friend", "Friend"],
+          ["id", "Id"],
+          ["friend_id", "Friend"],
+        ],
+        destroy: true,
+        rows: all.map((x) => ({
+          id: x.id,
+          cells: [
+            personLink(who, x.personId),
+            personLink(who, x.friendId),
+            short(x.personId),
+            short(x.friendId),
+          ],
+          keys: [who.get(x.personId) ?? "", who.get(x.friendId) ?? "", x.personId, x.friendId],
+          text: `${who.get(x.personId) ?? ""} ${who.get(x.friendId) ?? ""}`,
+        })),
+      });
+    });
+    router.get("/connections/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const x = (await adminConnections(kit.db, c.req.param("id")))[0];
+      if (x === undefined) return c.notFound();
+      const who = await names([x.personId, x.friendId]);
+      return dashShow(c, actor, {
+        title: `Connection #${short(x.personId)}`,
+        back: "/admin/connections",
+        backLabel: "Connections",
+        destroy: `/admin/connections/${x.id}/destroy`,
+        fields: [
+          ["User", personLink(who, x.personId)],
+          ["Friend", personLink(who, x.friendId)],
+          ["Id", short(x.personId)],
+          ["Friend", short(x.friendId)],
+          ["Created at", adminTime(x.at)],
+          ["Updated at", adminTime(x.at)],
+        ],
+      });
+    });
+    dashDestroy("/connections", "Connection", (id) => adminDropConnection(kit.db, id));
+
+    // Memberships and Requests, as the old admin dashboards over the memberships and requests
+    // tables: who is in (or asked to join) which group.
+    const groupLink = (m: { groupId: string; groupName: string }) => (
+      <a href={`/admin/groups/${m.groupId}`}>{`Group #${m.groupName}`}</a>
+    );
+    router.get("/membership", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminMembers(kit.db, "member");
+      const who = await names(all.map((m) => m.personId));
+      return dashList(c, actor, {
+        title: "Memberships",
+        path: "/admin/membership",
+        heads: [
+          ["id", "Id"],
+          ["group", "Group"],
+          ["role", "Role"],
+          ["user", "User"],
+        ],
+        destroy: true,
+        rows: all.map((m) => ({
+          id: m.id,
+          cells: [short(m.personId), groupLink(m), m.role, personLink(who, m.personId)],
+          keys: [m.id, m.groupName, m.role, who.get(m.personId) ?? ""],
+          text: `${m.groupName} ${m.role} ${who.get(m.personId) ?? ""}`,
+        })),
+      });
+    });
+    router.get("/membership/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const m = (await adminMembers(kit.db, "member", c.req.param("id")))[0];
+      if (m === undefined) return c.notFound();
+      return dashShow(c, actor, {
+        title: `Membership #${short(m.personId)}`,
+        back: "/admin/membership",
+        backLabel: "Memberships",
+        destroy: `/admin/membership/${m.id}/destroy`,
+        fields: [
+          ["Id", short(m.personId)],
+          ["Group", groupLink(m)],
+          ["Role", m.role],
+          ["User", personLink(await names([m.personId]), m.personId)],
+          ["Created at", adminTime(m.at)],
+          ["Updated at", adminTime(m.at)],
+        ],
+      });
+    });
+    dashDestroy("/membership", "Membership", async (id) => {
+      if ((await adminMembers(kit.db, "member", id)).length === 0) return false;
+      return adminDropMember(kit.db, id);
+    });
+    router.get("/request", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await adminMembers(kit.db, "requested");
+      const who = await names(all.map((m) => m.personId));
+      return dashList(c, actor, {
+        title: "Requests",
+        path: "/admin/request",
+        heads: [
+          ["id", "Id"],
+          ["group", "Group"],
+          ["user", "User"],
+          ["created_at", "Created at"],
+        ],
+        destroy: true,
+        rows: all.map((m) => ({
+          id: m.id,
+          cells: [short(m.personId), groupLink(m), personLink(who, m.personId), adminTime(m.at)],
+          keys: [m.id, m.groupName, who.get(m.personId) ?? "", m.at.getTime()],
+          text: `${m.groupName} ${who.get(m.personId) ?? ""}`,
+        })),
+      });
+    });
+    router.get("/request/:id", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const m = (await adminMembers(kit.db, "requested", c.req.param("id")))[0];
+      if (m === undefined) return c.notFound();
+      return dashShow(c, actor, {
+        title: `Request #${short(m.personId)}`,
+        back: "/admin/request",
+        backLabel: "Requests",
+        destroy: `/admin/request/${m.id}/destroy`,
+        fields: [
+          ["Id", short(m.personId)],
+          ["Group", groupLink(m)],
+          ["User", personLink(await names([m.personId]), m.personId)],
+          ["Created at", adminTime(m.at)],
+          ["Updated at", adminTime(m.at)],
+        ],
+      });
+    });
+    dashDestroy("/request", "Request", async (id) => {
+      if ((await adminMembers(kit.db, "requested", id)).length === 0) return false;
+      return adminDropMember(kit.db, id);
+    });
+
+    // Questionnaires, as the old master admin dashboard over the questionnaires table: Id,
+    // Title and Created at; each row opens the Questionnaire page, which has its Destroy.
+    router.get("/questionnaires", async (c) => {
+      const actor = await opens(c, "admin.master-open");
+      if (actor === null) return c.notFound();
+      const all = await questionnaires(kit.db);
+      return dashList(c, actor, {
+        title: "Questionnaires",
+        path: "/admin/questionnaires",
+        heads: [
+          ["id", "Id"],
+          ["title", "Title"],
+          ["created_at", "Created at"],
+        ],
+        destroy: true,
+        rows: all.map((q) => ({
+          id: q.id,
+          cells: [short(q.id), q.name, adminTime(q.at)],
+          keys: [q.id, q.name, q.at.getTime()],
+          text: `${q.name} ${q.description}`,
+        })),
+      });
+    });
+
+    // One guest's page, as the old master admin Guest page: Id, Remaining Tokens, Fingerprint,
+    // Ip, Uuid, Created at and Updated at, with an AI Chat History button.
+    router.get("/master-guests/:id", async (c) => {
+      const actor = await opens(c, "admin.master-open");
+      if (actor === null) return c.notFound();
+      const g = await guestDetails(kit.db, c.req.param("id"));
+      if (g === null) return c.notFound();
+      return dashShow(c, actor, {
+        title: `Guest #${short(g.id)}`,
+        back: "/admin/master-guests",
+        backLabel: "Guests",
+        buttons: (
+          <a class="button button-main" href={`/assistants/admin/${g.newestThread}`}>
+            AI Chat History
+          </a>
+        ),
+        fields: [
+          ["Id", short(g.id)],
+          ["Remaining Tokens", g.credits === null ? "" : String(g.credits)],
+          ["Fingerprint", ""],
+          ["Ip", g.firstIp],
+          ["Uuid", g.id],
+          ["Created at", adminTime(g.firstAt)],
+          ["Updated at", adminTime(g.lastAt)],
+        ],
+      });
+    });
+
+    // Blocked IPs, as the old admin list: Id, Ip and Created at, with an Unblock on each row
+    // (it asks first) and a New blocked ip button.
+    router.get("/blocked_ips", async (c) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const all = await blockedIps(kit.db);
+      return dashList(c, actor, {
+        title: "Blocked Ips",
+        path: "/admin/blocked_ips",
+        heads: [
+          ["id", "Id"],
+          ["ip", "Ip"],
+          ["created_at", "Created at"],
+        ],
+        destroy: false,
+        add: "New blocked ip",
+        rows: all.map((b) => ({
+          id: b.id,
+          cells: [short(b.id), b.ip, adminTime(b.at)],
+          keys: [b.id, b.ip, b.at.getTime()],
+          text: `${b.ip} ${b.note}`,
+        })),
+        extra: (r) => (
+          <form
+            method="post"
+            action={`/admin/blocked_ips/${r.id}/unblock`}
+            onsubmit="return confirm('Are you sure you want to unblock this IP address? This action will remove it from the blocked IP list.')"
+          >
+            <button class="as-link" type="submit">
+              Unblock
+            </button>
+          </form>
+        ),
+      });
+    });
+    router.post("/blocked_ips/:id/unblock", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const b = await blockedIp(kit.db, c.req.param("id"));
+      if (b === null) return c.notFound();
+      await removeBlockedIp(kit.db, b.id);
+      await record(actor, "blocked-ip-unblock", null, b.id);
+      return c.redirect(withNote("/admin/blocked_ips", `IP ${b.ip} has been unblocked.`), 303);
+    });
+    const blockedIpNew = async (c: Context, ip = "", problem = "") => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/blocked_ips">Blocked Ips</a>
+          </p>
+          <div class="admin-head">
+            <h1>New Blocked Ip</h1>
+            <a class="button button-plain" href="/admin/blocked_ips">
+              Back
+            </a>
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this blocked ip from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action="/admin/blocked_ips">
+            <Field label="Ip" name="ip" value={ip} />
+            <Button label="Create Blocked ip" />
+          </form>
+        </>
+      );
+      return screen(c, kit, "New Blocked Ip", body);
+    };
+    router.post("/blocked_ips", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const f = await c.req.parseBody();
+      const ip = (typeof f["ip"] === "string" ? f["ip"] : "").trim().slice(0, 100);
+      if (ip === "") return blockedIpNew(c, ip, "Ip can't be blank");
+      const id = await addBlockedIp(kit.db, ip, "");
+      await record(actor, "blocked-ip-create", null, id);
+      return c.redirect(
+        withNote(`/admin/blocked_ips/${id}`, "Blocked ip was successfully created."),
+        303,
+      );
+    });
+
+    // The New and Edit User forms, as the old admin user form: Email, Name, Disabled, Admin,
+    // Master admin, Password and the Features switches (Invitable is the old Invite Friend).
+    // Email and password are set only when the account is made: this copy changes them only
+    // for the person themself (see docs/rebuild/pages.md).
+    const userForm = async (
+      c: Context,
+      personId: string | null,
+      typed: Record<string, string> = {},
+      problem = "",
+    ) => {
+      const actor = await opens(c, "admin.open");
+      if (actor === null) return c.notFound();
+      const person = personId === null ? null : await personDetails(kit.db, personId);
+      if (personId !== null && person === null) return c.notFound();
+      const master = allowed(actor, "admin.master-open");
+      const v = (key: string, start: string) => typed[key] ?? start;
+      const on = (key: string, start: boolean) =>
+        Object.keys(typed).length === 0 ? start : typed[key] === "1";
+      const email = person === null ? "" : ((await kit.auth.emailOfPerson(person.personId)) ?? "");
+      const invitable = person === null ? false : await canInvite(kit.db, person.personId);
+      const heading = person === null ? "New User" : `Edit ${person.name}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/users">Users</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {person === null ? (
+              <a class="button button-plain" href="/admin/users">
+                Back
+              </a>
+            ) : (
+              <a class="button button-main" href={`/admin/users/${person.personId}`}>
+                Show {person.name}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this user from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form
+            class="admin-form"
+            method="post"
+            action={person === null ? "/admin/users" : `/admin/users/${person.personId}`}
+          >
+            {person === null ? (
+              <Field label="Email" name="email" value={v("email", "")} />
+            ) : (
+              <p>Email: {email}</p>
+            )}
+            <Field label="Name" name="name" value={v("name", person?.name ?? "")} />
+            {person === null ? null : (
+              <Check label="Disabled" name="disabled" checked={on("disabled", person.deleted)} />
+            )}
+            {master ? (
+              <>
+                <Check
+                  label="Admin"
+                  name="admin"
+                  checked={on("admin", person?.level === "admin")}
+                />
+                <Check
+                  label="Master admin"
+                  name="master_admin"
+                  checked={on("master_admin", person?.level === "master_admin")}
+                />
+              </>
+            ) : null}
+            {person === null ? <Field label="Password" name="password" type="password" /> : null}
+            <p>Features</p>
+            <Check label="Invitable" name="invitable" checked={on("invitable", invitable)} />
+            <Button label={person === null ? "Create User" : "Update User"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+    const formOf = async (c: Context): Promise<Record<string, string>> => {
+      const f = await c.req.parseBody();
+      const out: Record<string, string> = { sent: "1" };
+      for (const key of ["email", "name", "password", "disabled", "admin", "master_admin"])
+        if (typeof f[key] === "string") out[key] = f[key];
+      if (typeof f["invitable"] === "string") out["invitable"] = f["invitable"];
+      for (const key of ["disabled", "admin", "master_admin", "invitable"])
+        if (out[key] !== undefined) out[key] = "1";
+      return out;
+    };
+    const levelFrom = (typed: Record<string, string>) =>
+      typed["master_admin"] === "1" ? "master_admin" : typed["admin"] === "1" ? "admin" : "person";
+    router.post("/users", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const typed = await formOf(c);
+      const made = await adminMakePerson(kit, {
+        name: typed["name"] ?? "",
+        email: typed["email"] ?? "",
+        password: typed["password"] ?? "",
+      });
+      if ("problem" in made) return userForm(c, null, typed, made.problem);
+      if (allowed(actor, "admin.master-open") && levelFrom(typed) !== "person")
+        await setLevel(kit.db, made.personId, levelFrom(typed));
+      await adminSavePerson(kit, made.personId, {
+        name: typed["name"] ?? "",
+        disabled: false,
+        invitable: typed["invitable"] === "1",
+      });
+      await record(actor, "user-create", null, made.personId);
+      return c.redirect(
+        withNote(`/admin/users/${made.personId}`, "user  was successfully created."),
+        303,
+      );
+    });
+    router.get("/users/:id/edit", (c) => userForm(c, c.req.param("id")));
+    router.post("/users/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const typed = await formOf(c);
+      const problem = await adminSavePerson(kit, person.personId, {
+        name: typed["name"] ?? "",
+        disabled: typed["disabled"] === "1",
+        invitable: typed["invitable"] === "1",
+      });
+      if (problem !== null) return userForm(c, person.personId, typed, problem);
+      const wanted = levelFrom(typed);
+      if (
+        allowed(actor, "admin.master-open") &&
+        wanted !== (await levelOf(kit.db, person.personId))
+      )
+        await setLevel(kit.db, person.personId, wanted);
+      await record(actor, "user-update", null, person.personId);
+      return c.redirect(
+        withNote(`/admin/users/${person.personId}`, "User was successfully updated."),
         303,
       );
     });

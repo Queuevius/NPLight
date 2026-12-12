@@ -942,3 +942,41 @@ export const room: Room = {
     });
   },
 };
+
+// One guest's details for the master admin Guest page: when they were first and last seen,
+// the internet address of their first and last message, the credits they have left, and
+// their newest chat. Null when no chat has this guest.
+export type GuestDetails = {
+  id: string;
+  firstAt: Date;
+  lastAt: Date;
+  firstIp: string;
+  lastIp: string;
+  credits: number | null;
+  newestThread: string;
+};
+
+export async function guestDetails(db: Database, id: string): Promise<GuestDetails | null> {
+  if (id === "" || id.length > 100) return null;
+  const threads = await db.sql<{ id: string; created_at: Date; updated_at: Date }[]>`
+    select id, created_at, updated_at from assistants_threads
+    where person_id is null and coalesce(visitor_id, old_guest) = ${id}
+    order by updated_at desc, id`;
+  const newest = threads[0];
+  if (newest === undefined) return null;
+  const ids = threads.map((t) => t.id);
+  const ips = await db.sql<{ ip: string }[]>`
+    select ip from assistants_messages where thread_id in ${db.sql(ids)} and ip <> ''
+    order by at, n`;
+  const credits = await db.sql<{ credits: number }[]>`
+    select credits from assistants_credits where holder = ${`v${id}`}`;
+  return {
+    id,
+    firstAt: new Date(Math.min(...threads.map((t) => t.created_at.getTime()))),
+    lastAt: new Date(Math.max(...threads.map((t) => t.updated_at.getTime()))),
+    firstIp: ips[0]?.ip ?? "",
+    lastIp: ips[ips.length - 1]?.ip ?? "",
+    credits: credits[0]?.credits ?? null,
+    newestThread: newest.id,
+  };
+}

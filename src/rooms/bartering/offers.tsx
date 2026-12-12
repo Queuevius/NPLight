@@ -895,3 +895,71 @@ export const room: Room = {
     });
   },
 };
+
+// A gig as the admin Gigs list (the old dashboards/gig) shows it, with the people working it.
+export type AdminGig = {
+  id: string;
+  personId: string;
+  title: string;
+  areaTag: string;
+  body: string;
+  amount: number;
+  status: string;
+  disabled: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  workerIds: string[];
+};
+
+// Every gig, newest first (or just one by its ID). At most 100000.
+export async function adminGigs(db: Database, id: string | null = null): Promise<AdminGig[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`where g.id = ${id}`;
+  const rows = await db.sql<
+    {
+      id: string;
+      person_id: string;
+      title: string;
+      area_tag: string;
+      body: string;
+      amount: number;
+      status: string;
+      disabled: boolean;
+      created_at: Date;
+      updated_at: Date;
+      workers: string[] | null;
+    }[]
+  >`
+    select g.id, g.person_id, g.title, g.area_tag, g.body, g.amount, g.status, g.disabled,
+      g.created_at, g.updated_at,
+      (select array_agg(w.person_id order by w.created_at) from bartering_workers w
+        where w.gig_id = g.id) as workers
+    from bartering_gigs g ${one}
+    order by g.created_at desc, g.id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    title: r.title,
+    areaTag: r.area_tag,
+    body: r.body,
+    amount: Number(r.amount),
+    status: r.status,
+    disabled: r.disabled,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+    workerIds: r.workers ?? [],
+  }));
+}
+
+// The admin Destroy on a gig: the gig goes, with its pictures and the people working it, as
+// when its owner deletes it.
+export async function adminDestroyGig(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  await db.sql`delete from bartering_pictures where gig_id = ${id}`;
+  await db.sql`delete from bartering_workers where gig_id = ${id}`;
+  const rows = await db.sql<{ id: string }[]>`
+    delete from bartering_gigs where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}

@@ -906,3 +906,43 @@ export const room: Room = {
     });
   },
 };
+
+// A notification as the admin Notifications list (the old dashboards/notification) shows it:
+// who got it, what it says, where it leads, and whether it was read.
+export type AdminItem = {
+  id: string;
+  personId: string;
+  text: string;
+  link: string;
+  seen: boolean;
+  at: Date;
+};
+
+// Every notification, newest first (or just one by its ID). At most 100000.
+export async function adminItems(db: Database, id: string | null = null): Promise<AdminItem[]> {
+  if (id !== null && !isId(id)) return [];
+  const one = id === null ? db.sql`` : db.sql`where id = ${id}`;
+  const rows = await db.sql<
+    { id: string; person_id: string; text: string; link: string; seen: boolean; at: Date }[]
+  >`
+    select id, person_id, text, link, seen, at from notifications_items ${one}
+    order by at desc, id limit 100000
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    personId: r.person_id,
+    text: r.text,
+    link: r.link,
+    seen: r.seen,
+    at: r.at,
+  }));
+}
+
+// The admin Destroy on a notification.
+export async function adminDropItem(db: Database, id: string): Promise<boolean> {
+  if (!isId(id)) return false;
+  const rows = await db.sql<{ id: string }[]>`
+    delete from notifications_items where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
