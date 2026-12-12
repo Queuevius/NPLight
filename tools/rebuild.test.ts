@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import {
+  earlierTryNote,
+  nextTryName,
   pageLine,
   prepFile,
   prepTaskFor,
@@ -89,4 +91,22 @@ test("an area starting with ! picks every other area", () => {
   assert.ok(notAdmin.length > 0);
   assert.ok(notAdmin.every((p) => !p.area.toLowerCase().includes("admin")));
   assert.equal(notAdmin.length + waiting(pages, "admin").length, waiting(pages).length);
+});
+
+test("a retry gets the next branch name and is told what the earlier try's check said", () => {
+  assert.equal(
+    nextTryName("rebuild/dashboards-gig", "rebuild/dashboards-gig"),
+    "rebuild/dashboards-gig-2",
+  );
+  assert.equal(
+    nextTryName("rebuild/dashboards-gig-2", "rebuild/dashboards-gig"),
+    "rebuild/dashboards-gig-3",
+  );
+  const failed = earlierTryNote("rebuild/dashboards-gig", true, "x\nInternal Server Error");
+  assert.match(failed, /git show rebuild\/dashboards-gig/);
+  assert.match(failed, /Internal Server Error/);
+  assert.match(
+    earlierTryNote("rebuild/dashboards-comment", false, ""),
+    /Build the page from the start/,
+  );
 });

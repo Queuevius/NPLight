@@ -133,18 +133,18 @@ area, top to bottom.
 - admin/posts/index | /admin/posts | done | /admin/posts | comments-and-admin-posts | -
 - admin/posts/show | /admin/posts/:id | done | /admin/posts/:id | comments-and-admin-posts | -
 - admin/users/index | /admin/users | to do | - | - | -
-- admin/users/show | /admin/users/:id | to do | - | - | -
+- admin/users/show | /admin/users/:id | done | /admin/users/:id | admin-users-show | -
 - admin/users/new | /admin/users/new | to do | - | - | -
 - admin/users/edit | /admin/users/:id/edit | to do | - | - | -
-- admin/users/user_history | /admin/users/:id/user_history | to do | - | - | -
-- admin/deletions/show | /admin/deletions/:id | to do | - | - | -
-- admin/feedbacks/index | /admin/feedbacks | to do | - | - | -
-- admin/answers/index | /admin/answers | to do | - | - | -
-- admin/answers/show | /admin/answers/:id | to do | - | - | -
+- admin/users/user_history | /admin/users/:id/user_history | done | /admin/users/:id/user_history | admin-users-user-history | -
+- admin/deletions/show | /admin/deletions/:id | done | /admin/deletions/:id | admin-deletions-show | -
+- admin/feedbacks/index | /admin/feedbacks | done | /admin/feedback | admin-feedbacks-index | -
+- admin/answers/index | /admin/answers | done | /admin/answers | admin-answers-index | -
+- admin/answers/show | /admin/answers/:id | done | /admin/answers/:id | admin-answers-show | -
 - admin/blocked_ips/index | /admin/blocked_ips | to do | - | - | -
-- admin/blocked_ips/show | /admin/blocked_ips/:id | to do | - | - | -
+- admin/blocked_ips/show | /admin/blocked_ips/:id | done | /admin/blocked_ips/:id | admin-blocked-ips-show | -
 - admin/blocked_ips/new | /admin/blocked_ips/new | to do | - | - | -
-- admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | to do | - | - | -
+- admin/blocked_ips/edit | /admin/blocked_ips/:id/edit | done | /admin/blocked_ips/:id/edit | admin-blocked-ips-edit | -
 - dashboards/comment | /admin/comments | to do | - | - | -
 - dashboards/gig | /admin/gigs | to do | - | - | -
 - dashboards/group | /admin/groups | to do | - | - | -
@@ -152,14 +152,14 @@ area, top to bottom.
 - dashboards/notification | /admin/notifications | to do | - | - | -
 - dashboards/post_version | /admin/post_versions | to do | - | - | -
 - dashboards/post_token | /admin/post_tokens | to do | - | - | -
-- dashboards/token_ans_debate | /admin/token_ans_debates | to do | - | - | -
+- dashboards/token_ans_debate | /admin/token_ans_debates | done | /admin/token_ans_debates | dashboards-token-ans-debate | -
 - dashboards/connection | /admin/connections | to do | - | - | -
-- dashboards/user_gig | /admin/user_gigs | to do | - | - | -
-- dashboards/invitation | /admin/invitations | to do | - | - | -
+- dashboards/user_gig | /admin/user_gigs | done | /admin/user_gigs | dashboards-user-gig | -
+- dashboards/invitation | /admin/invitations | done | /admin/invitations | dashboards-invitation | -
 - dashboards/membership | /admin/membership | to do | - | - | -
 - dashboards/request | /admin/request | to do | - | - | -
-- dashboards/button_image | /admin/button_images | to do | - | - | -
-- dashboards/email_template | /admin/email_templates | to do | - | - | -
+- dashboards/button_image | /admin/button_images | done | /admin/button-images | dashboards-button-image | -
+- dashboards/email_template | /admin/email_templates | done | /admin/email_templates | dashboards-email-template | -
 
 ## Master Admin Area
 
@@ -168,33 +168,33 @@ area, top to bottom.
 - dashboards/ai_prompt | /master_admin/ai_prompts | done | /assistants/prompts | ai-helper | -
 - master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | partly | /assistants/prompts/:id | ai-helper | Built; old address not answered
 - dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
-- master_admin/users/index | /master_admin/users | to do | - | - | -
+- master_admin/users/index | /master_admin/users | done | /admin/users | master-admin-users-index | -
 - master_admin/users/show | /master_admin/users/:id | to do | - | - | -
-- master_admin/posts/index | /master_admin/posts | to do | - | - | -
-- master_admin/flags/index | /master_admin/flags | to do | - | - | -
-- master_admin/feedbacks/index | /master_admin/feedbacks | to do | - | - | -
-- master_admin/answers/index | /master_admin/answers | to do | - | - | -
+- master_admin/posts/index | /master_admin/posts | done | /admin/master-posts | master-admin-posts-index | -
+- master_admin/flags/index | /master_admin/flags | done | /admin/master-flags | master-admin-flags-index | -
+- master_admin/feedbacks/index | /master_admin/feedbacks | done | /admin/feedback | admin-feedbacks-index | same page as admin/feedbacks/index
+- master_admin/answers/index | /master_admin/answers | done | /admin/answers | admin-answers-index | same page as admin/answers/index
 - master_admin/answers/show | /master_admin/answers/:id | to do | - | - | -
-- master_admin/guests/index | /master_admin/guests | to do | - | - | -
+- master_admin/guests/index | /master_admin/guests | done | /admin/master-guests | master-admin-guests-index | -
 - master_admin/guests/show | /master_admin/guests/:id | to do | - | - | -
-- master_admin/questionnaires/show | /master_admin/questionnaires/:id | to do | - | - | -
-- master_admin/admin_histories/show | /master_admin/admin_histories/:id | to do | - | - | -
-- master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | to do | - | - | -
+- master_admin/questionnaires/show | /master_admin/questionnaires/:id | done | /admin/questionnaires/:id | master-admin-questionnaires-show | -
+- master_admin/admin_histories/show | /master_admin/admin_histories/:id | done | /admin/admin-histories/:id | master-admin-admin-histories-show | -
+- master_admin/user_ai_histories/show | /master_admin/user_ai_histories/show | done | /assistants/ai-histories | master-admin-user-ai-histories-show | -
 - master_admin/user_assistant_documents/show | /master_admin/user_assistant_documents/:id | to do | - | - | -
-- master_admin/webhooks/index | /master_admin/webhooks | to do | - | - | -
-- dashboards/impact | /master_admin/impacts | to do | - | - | -
-- dashboards/question | /master_admin/questions | to do | - | - | -
+- master_admin/webhooks/index | /master_admin/webhooks | done | /admin/webhooks | master-admin-webhooks-index | -
+- dashboards/impact | /master_admin/impacts | done | /admin/impacts | dashboards-impact | -
+- dashboards/question | /master_admin/questions | done | /admin/questions | dashboards-question | -
 - dashboards/questionnaire | /master_admin/questionnaires | to do | - | - | -
 - dashboards/faq | /master_admin/faqs | done | /site-pages/admin | faqs | No Show page (Edit shows it all)
-- dashboards/how_to | /master_admin/how_tos | to do | - | - | -
-- dashboards/home_video | /master_admin/home_videos | to do | - | - | -
-- dashboards/announcement | /master_admin/announcements | to do | - | - | -
-- dashboards/admin_notification | /master_admin/admin_notifications | to do | - | - | -
-- dashboards/admin_notice | /master_admin/admin_notices | to do | - | - | -
-- dashboards/preformatted_message | /master_admin/preformatted_messages | to do | - | - | -
-- dashboards/setting | /master_admin/settings | to do | - | - | -
-- dashboards/deletion | /master_admin/deletions | to do | - | - | -
-- dashboards/webhook_configuration | /master_admin/webhook_configurations | to do | - | - | -
-- dashboards/user_assistant_document | /master_admin/user_assistant_documents | to do | - | - | -
+- dashboards/how_to | /master_admin/how_tos | done | /admin/how-tos | dashboards-how-to | -
+- dashboards/home_video | /master_admin/home_videos | done | /admin/home_videos | dashboards-home-video | -
+- dashboards/announcement | /master_admin/announcements | done | /admin/announcements | dashboards-announcement | -
+- dashboards/admin_notification | /master_admin/admin_notifications | done | /admin/admin_notifications | dashboards-admin-notification | -
+- dashboards/admin_notice | /master_admin/admin_notices | done | /admin/notices | dashboards-admin-notice | -
+- dashboards/preformatted_message | /master_admin/preformatted_messages | done | /admin/preformatted-messages | dashboards-preformatted-message | -
+- dashboards/setting | /master_admin/settings | done | /admin/settings | dashboards-setting | -
+- dashboards/deletion | /master_admin/deletions | done | /admin/deletions | dashboards-deletion | -
+- dashboards/webhook_configuration | /master_admin/webhook_configurations | done | /admin/webhook_configurations | dashboards-webhook-configuration | -
+- dashboards/user_assistant_document | /master_admin/user_assistant_documents | done | /admin/user-documents | dashboards-user-assistant-document | -
 - dashboards/like | /admin/likes | not needed | - | - | Taken out of the old site's addresses
 - dashboards/service | /admin/services | not needed | - | - | Taken out of the old site's addresses

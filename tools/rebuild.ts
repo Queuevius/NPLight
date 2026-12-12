@@ -222,7 +222,8 @@ const ADMIN_LOOKS = [
 
 // The task for one page, written for any AI coding helper.
 function oldFiles(p: Page, old: string): string[] {
-  const show = (f: string): string => f.slice(old.length + 1);
+  // Full paths: the autobot works in this folder, not the old code's.
+  const show = (f: string): string => f;
   const files = viewFiles(old, p.name).map(show);
   const folder = dirname(p.name);
   const one = p.name.startsWith("dashboards/")
@@ -552,11 +553,81 @@ function prepOne(p: Page, helper: string, minutes: number, report: string): void
 
 // Runs the AI helper page after page. Each page gets a branch of its own, so nothing is lost
 // and nothing joins the main line until a person says so.
+// What happened to the newest earlier try at a page: its branch and how it ended. A try is
+// rebuild/NAME, then rebuild/NAME-2, -3 and so on; local branches and fetched ones both count.
+function newestTry(p: Page): { branch: string; passed: boolean; mine: boolean } | null {
+  const stem = `rebuild/${journeyName(p)}`;
+  const known = (b: string): boolean =>
+    git(["rev-parse", "-q", "--verify", b]).ok ||
+    git(["rev-parse", "-q", "--verify", `origin/${b}`]).ok;
+  let found: string | null = null;
+  for (let k = 1; known(k === 1 ? stem : `${stem}-${k}`); k += 1)
+    found = k === 1 ? stem : `${stem}-${k}`;
+  if (found === null) return null;
+  const ref = git(["rev-parse", "-q", "--verify", found]).ok ? found : `origin/${found}`;
+  const subject = git(["log", "-1", "--format=%s", ref]).out.trim();
+  const mine = subject.startsWith(`rebuild: ${p.name} (`);
+  return { branch: found, passed: mine && subject.includes("gate passed"), mine };
+}
+
+// The branch name after an earlier try: rebuild/NAME becomes rebuild/NAME-2, -2 becomes -3.
+export function nextTryName(branch: string, stem: string): string {
+  const k = branch === stem ? 1 : Number(branch.slice(stem.length + 1));
+  return `${stem}-${k + 1}`;
+}
+
+// The check's last lines for an earlier failed try: from the try's commit message (newer
+// runs keep them there), else from the run reports next to this run's report.
+function earlierTail(p: Page, branch: string, report: string): string {
+  const ref = git(["rev-parse", "-q", "--verify", branch]).ok ? branch : `origin/${branch}`;
+  const body = git(["log", "-1", "--format=%b", ref]).out.trim();
+  if (body !== "") return body;
+  const folder = dirname(report);
+  let tail = "";
+  for (const f of existsSync(folder) ? readdirSync(folder) : []) {
+    if (!/^(rebuild-)?report.*\.md$/.test(f)) continue;
+    const lines = readFileSync(join(folder, f), "utf8").split("\n");
+    lines.forEach((l, i) => {
+      if (!l.includes(` ${p.name}: gate FAILED`)) return;
+      const got: string[] = [];
+      for (let j = i + 1; j < lines.length && (lines[j] ?? "").startsWith("    "); j += 1)
+        got.push((lines[j] ?? "").slice(4));
+      if (got.length > 0) tail = got.join("\n");
+    });
+  }
+  return tail;
+}
+
+// The part of a task that tells the autobot about the earlier try.
+export function earlierTryNote(branch: string, mine: boolean, tail: string): string {
+  if (!mine)
+    return [
+      "",
+      "## An earlier try at this page was cut off",
+      "",
+      `Branch ${branch} holds nothing of it. Build the page from the start.`,
+      "",
+    ].join("\n");
+  const last = tail.split("\n").slice(-60).join("\n");
+  return [
+    "",
+    "## An earlier try at this page failed its check",
+    "",
+    `Its work is the last commit on branch ${branch} (see it with: git show ${branch}).`,
+    "Reuse what it got right and fix what the check said. The check's last lines:",
+    "",
+    "```",
+    last === "" ? "(not kept)" : last,
+    "```",
+    "",
+  ].join("\n");
+}
+
 async function run(): Promise<void> {
   const helper = value("--helper");
   if (helper === undefined) {
     console.log(
-      'Use: node tools/rebuild.ts run --helper "COMMAND" [--pages N] [--look each] [--stack] [--lane 2/5]',
+      'Use: node tools/rebuild.ts run --helper "COMMAND" [--pages N] [--look each] [--stack] [--lane 2/5] [--retry]',
     );
     process.exit(1);
   }
@@ -571,6 +642,9 @@ async function run(): Promise<void> {
   const lookEach = value("--look") === "each";
   const prepOnly = has("--prep");
   const failLimit = Number(value("--fails") ?? "3");
+  // --retry: a page tried before gets a fresh try on a new branch (rebuild/NAME-2 and so on),
+  // told what the earlier try's check said, unless an earlier try passed.
+  const retry = has("--retry");
   // --lane 2/5: this run takes only every fifth page (the second of each five), so up to five runs
   // can work side by side in their own folders without picking the same page.
   const [laneNo, lanes] = (value("--lane") ?? "1/1").split("/").map(Number);
@@ -591,12 +665,27 @@ async function run(): Promise<void> {
       prepOne(p, helper, minutes, report);
       continue;
     }
-    const branch = `rebuild/${journeyName(p)}`;
+    let branch = `rebuild/${journeyName(p)}`;
+    let earlier = "";
+    const before = newestTry(p);
+    if (before !== null) {
+      if (!retry || before.passed) {
+        const why = before.passed ? "an earlier try passed" : "this page was tried before";
+        say(`${p.name}: branch ${before.branch} already exists (${why}); skipped.`);
+        continue;
+      }
+      earlier = earlierTryNote(
+        before.branch,
+        before.mine,
+        before.mine ? earlierTail(p, before.branch, report) : "",
+      );
+      branch = nextTryName(before.branch, branch);
+    }
     if (!git(["switch", "-q", "-c", branch, base]).ok) {
-      say(`${p.name}: branch ${branch} already exists, so this page was tried before; skipped.`);
+      say(`${p.name}: could not start branch ${branch}; skipped.`);
       continue;
     }
-    const task = taskFor(p, oldFolder());
+    const task = taskFor(p, oldFolder()) + earlier;
     const taskFile = join(tmpdir(), `rebuild-${journeyName(p)}.md`);
     writeFileSync(taskFile, task);
     say(`${p.name}: helper started (${minutes} minutes at most).`);
@@ -629,6 +718,8 @@ async function run(): Promise<void> {
       "--allow-empty",
       "-m",
       `rebuild: ${p.name} (AI built, ${word}, look over)`,
+      // A failed try keeps the check's last lines, so a retry can read them.
+      ...(gate.ok ? [] : ["-m", gate.tail.split("\n").slice(-60).join("\n") || "(no output)"]),
     ]);
     const line = `- ${new Date().toISOString()} ${p.name}: ${word}${helperOk ? "" : " (helper stopped early)"}, branch ${branch}`;
     addToReport(report, line);

@@ -140,6 +140,66 @@ export async function everyone(db: Database): Promise<{ personId: string; name: 
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }
 
+// One person's details for the admin Users show page: their name, About text, Location, the
+// day their account began, whether it was deleted, their old needpedia.org ID, and their level.
+export async function personDetails(
+  db: Database,
+  personId: string,
+): Promise<{
+  personId: string;
+  name: string;
+  about: string;
+  location: string;
+  joinedAt: Date | null;
+  deleted: boolean;
+  oldUuid: string | null;
+  comment: string;
+  level: string;
+} | null> {
+  const rows = await db.sql<
+    {
+      person_id: string;
+      name: string;
+      about: string;
+      location: string;
+      joined_at: Date | null;
+      deleted: boolean;
+      old_uuid: string | null;
+      comment: string;
+    }[]
+  >`
+    select person_id, name, about, location, joined_at, deleted_at is not null as deleted,
+      old_uuid, comment
+    from accounts_people where person_id = ${personId}
+  `;
+  const row = rows[0];
+  if (row === undefined) return null;
+  return {
+    personId: row.person_id,
+    name: row.name,
+    about: row.about,
+    location: row.location,
+    joinedAt: row.joined_at,
+    deleted: row.deleted,
+    oldUuid: row.old_uuid,
+    comment: row.comment,
+    level: await levelOf(db, row.person_id),
+  };
+}
+
+// Sets the admin's note about one person, as the old Comment form did.
+export async function setPersonComment(
+  db: Database,
+  personId: string,
+  comment: string,
+): Promise<boolean> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    update accounts_people set comment = ${comment.slice(0, 1000)}
+    where person_id = ${personId} returning person_id
+  `;
+  return rows.length > 0;
+}
+
 // People whose name has these letters in it, as the old site's People search. At most 200.
 export async function peopleMatching(
   db: Database,
@@ -882,6 +942,29 @@ export async function canInvite(db: Database, personId: string | null): Promise<
   if (personId === null) return false;
   const rows = await db.sql`
     select 1 from accounts_features where person_id = ${personId} and feature = 'invitable'
+  `;
+  return rows.length > 0;
+}
+
+// One invitation waiting to become an account, as the old admin Invitations list showed it.
+export type Invite = {
+  email: string;
+  invitedBy: string;
+  madeAt: Date;
+};
+
+// Every invitation waiting to become an account, newest first, as the old admin list showed.
+export async function invites(db: Database): Promise<Invite[]> {
+  const rows = await db.sql<{ email: string; invited_by: string; made_at: Date }[]>`
+    select email, invited_by, made_at from accounts_invites order by made_at desc, email asc
+  `;
+  return rows.map((r) => ({ email: r.email, invitedBy: r.invited_by, madeAt: r.made_at }));
+}
+
+// Removes one invitation by its email, as the old admin Destroy did.
+export async function dropInvite(db: Database, email: string): Promise<boolean> {
+  const rows = await db.sql`
+    delete from accounts_invites where email = ${email} returning email
   `;
   return rows.length > 0;
 }
@@ -1779,3 +1862,57 @@ export const room: Room = {
     });
   },
 };
+
+// One person as the admin Users list shows them: their name, sign-in email, level, and when
+// they joined. The email and level live in other rooms' tables, so this reads them here and
+// hands back plain values; the admin room never touches those tables itself.
+export type AdminUser = {
+  personId: string;
+  name: string;
+  email: string;
+  level: string;
+  joinedAt: Date | null;
+  gone: boolean;
+};
+
+// Every person, newest first, for the admin Users list. At most 100000.
+export async function usersForAdmin(db: Database): Promise<AdminUser[]> {
+  const rows = await db.sql<
+    {
+      person_id: string;
+      name: string;
+      email: string;
+      level: string | null;
+      joined_at: Date | null;
+      gone: boolean;
+    }[]
+  >`
+    select p.person_id, p.name, l.email, c.level, p.joined_at, p.deleted_at is not null as gone
+    from accounts_people p
+    join auth_logins l on l.person_id = p.person_id
+    left join core_levels c on c.person_id = p.person_id
+    where p.deleted_at is null
+    order by p.joined_at desc nulls last, p.person_id
+    limit 100000
+  `;
+  return rows.map((r) => ({
+    personId: r.person_id,
+    name: r.name,
+    email: r.email,
+    level: r.level ?? "person",
+    joinedAt: r.joined_at,
+    gone: r.gone,
+  }));
+}
+
+// Removes one person, as the old admin Destroy did. Their account is marked gone (the same
+// way a person deletes their own account here), so their posts stay as by "Deleted account".
+// The admin room calls this; it never touches these tables itself.
+export async function dropUser(db: Database, personId: string): Promise<boolean> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    update accounts_people set deleted_at = now()
+    where person_id = ${personId} and deleted_at is null
+    returning person_id
+  `;
+  return rows.length > 0;
+}

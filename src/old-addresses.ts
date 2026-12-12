@@ -27,6 +27,15 @@ export const OLD_ADDRESSES: Swap[] = [
     /^\/(?:master_)?admin\/faqs\/([0-9a-z]{26})\/edit$/,
     (m) => `/site-pages/admin/${m[1] ?? ""}/edit`,
   ],
+  [/^\/master_admin\/how_tos$/, () => "/admin/how-tos"],
+  [/^\/master_admin\/how_tos\/new$/, () => "/admin/how-tos/new"],
+  [/^\/master_admin\/how_tos\/([0-9a-z]{26})\/edit$/, (m) => `/admin/how-tos/${m[1] ?? ""}/edit`],
+  [/^\/master_admin\/preformatted_messages$/, () => "/admin/preformatted-messages"],
+  [/^\/master_admin\/preformatted_messages\/new$/, () => "/admin/preformatted-messages/new"],
+  [
+    /^\/master_admin\/preformatted_messages\/([0-9a-z]{26})\/edit$/,
+    (m) => `/admin/preformatted-messages/${m[1] ?? ""}/edit`,
+  ],
   [/^\/pictures$/, () => "/accounts/pictures"],
   [/^\/add_pictures$/, () => "/accounts/pictures?edit=1"],
   [/^\/tracking$/, () => "/notifications/tracking"],
@@ -34,6 +43,9 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/question_tokens$/, () => "/tokens/dropped/question"],
   [/^\/note_tokens$/, () => "/tokens/dropped/note"],
   [/^\/user_tutorials$/, () => "/onboarding/tutorials"],
+  [/^\/master_admin\/webhooks$/, () => "/admin/webhooks"],
+  [/^\/master_admin\/flags$/, () => "/admin/master-flags"],
+  [/^\/master_admin\/flags\/([0-9a-z]{26})$/, (m) => `/admin/master-flags/${m[1] ?? ""}`],
   [/^\/master_admin\/tutorials$/, () => "/onboarding/admin"],
   [/^\/tutorials$/, () => "/onboarding/tours"],
   [/^\/admin\/tutorials$/, () => "/onboarding/tours/admin"],
@@ -46,6 +58,21 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/admin\/pop-ups\/new$/, () => "/onboarding/admin/new"],
   [/^\/admin\/pop-ups\/([0-9a-z]{26})\/edit$/, (m) => `/onboarding/admin/${m[1] ?? ""}/edit`],
   [/^\/master_admin\/tutorials\/new$/, () => "/onboarding/admin/new"],
+  [/^\/admin\/feedbacks$/, () => "/admin/feedback"],
+  [/^\/admin\/button_images$/, () => "/admin/button-images"],
+  [/^\/master_admin\/users$/, () => "/admin/users"],
+  [/^\/master_admin\/answers$/, () => "/admin/answers"],
+  [/^\/master_admin\/questions$/, () => "/admin/questions"],
+  [/^\/master_admin\/announcements$/, () => "/admin/announcements"],
+  [/^\/master_admin\/deletions$/, () => "/admin/deletions"],
+  [
+    /^\/master_admin\/admin_histories\/([0-9a-z]{26})$/,
+    (m) => `/admin/admin-histories/${m[1] ?? ""}`,
+  ],
+  [
+    /^\/master_admin\/admin_histories\/(\d+)$/,
+    one("admin-history", (id) => `/admin/admin-histories/${id}`),
+  ],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],
   [/^\/wall$/, () => "/posts/wall"],
@@ -79,9 +106,47 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/groups\/(\d+)$/, one("group", (id) => `/groups/${id}`)],
   [/^\/groups\/(\d+)\/edit$/, one("group", (id) => `/groups/${id}/edit`)],
   [/^\/groups\/(\d+)\/group_notifications$/, one("group", (id) => `/groups/${id}/notifications`)],
+  [/^\/admin\/users\/(\d+)$/, one("user", (id) => `/admin/users/${id}`)],
+  [/^\/admin\/users\/(\d+)\/user_history$/, one("user", (id) => `/admin/users/${id}/user_history`)],
+  [
+    /^\/master_admin\/users\/(\d+)\/user_history$/,
+    one("user", (id) => `/admin/users/${id}/user_history`),
+  ],
+  [/^\/master_admin\/users\/(\d+)$/, one("user", (id) => `/admin/users/${id}`)],
+  [/^\/admin\/answers\/(\d+)$/, one("answer", (id) => `/admin/answers/${id}`)],
+  [
+    /^\/admin\/blocked_ips\/(\d+)\/edit$/,
+    one("blocked-ip", (id) => `/admin/blocked_ips/${id}/edit`),
+  ],
+  [/^\/admin\/deletions\/(\d+)$/, one("deletion", (id) => `/admin/deletions/${id}`)],
+  [/^\/admin\/blocked_ips\/(\d+)$/, one("blocked-ip", (id) => `/admin/blocked_ips/${id}`)],
+  [
+    /^\/admin\/token_ans_debates\/(\d+)$/,
+    one("token-ans-debate", (id) => `/admin/token_ans_debates/${id}`),
+  ],
+  [
+    /^\/admin\/token_ans_debates\/(\d+)\/edit$/,
+    one("token-ans-debate", (id) => `/admin/token_ans_debates/${id}/edit`),
+  ],
+  [/^\/master_admin\/feedbacks$/, () => "/admin/feedback"],
+  [/^\/master_admin\/impacts$/, () => "/admin/impacts"],
+  [/^\/master_admin\/home_videos$/, () => "/admin/home_videos"],
+  [/^\/master_admin\/settings$/, () => "/admin/settings"],
+  [/^\/master_admin\/impacts\/([0-9a-z]{26})$/, (m) => `/admin/impacts/${m[1] ?? ""}`],
+  [
+    /^\/master_admin\/questionnaires\/(\d+)$/,
+    one("questionnaire", (id) => `/admin/questionnaires/${id}`),
+  ],
   [/^\/master_admin\/chat_threads$/, () => "/assistants/admin"],
   [/^\/master_admin\/ai_prompts$/, () => "/assistants/prompts"],
   [/^\/master_admin\/ai_prompts\/new$/, () => "/assistants/prompts/new"],
+  [/^\/master_admin\/posts$/, () => "/admin/master-posts"],
+  [/^\/master_admin\/guests$/, () => "/admin/master-guests"],
+  [/^\/master_admin\/admin_notices$/, () => "/admin/notices"],
+  [/^\/master_admin\/user_assistant_documents$/, () => "/admin/user-documents"],
+  [/^\/master_admin\/user_ai_histories\/show$/, () => "/assistants/ai-histories"],
+  [/^\/master_admin\/admin_notifications$/, () => "/admin/admin_notifications"],
+  [/^\/master_admin\/webhook_configurations$/, () => "/admin/webhook_configurations"],
 ];
 
 // This copy's page for an old address, or null when the address is not an old one.
@@ -103,7 +168,8 @@ export function answerOldAddresses(app: Hono, db: Database): void {
     const url = new URL(c.req.url);
     let changed = false;
     const page = pageFor(url.pathname);
-    if (page !== null) {
+    // An address that leads to itself is already this copy's page (re-asking would loop).
+    if (page !== null && page.split("?")[0] !== url.pathname) {
       const [path, query] = page.split("?");
       url.pathname = path ?? "/";
       for (const [k, v] of new URLSearchParams(query ?? "")) url.searchParams.set(k, v);

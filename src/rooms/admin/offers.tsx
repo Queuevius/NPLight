@@ -6,9 +6,29 @@
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { makeRef } from "../../core/ids/offers.ts";
-import { Button, Check, Field, Icon, Modal, Select } from "../../theme/offers.tsx";
-import { everyone, nameOf, screen } from "../accounts/offers.tsx";
+import { isId, makeRef, newId } from "../../core/ids/offers.ts";
+import { toPostHtml } from "../../core/post-text/offers.ts";
+import {
+  Button,
+  Check,
+  Field,
+  FileField,
+  Icon,
+  Modal,
+  Select,
+  TextArea,
+} from "../../theme/offers.tsx";
+import {
+  dropInvite,
+  dropUser,
+  everyone,
+  invites,
+  nameOf,
+  personDetails,
+  screen,
+  setPersonComment,
+  usersForAdmin,
+} from "../accounts/offers.tsx";
 import {
   ADMIN_ORDERS,
   PostText,
@@ -20,12 +40,15 @@ import {
   adminSave,
   commentById,
   deleteTree,
+  deletionsForAdmin,
+  deletionById,
   deletionsOf,
   destroyTree,
   oldTypeOf,
   postById,
   postTitled,
   removeComment,
+  removeDeletion,
   restoreTree,
   showOlderText,
   setSwitches,
@@ -34,12 +57,83 @@ import {
   type Linked,
   type PostType,
 } from "../posts/offers.tsx";
-import { allOpenFlags, flagsOnPost, type AnyFlag } from "../reactions/offers.tsx";
+import { allOpenFlags, flagsOnPost, openFlagById, type AnyFlag } from "../reactions/offers.tsx";
 import { dropGroupFlag, openGroupFlags } from "../groups/offers.tsx";
+import { adminAnswer, adminAnswers, deleteAllAnswers, deleteAnswers } from "../survey/offers.tsx";
+import { blockedIp, removeBlockedIp, saveBlockedIp } from "../moderation/offers.tsx";
+import {
+  dropFeedback,
+  dropQuestion,
+  feedbacksForAdmin,
+  questionsForAdmin,
+} from "../survey/offers.tsx";
+import { receivingEnabled, setReceivingEnabled } from "../webhooks-api/offers.tsx";
+import {
+  destroyHowTo,
+  destroyPreformattedMessage,
+  howToById,
+  howTos,
+  preformattedMessageById,
+  preformattedMessages,
+  saveHowTo,
+  savePreformattedMessage,
+} from "../site-pages/offers.tsx";
+import { impactById, impacts, removeImpact } from "../impacts/offers.tsx";
+import { questionnaireById, removeQuestionnaire } from "../survey/offers.tsx";
+import {
+  addSetting,
+  homeVideoById,
+  homeVideos,
+  removeHomeVideo,
+  removeSetting,
+  settingById,
+  settings,
+  writeSetting,
+  type Setting,
+} from "../site-pages/offers.tsx";
+import { guests } from "../assistants/offers.tsx";
+import { adminDestroyUserGig, adminUserGig, adminUserGigs } from "../bartering/offers.tsx";
+import {
+  addEmailTemplate,
+  emailTemplate,
+  emailTemplates,
+  removeEmailTemplate,
+  saveEmailTemplate,
+} from "../email-wording/offers.tsx";
+import {
+  addAdminNotice,
+  adminNotice,
+  adminNotices,
+  removeAdminNotice,
+  saveAdminNotice,
+} from "../notifications/offers.tsx";
+import {
+  addWebhookConfiguration,
+  removeWebhookConfiguration,
+  saveWebhookConfiguration,
+  webhookConfiguration,
+  webhookConfigurations,
+} from "../webhooks-api/offers.tsx";
 
 // What a flag can be on: a post, a comment or old version inside one, or a group.
 type FlagKind = AnyFlag["kind"] | "group";
-import { deleteAskById, deleteAsks, removeVersion, versionById } from "../versions/offers.tsx";
+import {
+  deleteAskById,
+  deleteAsks,
+  historyOf,
+  removeVersion,
+  versionById,
+} from "../versions/offers.tsx";
+import { announcementsForAdmin, dropAnnouncement } from "../notifications/offers.tsx";
+import {
+  TOKEN_NAMES,
+  addReply,
+  allReplies,
+  removeReply,
+  replyById,
+  writeReply,
+  type AdminReply,
+} from "../tokens/offers.tsx";
 
 // The old admin pages showed each record's number; records here have long IDs, so the first
 // eight letters stand in for it.
@@ -77,6 +171,23 @@ function adminTime(d: Date | null): string {
   const minutes = String(d.getUTCMinutes()).padStart(2, "0");
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${month} ${d.getUTCDate()}, ${d.getUTCFullYear()} ${hour}:${minutes} ${h < 12 ? "AM" : "PM"}`;
+}
+
+// The Items per page the old search form took: 10, 20, 50 or 100, 10 by default.
+function perOf(value: string | undefined): number {
+  const n = Number(value);
+  return [10, 20, 50, 100].includes(n) ? n : 10;
+}
+
+// The history items inside the From and To dates, as the old search form filtered them.
+function inDates<T extends { at: Date }>(items: T[], from: string, to: string): T[] {
+  const start = from === "" ? null : new Date(`${from}T00:00:00.000Z`);
+  const end = to === "" ? null : new Date(`${to}T23:59:59.999Z`);
+  return items.filter((i) => {
+    if (start !== null && i.at < start) return false;
+    if (end !== null && i.at > end) return false;
+    return true;
+  });
 }
 
 // "2 deletions", "1 comment", as the old list counts things.
@@ -213,8 +324,16 @@ export const room: Room = {
               <div class="meta">Asks to delete an old version of a post.</div>
             </li>
             <li>
+              <a href="/admin/token_ans_debates">Token Ans Debates</a>
+              <div class="meta">Answers to questions and arguments in debates.</div>
+            </li>
+            <li>
               <a href="/moderation/words">Banned Terms</a>
               <div class="meta">Words that can't be posted anywhere on the site.</div>
+            </li>
+            <li>
+              <a href="/admin/email_templates">Email Templates</a>
+              <div class="meta">The wording of the emails the site sends.</div>
             </li>
             {master ? (
               <>
@@ -240,9 +359,53 @@ export const room: Room = {
                   <div class="meta">The questions and answers on the FAQs page.</div>
                 </li>
                 <li>
+                  <a href="/admin/announcements">Announcements</a>
+                  <div class="meta">What is new on the site, shown on the What's New page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/how_tos">How Tos</a>
+                  <div class="meta">The how-to entries on the How Tos page.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+                  <div class="meta">Short ready-made messages master admins can reuse.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/flags">Flags</a>
+                  <div class="meta">
+                    What people flagged, with a look at it and a Destroy button.
+                  </div>
+                </li>
+                <li>
+                  <a href="/master_admin/webhooks">Webhooks</a>
+                  <div class="meta">Whether this copy takes in posts sent by other copies.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/guests">Guests</a>
+                  <div class="meta">The visitors the AI helper saw, and their credits.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/admin_notices">Admin Notices</a>
+                  <div class="meta">The notices master admins write.</div>
+                </li>
+                <li>
+                  <a href="/master_admin/user_assistant_documents">User Assistant Documents</a>
+                  <div class="meta">The documents the AI helper writes for people.</div>
+                </li>
+                <li>
                   <a href="/assistants/prompts">AI Prompts</a>
                   <div class="meta">
                     The instructions each AI helper is given, every version kept.
+                  </div>
+                </li>
+                <li>
+                  <a href="/admin/impacts">Impacts</a>
+                  <div class="meta">People's achievements and badges.</div>
+                </li>
+                <li>
+                  <a href="/admin/settings">Settings</a>
+                  <div class="meta">
+                    The site-wide settings: freeze accounts or posts, and the nuclear note.
                   </div>
                 </li>
               </>
@@ -254,9 +417,7 @@ export const room: Room = {
     });
 
     // The Posts list, or Deleted Posts with ?deleted_at=true.
-    router.get("/posts", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "admin.open")) return c.notFound();
+    const postsList = async (c: Context, actor: Actor, base: string) => {
       const search = (c.req.query("search") ?? "").trim().slice(0, 200);
       const deleted = c.req.query("deleted_at") === "true";
       const orderRaw = c.req.query("order") ?? "";
@@ -285,7 +446,7 @@ export const room: Room = {
         }
         for (const [k, v] of Object.entries(changes)) p.set(k, v);
         const q = p.toString();
-        return q === "" ? "/admin/posts" : `/admin/posts?${q}`;
+        return q === "" ? base : `${base}?${q}`;
       };
       const heads: [string, string][] = [
         ["post_type", "Post Type"],
@@ -311,7 +472,7 @@ export const room: Room = {
           </div>
           <div class="admin-head">
             <h1>{deleted ? "Deleted Posts" : "Posts"}</h1>
-            <form class="admin-search" method="get" action="/admin/posts" role="search">
+            <form class="admin-search" method="get" action={base} role="search">
               {deleted ? <input type="hidden" name="deleted_at" value="true" /> : null}
               <label for="admin-search" title="Search">
                 <Icon name="search" label="Search" />
@@ -324,7 +485,7 @@ export const room: Room = {
                 placeholder="Search Posts"
               />
               {search === "" ? null : (
-                <a href={deleted ? "/admin/posts?deleted_at=true" : "/admin/posts"}>Clear search</a>
+                <a href={deleted ? `${base}?deleted_at=true` : base}>Clear search</a>
               )}
             </form>
             {canChange ? (
@@ -333,7 +494,7 @@ export const room: Room = {
               </a>
             ) : null}
             {deleted ? null : (
-              <a class="button button-main" href="/admin/posts?deleted_at=true">
+              <a class="button button-main" href={`${base}?deleted_at=true`}>
                 Deleted Posts
               </a>
             )}
@@ -446,6 +607,90 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, deleted ? "Deleted Posts" : "Posts", body);
+    };
+
+    router.get("/posts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      return postsList(c, actor, "/admin/posts");
+    });
+
+    // The master admin Posts list, as the old master_admin/posts dashboard: the same columns,
+    // search, New post, Deleted Posts, Upload, Edit and Destroy as the admin list.
+    router.get("/master-posts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      return postsList(c, actor, "/admin/master-posts");
+    });
+
+    // The master admin Guests list, as the old master_admin/guests dashboard: the guests
+    // (visitors) the AI helper saw, with their ID, the internet address of their last message
+    // and the AI credits they have left, a search box and Prev/Next pages.
+    router.get("/master-guests", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const page = pageOf(c);
+      const all = (await guests(kit.db)).filter(
+        (g) => search === "" || g.id.toLowerCase().includes(search) || g.ip.includes(search),
+      );
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const link = (p: number) => {
+        const q = new URLSearchParams();
+        if (search !== "") q.set("search", search);
+        if (p > 1) q.set("page", String(p));
+        const s = q.toString();
+        return s === "" ? "/admin/master-guests" : `/admin/master-guests?${s}`;
+      };
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>Guests</h1>
+            <form class="admin-search" method="get" action="/admin/master-guests" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search Guests"
+              />
+              {search === "" ? null : <a href="/admin/master-guests">Clear search</a>}
+            </form>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Ip</th>
+                  <th>Remaining Tokens</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((g) => (
+                  <tr>
+                    <td>{short(g.id)}</td>
+                    <td>{g.ip}</td>
+                    <td>{g.credits === null ? "N/A" : String(g.credits)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p class="row">
+            {page > 1 ? <a href={link(page - 1)}>{ARROWS[2]} Prev</a> : null}
+            {page > 1 || all.length > page * 20 ? <span>{page}</span> : null}
+            {all.length > page * 20 ? <a href={link(page + 1)}>Next {ARROWS[3]}</a> : null}
+          </p>
+        </>
+      );
+      return screen(c, kit, "Guests", body);
     });
 
     // The New and Edit forms, as the old admin form: Content, User, Post type, the three
@@ -1022,6 +1267,152 @@ export const room: Room = {
       return c.redirect(withNote("/admin/flags", `${kind} was destroyed successfully`), 303);
     });
 
+    // The master admin Flags list, as the old master_admin/flags page: the same columns, the
+    // same eye pop-up and the same Destroy as the admin Flags page, but master admins only.
+    // The old address /master_admin/flags opens it here.
+    router.get("/master-flags", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await liveFlags();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Flags</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Reason</th>
+                  <th>User</th>
+                  <th class="center">Pereview</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{short(f.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{cut(f.reason)}</a>
+                    </td>
+                    <td>
+                      <a href={`/master_admin/flags/${f.id}`}>{who.get(f.personId) ?? ""}</a>
+                    </td>
+                    <td class="center">
+                      <Peek
+                        id={f.id}
+                        title={
+                          f.kind === "post"
+                            ? "Post"
+                            : f.kind === "comment"
+                              ? "Comment"
+                              : f.kind === "group"
+                                ? "Group"
+                                : "PostVersion"
+                        }
+                        html={f.text}
+                        plain={f.kind === "comment" || f.kind === "group"}
+                      />
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/master-flags/${f.id}/delete_flag`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/master-flags" />
+        </>
+      );
+      return screen(c, kit, "Flags", body);
+    });
+
+    router.get("/master-flags/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      const found = (await liveFlags()).find((f) => f.id === id);
+      if (found === undefined) return c.notFound();
+      const who = await names([found.personId]);
+      const title = `Flag #${short(found.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/flags">Flags</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field(
+              "Flagable",
+              <a href={found.address}>{flaggedName(found.kind, found.itemId, found.title)}</a>,
+            )}
+            {field("User", who.get(found.personId) ?? "")}
+            {field("Id", short(found.id))}
+            {field("Reason", found.reason)}
+            {field("Created at", adminTime(found.at))}
+            {field("Updated at", adminTime(found.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a flag removes the thing that was flagged, as on the admin Flags page.
+    router.post("/master-flags/:id/delete_flag", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open") || actor.personId === null) return c.notFound();
+      const id = c.req.param("id");
+      const raw = await openFlagById(kit.db, id);
+      if (raw !== null) {
+        const post = await adminPost(kit.db, raw.postId);
+        if (post === null) return c.notFound();
+        let kind = "Post";
+        if (raw.kind === "post") {
+          await destroyTree(kit.db, post);
+        } else if (raw.kind === "comment") {
+          kind = "Comment";
+          await removeComment(kit.db, raw.itemId);
+        } else {
+          kind = "PostVersion";
+          await dropVersion(raw.itemId, actor.personId);
+        }
+        await record(actor, `flag-destroy-${raw.kind}`, post, raw.itemId);
+        return c.redirect(
+          withNote("/admin/master-flags", `${kind} was destroyed successfully`),
+          303,
+        );
+      }
+      const group = (await openGroupFlags(kit.db)).find((f) => f.id === id);
+      if (group === undefined) return c.notFound();
+      await dropGroupFlag(kit.db, id);
+      return c.redirect(withNote("/admin/master-flags", "Flag was destroyed successfully"), 303);
+    });
+
     // Destroys an old version. As on the old site, the post then shows its newest version left,
     // and a post with no versions left is deleted by its writer.
     const dropVersion = async (versionId: string, by: string): Promise<boolean> => {
@@ -1033,6 +1424,129 @@ export const room: Room = {
       else await deleteTree(kit.db, post, post.ownerId === "" ? by : post.ownerId);
       return true;
     };
+
+    // One deletion record's page, as the old admin show page: Id, Deletable, Reason, User,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/deletions/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const d = await deletionById(kit.db, c.req.param("id"));
+      if (d === null) return c.notFound();
+      const post = await adminPost(kit.db, d.postId);
+      const who = await names([d.personId]);
+      const title = `Deletion #${short(d.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/deletions">Deletions</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/deletions/${d.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/deletions/${d.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(d.id))}
+            {field(
+              "Deletable",
+              post === null ? "" : <a href={`/admin/posts/${post.number}`}>{post.title}</a>,
+            )}
+            {field("Reason", d.reason)}
+            {field("User", who.get(d.personId) ?? "")}
+            {field("Created at", adminTime(d.at))}
+            {field("Updated at", adminTime(d.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a deletion record removes the record itself (the post stays deleted).
+    router.post("/deletions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const d = await deletionById(kit.db, c.req.param("id"));
+      if (d === null) return c.notFound();
+      const post = await adminPost(kit.db, d.postId);
+      await removeDeletion(kit.db, d.id);
+      await record(actor, "deletion-destroy", post, d.id);
+      return c.redirect(withNote("/admin/deletions", "Deletion was successfully destroyed."), 303);
+    });
+
+    // One blocked IP record's page, as the old admin show page: Id, Ip, Note,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/blocked_ips/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const b = await blockedIp(kit.db, c.req.param("id"));
+      if (b === null) return c.notFound();
+      const title = `Blocked IP #${short(b.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/blocked_ips">Blocked IPs</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/blocked_ips/${b.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/blocked_ips/${b.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(b.id))}
+            {field("Ip", b.ip)}
+            {field("Note", b.note)}
+            {field("Created at", adminTime(b.at))}
+            {field("Updated at", adminTime(b.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a blocked IP record removes the record itself.
+    router.post("/blocked_ips/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await blockedIp(kit.db, c.req.param("id"));
+      if (b === null) return c.notFound();
+      await removeBlockedIp(kit.db, b.id);
+      await record(actor, "blocked-ip-destroy", null, b.id);
+      return c.redirect(withNote("/admin", "Blocked IP was successfully destroyed."), 303);
+    });
 
     // Deletion Requests, as the old admin list: Id, Post Version, Reason, Version Author (the
     // old heading; it shows who asked), a look at the version, and a Destroy that deletes it.
@@ -1148,6 +1662,3843 @@ export const room: Room = {
       await record(actor, "version-destroy", post, a.version.id);
       return c.redirect(
         withNote("/admin/deletion_requests", "Post version was destroyed successfully"),
+        303,
+      );
+    });
+
+    // One person's page, as the old admin Users show page: Send confirmation, Profile, Edit and
+    // User History buttons, the person's fields, and the Comment form. The old page's fields
+    // this copy has no data for are left out (see docs/rebuild/look-over.md).
+    router.get("/users/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const email = (await kit.auth.emailOfPerson(person.personId)) ?? "";
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Show ${person.name}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <button type="button" class="button button-plain" disabled>
+              Send confirmation
+            </button>
+            <a
+              class="button button-main"
+              href={`/posts/feed?uuid=${person.personId}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Profile
+            </a>
+            {canChange ? (
+              <a class="button button-main" href={`/admin/users/${person.personId}/edit`}>
+                Edit {person.name}
+              </a>
+            ) : null}
+            <a class="button button-main" href={`/admin/users/${person.personId}/user_history`}>
+              User History
+            </a>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(person.personId))}
+            {field("Email", email)}
+            {field("Name", person.name)}
+            {field("Admin", String(person.level === "admin"))}
+            {field("Master admin", String(person.level === "master_admin"))}
+            {field("Disabled", String(person.deleted))}
+            {field("About", person.about)}
+            {field("Location", person.location)}
+            {field("Created at", adminTime(person.joinedAt))}
+            {field("Old id", person.oldUuid ?? "")}
+            {person.comment === "" ? null : field("Comment", person.comment)}
+          </dl>
+          <form
+            class="admin-form"
+            method="post"
+            action={`/admin/users/${person.personId}/comment_user`}
+          >
+            <label for="admin-comment">
+              {person.comment === "" ? "Add Comment" : "Update Comment"}
+            </label>
+            <textarea id="admin-comment" name="comment" rows={2}></textarea>
+            <Button label={person.comment === "" ? "Add Comment" : "Update Comment"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // The Comment form on a person's page, as the old comment_user action: it saves the note
+    // and goes back to the page with a notice.
+    router.post("/users/:id/comment_user", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const comment = typeof f["comment"] === "string" ? f["comment"] : "";
+      const saved = await setPersonComment(kit.db, person.personId, comment);
+      await record(actor, "user-comment", null, person.personId);
+      const said = saved ? "Comment was added successfully" : "Comment was not added successfully";
+      return c.redirect(withNote(`/admin/users/${person.personId}`, said), 303);
+    });
+
+    // One person's history, as the old admin user_history page: the person's name and History
+    // heading, a Show User button, a search form (From, To, Items per page, Search, Clear
+    // Search) and a list of what the person did, newest first. The old page read the
+    // public_activity table; this copy keeps no such table, so the closest record of what a
+    // person did is the versions they saved (see docs/rebuild/look-over.md).
+    router.get("/users/:id/user_history", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const person = await personDetails(kit.db, c.req.param("id"));
+      if (person === null) return c.notFound();
+      const per = perOf(c.req.query("per"));
+      const page = pageOf(c);
+      const from = c.req.query("start_date") ?? "";
+      const to = c.req.query("end_date") ?? "";
+      const all = await historyOf(kit.db, person.personId);
+      const shown = inDates(all, from, to);
+      const slice = shown.slice((page - 1) * per, page * per);
+      const title = `${person.name} History`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <a class="button button-main" href={`/admin/users/${person.personId}`}>
+              Show User
+            </a>
+          </div>
+          <form
+            class="admin-form"
+            method="get"
+            action={`/admin/users/${person.personId}/user_history`}
+          >
+            <label for="start_date">From:</label>
+            <input id="start_date" name="start_date" type="date" value={from} />
+            <label for="end_date">To:</label>
+            <input id="end_date" name="end_date" type="date" value={to} />
+            <Select
+              label="Items per page:"
+              name="per"
+              value={String(per)}
+              choices={["10", "20", "50", "100"].map((n) => ({ value: n, label: n }))}
+            />
+            <Button label="Search" />
+            <a class="button button-plain" href={`/admin/users/${person.personId}/user_history`}>
+              Clear Search
+            </a>
+          </form>
+          <dl class="admin-fields">
+            {slice.map((h) => (
+              <>
+                <dt class="attribute-label">{adminTime(h.at)}</dt>
+                <dd class="attribute-data">
+                  <strong>{person.name}</strong> updated a post{" "}
+                  <a href={`/admin/posts/${h.postId}`}>{h.title}</a>.
+                </dd>
+              </>
+            ))}
+          </dl>
+          <Pages
+            page={page}
+            more={shown.length > page * per}
+            path={`/admin/users/${person.personId}/user_history?per=${per}&start_date=${from}&end_date=${to}`}
+          />
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // Answers, as the old admin Answers list: Id, User, Body columns, a checkbox on each row
+    // and a select-all box, a Bulk Delete submit, a Delete All Answers button and a New answer
+    // button. The old page read Answer rows (a user's answer to a question); this copy keeps
+    // survey answers, so each row is one survey answer (see docs/rebuild/look-over.md).
+    router.get("/answers", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "survey.read-answers")) return c.notFound();
+      const page = pageOf(c);
+      const all = await adminAnswers(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Answers</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action="/admin/answers/all_delete"
+                onsubmit="return confirm('Are you sure you want to delete all answers?')"
+              >
+                <button class="button button-main" type="submit">
+                  Delete All Answers
+                </button>
+              </form>
+            ) : null}
+            {canChange ? (
+              <a class="button button-main" href="/admin/answers/new">
+                New answer
+              </a>
+            ) : null}
+          </div>
+          <form method="post" action="/admin/answers/bulk_delete">
+            <div class="chat-table">
+              <table class="old-table admin-table">
+                <thead>
+                  <tr>
+                    <th>Id</th>
+                    <th>User</th>
+                    <th>Body</th>
+                    <th>
+                      <input type="checkbox" id="select-all-checkbox" />
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((a) => (
+                    <tr>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{short(a.id)}</a>
+                      </td>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{who.get(a.personId) ?? ""}</a>
+                      </td>
+                      <td>
+                        <a href={`/admin/answers/${a.id}`}>{cut(a.body)}</a>
+                      </td>
+                      <td>
+                        <input type="checkbox" name="answers_ids[]" value={a.id} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {canChange ? (
+              <p>
+                <button class="button button-main" type="submit">
+                  Bulk Delete
+                </button>
+              </p>
+            ) : null}
+          </form>
+          <Pages page={page} more={all.length > page * 20} path="/admin/answers" />
+        </>
+      );
+      return screen(c, kit, "Answers", body);
+    });
+
+    // Bulk Delete removes the chosen answers, as the old controller did.
+    router.post("/answers/bulk_delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const f = await c.req.parseBody({ all: true });
+      const raw = f["answers_ids[]"];
+      const ids = (Array.isArray(raw) ? raw : raw === undefined ? [] : [raw]).filter(
+        (x): x is string => typeof x === "string",
+      );
+      if (ids.length === 0) return c.redirect("/admin/answers", 303);
+      await deleteAnswers(kit.db, ids);
+      await record(actor, "answers-bulk-delete", null, `${ids.length} answers`);
+      return c.redirect(
+        withNote("/admin/answers", "Selected answers have been deleted successfully."),
+        303,
+      );
+    });
+
+    // Delete All Answers removes every answer, as the old controller did.
+    router.post("/answers/all_delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      await deleteAllAnswers(kit.db);
+      await record(actor, "answers-delete-all", null, "");
+      return c.redirect(
+        withNote("/admin/answers", "All answers have been deleted successfully."),
+        303,
+      );
+    });
+
+    // One answer's page, as the old admin Answers show page: the answer's fields, an Edit
+    // button and a Destroy button. The old page read an Answer row (user, body); this copy
+    // keeps survey answers, so the question's words stand in for the old body (see
+    // docs/rebuild/look-over.md).
+    router.get("/answers/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "survey.read-answers")) return c.notFound();
+      const answer = await adminAnswer(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      const who = await names([answer.personId]);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Show Answer ${short(answer.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>{title}</h1>
+            {canChange ? (
+              <a class="button button-main" href={`/admin/answers/${answer.id}/edit`}>
+                Edit Answer
+              </a>
+            ) : null}
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/answers/${answer.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(answer.id))}
+            {field("User", who.get(answer.personId) ?? "")}
+            {field("Question", answer.question)}
+            {field("Body", answer.body)}
+            {field("Created at", adminTime(answer.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // Destroy on an answer's page removes it, as the old controller did, and goes back to the
+    // Answers list with a notice.
+    router.post("/answers/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const answer = await adminAnswer(kit.db, c.req.param("id"));
+      if (answer === null) return c.notFound();
+      await deleteAnswers(kit.db, [answer.id]);
+      await record(actor, "answer-destroy", null, answer.id);
+      return c.redirect(withNote("/admin/answers", "Answer was successfully destroyed."), 303);
+    });
+
+    // The Blocked IPs edit form, as the old admin page: the address and a note, with an Update
+    // button. The old page read a BlockedIp row; this copy keeps them in the moderation room,
+    // so the admin room calls that room's functions (see docs/rebuild/look-over.md).
+    router.get("/blocked_ips/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "moderation.banned-words")) return c.notFound();
+      const blocked = await blockedIp(kit.db, c.req.param("id"));
+      if (blocked === null) return c.notFound();
+      const title = `Edit Blocked IP ${short(blocked.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>{title}</h1>
+            <a class="button button-main" href={`/admin/blocked_ips/${blocked.id}`}>
+              Show Blocked IP
+            </a>
+          </div>
+          <form class="admin-form" method="post" action={`/admin/blocked_ips/${blocked.id}`}>
+            <Field label="Ip" name="ip" value={blocked.ip} />
+            <Field label="Note" name="note" value={blocked.note} />
+            <Button label="Update Blocked IP" />
+          </form>
+        </>
+      );
+      return screen(c, kit, title, body);
+    });
+
+    // What the edit form sent: the address and the note.
+    router.post("/blocked_ips/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "moderation.banned-words") || actor.personId === null)
+        return c.notFound();
+      const blocked = await blockedIp(kit.db, c.req.param("id"));
+      if (blocked === null) return c.notFound();
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "");
+      await saveBlockedIp(kit.db, blocked.id, text("ip"), text("note"));
+      await record(actor, "blocked-ip-update", null, blocked.id);
+      return c.redirect(
+        withNote(`/admin/blocked_ips/${blocked.id}`, "Blocked IP was successfully updated."),
+        303,
+      );
+    });
+
+    // Feedbacks, as the old admin Feedback list: Id, User, the answers (each Question, its
+    // Answer and Comment), and Created at, with a Destroy that removes the feedback. Newest
+    // first, 20 a page.
+    router.get("/feedback", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await feedbacksForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((f) => f.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Feedbacks</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Feedback responses</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((f) => (
+                  <tr>
+                    <td>{short(f.id)}</td>
+                    <td>{who.get(f.personId) ?? ""}</td>
+                    <td>
+                      {f.answers.map((a) => (
+                        <>
+                          <span>Question: {a.question}</span>
+                          <br />
+                          {a.answer === "" ? null : (
+                            <>
+                              <span>Answer: {a.answer}</span>
+                              <br />
+                            </>
+                          )}
+                          {a.comment === "" ? null : (
+                            <>
+                              <span>Comment: {a.comment}</span>
+                              <br />
+                            </>
+                          )}
+                        </>
+                      ))}
+                    </td>
+                    <td>{adminTime(f.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/feedback/${f.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/feedback" />
+        </>
+      );
+      return screen(c, kit, "Feedbacks", body);
+    });
+
+    // Destroy on a feedback removes it, as the old admin Destroy did.
+    router.post("/feedback/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropFeedback(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "feedback-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/feedback", "Feedback was successfully destroyed."), 303);
+    });
+
+    // ---- Button images, as the old admin Button Images list ----
+    // The old site's dashboard: the list shows Id, Name and Page name; one record's page shows
+    // its picture, Id, Name, Page name, Created at and Updated at; the New and Edit forms take
+    // Name, Page name and a picture. The picture was Active Storage; here it is a file key.
+    type ButtonImage = {
+      id: string;
+      name: string;
+      pageName: string;
+      avatarKey: string | null;
+      avatarType: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    };
+    type ButtonImageRow = {
+      id: string;
+      name: string;
+      page_name: string;
+      avatar_key: string | null;
+      avatar_type: string | null;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const buttonImageFromRow = (r: ButtonImageRow): ButtonImage => ({
+      id: r.id,
+      name: r.name,
+      pageName: r.page_name,
+      avatarKey: r.avatar_key,
+      avatarType: r.avatar_type,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    });
+    const buttonImages = async (): Promise<ButtonImage[]> => {
+      const rows = await kit.db.sql<ButtonImageRow[]>`
+        select id, name, page_name, avatar_key, avatar_type, created_at, updated_at
+        from admin_button_images order by created_at desc, id limit 500
+      `;
+      return rows.map(buttonImageFromRow);
+    };
+    const buttonImageById = async (id: string): Promise<ButtonImage | null> => {
+      if (!isId(id)) return null;
+      const rows = await kit.db.sql<ButtonImageRow[]>`
+        select id, name, page_name, avatar_key, avatar_type, created_at, updated_at
+        from admin_button_images where id = ${id}
+      `;
+      const r = rows[0];
+      return r === undefined ? null : buttonImageFromRow(r);
+    };
+    // A JPEG or PNG picture of a sensible size, as the old site's Active Storage took.
+    const buttonPictureType = (bytes: Uint8Array): string | null => {
+      if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+      if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47)
+        return "image/png";
+      return null;
+    };
+    // Keeps an uploaded picture, replacing the old one. Returns false when the file is not a
+    // JPEG or PNG picture of a sensible size.
+    const saveButtonPicture = async (
+      id: string,
+      form: Record<string, unknown>,
+    ): Promise<boolean> => {
+      const f = form["avatar"];
+      if (!(f instanceof File) || f.size === 0) return true;
+      if (f.size > 3 * 1024 * 1024) return false;
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const type = buttonPictureType(bytes);
+      if (type === null) return false;
+      const key = `admin/button-images/${id}/avatar-${newId()}`;
+      await kit.files.put(key, { bytes, type });
+      const before = await kit.db.sql<{ avatar_key: string | null }[]>`
+        select avatar_key from admin_button_images where id = ${id}
+      `;
+      await kit.db.sql`
+        update admin_button_images
+        set avatar_key = ${key}, avatar_type = ${type}, updated_at = now()
+        where id = ${id}
+      `;
+      const old = before[0]?.avatar_key;
+      if (old !== undefined && old !== null) await kit.files.remove(old);
+      return true;
+    };
+    // The New and Edit forms, as the old admin form: Name, Page name and a picture.
+    const buttonImageForm = (
+      c: Context,
+      image: ButtonImage | null,
+      v: { name: string; pageName: string },
+      problem = "",
+    ) => {
+      const heading = image === null ? "New Button Image" : `Edit ${image.name}`;
+      const action =
+        image === null ? "/admin/button-images/new" : `/admin/button-images/${image.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/button-images">Button Images</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {image === null ? null : (
+              <a class="button button-main" href={`/admin/button-images/${image.id}`}>
+                Show {image.name}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this button image from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action} enctype="multipart/form-data">
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Page name" name="page_name" value={v.pageName} />
+            <div class="field">
+              <label for="button-avatar">Avatar</label>
+              <input id="button-avatar" type="file" name="avatar" accept="image/jpeg, image/png" />
+            </div>
+            <Button label={image === null ? "Create Button image" : "Update Button image"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    // The list: Id, Name and Page name, newest first, 20 a page.
+    router.get("/button-images", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await buttonImages();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Button Images</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/button-images/new">
+                New button image
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Name</th>
+                  <th>Page name</th>
+                  {canChange ? <th></th> : null}
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((b) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{short(b.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{b.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/button-images/${b.id}`}>{b.pageName}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <a href={`/admin/button-images/${b.id}/edit`}>Edit</a>
+                      </td>
+                    ) : null}
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/button-images/${b.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/button-images" />
+        </>
+      );
+      return screen(c, kit, "Button Images", body);
+    });
+
+    router.get("/button-images/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return buttonImageForm(c, null, { name: "", pageName: "" });
+    });
+
+    // One record's page: its picture, Id, Name, Page name, Created at and Updated at.
+    router.get("/button-images/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/button-images">Button Images</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {b.name}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/button-images/${b.id}/edit`}>
+                  Edit {b.name}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/button-images/${b.id}/destroy`}
+                  onsubmit="return confirm('Are you sure you want to delete this?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field(
+              "Avatar",
+              b.avatarKey === null ? (
+                ""
+              ) : (
+                <img src={`/admin/button-images/${b.id}/avatar`} alt={b.name} />
+              ),
+            )}
+            {field("Id", short(b.id))}
+            {field("Name", b.name)}
+            {field("Page name", b.pageName)}
+            {field("Created at", adminTime(b.createdAt))}
+            {field("Updated at", adminTime(b.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${b.name}`, body);
+    });
+
+    // The record's picture.
+    router.get("/button-images/:id/avatar", async (c) => {
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null || b.avatarKey === null) return c.notFound();
+      const file = await kit.files.get(b.avatarKey);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
+    });
+
+    router.post("/button-images/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const name = String(form["name"] ?? "").trim();
+      const pageName = String(form["page_name"] ?? "").trim();
+      if (name === "") return buttonImageForm(c, null, { name, pageName }, "Name can't be blank");
+      const id = newId();
+      await kit.db.sql`
+        insert into admin_button_images (id, name, page_name)
+        values (${id}, ${name}, ${pageName})
+      `;
+      if (!(await saveButtonPicture(id, form)))
+        return buttonImageForm(c, null, { name, pageName }, "Avatar must be a JPEG or PNG picture");
+      await record(actor, "button-image-create", null, id);
+      return c.redirect(
+        withNote(`/admin/button-images/${id}`, "Button image was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/button-images/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      return buttonImageForm(c, b, { name: b.name, pageName: b.pageName });
+    });
+
+    router.post("/button-images/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const name = String(form["name"] ?? "").trim();
+      const pageName = String(form["page_name"] ?? "").trim();
+      if (name === "") return buttonImageForm(c, b, { name, pageName }, "Name can't be blank");
+      await kit.db.sql`
+        update admin_button_images
+        set name = ${name}, page_name = ${pageName}, updated_at = now()
+        where id = ${b.id}
+      `;
+      if (!(await saveButtonPicture(b.id, form)))
+        return buttonImageForm(c, b, { name, pageName }, "Avatar must be a JPEG or PNG picture");
+      await record(actor, "button-image-update", null, b.id);
+      return c.redirect(
+        withNote(`/admin/button-images/${b.id}`, "Button image was successfully updated."),
+        303,
+      );
+    });
+
+    // Destroy removes the record and its picture, as the old admin Destroy did.
+    router.post("/button-images/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const b = await buttonImageById(c.req.param("id"));
+      if (b === null) return c.notFound();
+      if (b.avatarKey !== null) await kit.files.remove(b.avatarKey);
+      await kit.db.sql`delete from admin_button_images where id = ${b.id}`;
+      await record(actor, "button-image-destroy", null, b.id);
+      return c.redirect(
+        withNote("/admin/button-images", "Button image was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Users, as the old master admin Users list: Id, Name, Email, Level and Created at, with
+    // Edit and Destroy on each row and a New user button. Newest first, 20 a page.
+    router.get("/users", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await usersForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Users</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Name</th>
+                  <th>Email</th>
+                  <th>Level</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((u) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{short(u.personId)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.email}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{u.level}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${u.personId}`}>{adminTime(u.joinedAt)}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/users/${u.personId}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/users" />
+        </>
+      );
+      return screen(c, kit, "Users", body);
+    });
+
+    // Destroy removes the person, as the old admin Destroy did.
+    router.post("/users/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropUser(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "user-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/users", "User was successfully destroyed."), 303);
+    });
+
+    // Questions, as the old master admin Questions list (dashboards/question): Id, Body and
+    // Created at, with a Destroy that removes the question. Newest first, 20 a page.
+    router.get("/questions", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await questionsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Questions</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Body</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((q) => (
+                  <tr>
+                    <td>{short(q.id)}</td>
+                    <td>{q.body}</td>
+                    <td>{adminTime(q.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/questions/${q.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/questions" />
+        </>
+      );
+      return screen(c, kit, "Questions", body);
+    });
+
+    // Destroy on a question removes it, as the old master admin Destroy did.
+    router.post("/questions/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropQuestion(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "question-destroy", null, c.req.param("id"));
+      return c.redirect(withNote("/admin/questions", "Question was successfully destroyed."), 303);
+    });
+
+    // One admin history entry, as the old master admin Admin Histories show page: the record
+    // of one thing an admin did, with who did it, what they did and when.
+    router.get("/admin-histories/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin-record.read")) return c.notFound();
+      const id = c.req.param("id");
+      const all = await kit.adminRecord.entries(500);
+      const entry = all.find((e) => e.id === id) ?? null;
+      if (entry === null) return c.notFound();
+      const who = await names([entry.personId]);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Admin History</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(entry.id))}
+            {field("User", who.get(entry.personId) ?? "")}
+            {field("Level", entry.level)}
+            {field("Action", entry.action)}
+            {field("Target", entry.target === null ? "" : short(entry.target.id))}
+            {field("Note", entry.note)}
+            {field("Created at", adminTime(entry.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Admin History", body);
+    });
+
+    // Announcements, as the old master admin Announcements list (dashboards/announcement):
+    // Id, Type, Name, Description and Published at, with a Destroy that removes the
+    // announcement. Newest first, 20 a page.
+    router.get("/announcements", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await announcementsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Announcements</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Type</th>
+                  <th>Name</th>
+                  <th>Description</th>
+                  <th>Published at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>{short(a.id)}</td>
+                    <td>{a.type}</td>
+                    <td>{a.name}</td>
+                    <td>{a.description}</td>
+                    <td>{adminTime(a.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/announcements/${a.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/announcements" />
+        </>
+      );
+      return screen(c, kit, "Announcements", body);
+    });
+
+    // Destroy on an announcement removes it, as the old master admin Destroy did.
+    router.post("/announcements/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const gone = await dropAnnouncement(kit.db, c.req.param("id"));
+      if (!gone) return c.notFound();
+      await record(actor, "announcement-destroy", null, c.req.param("id"));
+      return c.redirect(
+        withNote("/admin/announcements", "Announcement was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Deletions, as the old master admin Deletions list (dashboards/deletion): Id, Post, User,
+    // Reason and Created at, with a Destroy that removes the Deletions line. Newest first,
+    // 20 a page.
+    router.get("/deletions", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await deletionsForAdmin(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((d) => d.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Deletions</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Post</th>
+                  <th>User</th>
+                  <th>Reason</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((d) => (
+                  <tr>
+                    <td>{short(d.id)}</td>
+                    <td>
+                      {d.postNumber === "" ? (
+                        short(d.postId)
+                      ) : (
+                        <a href={`/admin/posts/${d.postNumber}`}>{d.postTitle}</a>
+                      )}
+                    </td>
+                    <td>{who.get(d.personId) ?? ""}</td>
+                    <td>{d.reason}</td>
+                    <td>{adminTime(d.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/deletions/${d.id}/destroy`}
+                          onsubmit="return confirm('Are you sure you want to delete this?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/deletions" />
+        </>
+      );
+      return screen(c, kit, "Deletions", body);
+    });
+
+    // The master admin Webhook Settings page, as the old master_admin/webhooks page: one
+    // card with a tick box for taking in posts and a Save button. The old address
+    // /master_admin/webhooks opens it here.
+    router.get("/webhooks", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "webhooks-api.manage")) return c.notFound();
+      const on = await receivingEnabled(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="card align-content-around text-center">
+            <h2>Webhook Settings</h2>
+            <form method="post" action="/admin/webhooks/update_settings">
+              <div>
+                <Check label="Enable receiving posts" name="receiving_enabled" checked={on} />
+              </div>
+              <div>
+                <Button label="Save" />
+              </div>
+            </form>
+          </div>
+        </>
+      );
+      return screen(c, kit, "Webhook Settings", body);
+    });
+
+    // The old Save turns taking in posts on or off, then says the settings were updated.
+    router.post("/webhooks/update_settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "webhooks-api.manage")) return c.notFound();
+      const form = await c.req.parseBody();
+      await setReceivingEnabled(kit.db, form.receiving_enabled === "yes");
+      return c.redirect(withNote("/admin/webhooks", "Webhook settings updated."), 303);
+    });
+
+    // The old master admin How Tos list: Id, Title, Body, Created at, with New, Edit, Destroy.
+    // The entries themselves are site content, kept by the site-pages room.
+    const howToForm = (h: { id: string; title: string; body: string } | null) => (
+      <form method="post" action={h === null ? "/admin/how-tos" : `/admin/how-tos/${h.id}`}>
+        <Field label="Title" name="title" value={h?.title ?? ""} />
+        <label>Body</label>
+        <PostTextBox html={h?.body ?? ""} />
+        <button class="button button-main" type="submit">
+          {h === null ? "Create How to" : "Update How to"}
+        </button>
+      </form>
+    );
+    router.get("/how-tos", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const rows = await howTos(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>How Tos</h1>
+            <a class="button button-main" href="/master_admin/how_tos/new">
+              New how to
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Id</th>
+                <th>Title</th>
+                <th>Body</th>
+                <th>Created at</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((h) => (
+                <tr>
+                  <td>{short(h.id)}</td>
+                  <td>{h.title.length > 50 ? h.title.slice(0, 50) + "..." : h.title}</td>
+                  <td>{cut(h.body)}</td>
+                  <td>{adminTime(h.created_at)}</td>
+                  <td>
+                    <a href={`/admin/how-tos/${h.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/admin/how-tos/${h.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "How Tos", body);
+    });
+    router.get("/how-tos/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/how_tos">How Tos</a>
+          </p>
+          <h1>New How to</h1>
+          {howToForm(null)}
+        </>
+      );
+      return screen(c, kit, "New How to", body);
+    });
+    router.get("/how-tos/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const h = await howToById(kit.db, id);
+      if (h === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/how_tos">How Tos</a>
+          </p>
+          <h1>Edit How to #{short(h.id)}</h1>
+          {howToForm(h)}
+        </>
+      );
+      return screen(c, kit, "Edit How to", body);
+    });
+    const saveHowToForm = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const form = await c.req.parseBody();
+      const title = (typeof form.title === "string" ? form.title : "").trim().slice(0, 2000);
+      const raw = (typeof form.body === "string" ? form.body : "").trim();
+      const back = (note: string) => c.redirect(withNote("/admin/how-tos", note), 303);
+      if (title === "" || raw === "") return back("Title and Body can't be blank");
+      const checked = await kit.doorIn.takeIn(raw + " " + title, "site");
+      if (!checked.ok) return back("That content is not allowed.");
+      await saveHowTo(kit.db, id, title, toPostHtml(raw));
+      return back(
+        id === null ? "How to was successfully created." : "How to was successfully updated.",
+      );
+    };
+    router.post("/how-tos", (c) => saveHowToForm(c, null));
+    router.post("/how-tos/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveHowToForm(c, id) : c.notFound();
+    });
+    router.post("/how-tos/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await destroyHowTo(kit.db, id);
+      return c.redirect(withNote("/admin/how-tos", "How to was successfully destroyed."), 303);
+    });
+
+    // The old master admin Preformatted Messages list: Id, Title, Body, Created at, with New,
+    // Edit and Destroy. The entries themselves are site content, kept by the site-pages room.
+    const preformattedForm = (m: { id: string; title: string; body: string } | null) => (
+      <form
+        method="post"
+        action={
+          m === null ? "/admin/preformatted-messages" : `/admin/preformatted-messages/${m.id}`
+        }
+      >
+        <Field label="Title" name="title" value={m?.title ?? ""} />
+        <label>Body</label>
+        <PostTextBox html={m?.body ?? ""} />
+        <button class="button button-main" type="submit">
+          {m === null ? "Create Preformatted message" : "Update Preformatted message"}
+        </button>
+      </form>
+    );
+    router.get("/preformatted-messages", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const rows = await preformattedMessages(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Preformatted Messages</h1>
+            <a class="button button-main" href="/master_admin/preformatted_messages/new">
+              New preformatted message
+            </a>
+          </div>
+          <table class="old-table admin-table">
+            <thead>
+              <tr>
+                <th>Id</th>
+                <th>Title</th>
+                <th>Body</th>
+                <th>Created at</th>
+                <th></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((m) => (
+                <tr>
+                  <td>{short(m.id)}</td>
+                  <td>{m.title.length > 50 ? m.title.slice(0, 50) + "..." : m.title}</td>
+                  <td>{cut(m.body)}</td>
+                  <td>{adminTime(m.created_at)}</td>
+                  <td>
+                    <a href={`/admin/preformatted-messages/${m.id}/edit`}>Edit</a>
+                  </td>
+                  <td>
+                    <form
+                      method="post"
+                      action={`/admin/preformatted-messages/${m.id}/destroy`}
+                      onsubmit="return confirm('Are you sure?')"
+                    >
+                      <button class="as-link admin-danger" type="submit">
+                        Destroy
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "Preformatted Messages", body);
+    });
+    router.get("/preformatted-messages/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+          </p>
+          <h1>New Preformatted message</h1>
+          {preformattedForm(null)}
+        </>
+      );
+      return screen(c, kit, "New Preformatted message", body);
+    });
+    router.get("/preformatted-messages/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const m = await preformattedMessageById(kit.db, id);
+      if (m === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
+          </p>
+          <h1>Edit Preformatted message #{short(m.id)}</h1>
+          {preformattedForm(m)}
+        </>
+      );
+      return screen(c, kit, "Edit Preformatted message", body);
+    });
+    const savePreformattedForm = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const form = await c.req.parseBody();
+      const title = (typeof form.title === "string" ? form.title : "").trim().slice(0, 2000);
+      const raw = (typeof form.body === "string" ? form.body : "").trim();
+      const back = (note: string) =>
+        c.redirect(withNote("/admin/preformatted-messages", note), 303);
+      if (title === "" || raw === "") return back("Title and Body can't be blank");
+      const checked = await kit.doorIn.takeIn(raw + " " + title, "site");
+      if (!checked.ok) return back("That content is not allowed.");
+      await savePreformattedMessage(kit.db, id, title, toPostHtml(raw));
+      return back(
+        id === null
+          ? "Preformatted message was successfully created."
+          : "Preformatted message was successfully updated.",
+      );
+    };
+    router.post("/preformatted-messages", (c) => savePreformattedForm(c, null));
+    router.post("/preformatted-messages/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? savePreformattedForm(c, id) : c.notFound();
+    });
+    router.post("/preformatted-messages/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await destroyPreformattedMessage(kit.db, id);
+      return c.redirect(
+        withNote(
+          "/admin/preformatted-messages",
+          "Preformatted message was successfully destroyed.",
+        ),
+        303,
+      );
+    });
+
+    // The old master admin Home Video list (dashboards/home_video): every home page video, 20 a
+    // page, with a Destroy that removes it. The old page's exact columns were not in this repo,
+    // so the fields follow the Administrate default for a HomeVideo: Id, Title, Url, Created at,
+    // Updated at.
+    // The old master admin Settings list (dashboards/setting): the site-wide settings record,
+    // with its freeze switches and the nuclear note, and New, Edit and Destroy.
+    const settingForm = (
+      c: Context,
+      r: Setting | null,
+      v: {
+        freezeAccounts: boolean;
+        freezePosts: boolean;
+        activeNuclearNote: boolean;
+        nuclearNote: string;
+      },
+    ) => {
+      const heading = r === null ? "New Setting" : `Edit Setting #${short(r.id)}`;
+      const action = r === null ? "/admin/settings/new" : `/admin/settings/${r.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/settings">Settings</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {r === null ? null : (
+              <a class="button button-main" href={`/admin/settings/${r.id}`}>
+                Show Setting #{short(r.id)}
+              </a>
+            )}
+          </div>
+          <form class="admin-form" method="post" action={action}>
+            <Check
+              label="Freeze accounts activity"
+              name="freeze_accounts_activity"
+              checked={v.freezeAccounts}
+            />
+            <Check
+              label="Freeze posts activity"
+              name="freeze_posts_activity"
+              checked={v.freezePosts}
+            />
+            <Check
+              label="Active nuclear note"
+              name="active_nuclear_note"
+              checked={v.activeNuclearNote}
+            />
+            <TextArea label="Nuclear note" name="nuclear_note" value={v.nuclearNote} />
+            <Button label={r === null ? "Create Setting" : "Update Setting"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/settings", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await settings(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Settings</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/settings/new">
+                New setting
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Freeze accounts activity</th>
+                  <th>Freeze posts activity</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>{short(r.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>
+                        {r.freeze_accounts_activity ? "Yes" : "No"}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/settings/${r.id}`}>
+                        {r.freeze_posts_activity ? "Yes" : "No"}
+                      </a>
+                    </td>
+                    <td>{adminTime(r.created_at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/settings/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/settings" />
+        </>
+      );
+      return screen(c, kit, "Settings", body);
+    });
+
+    // One setting's page, as the old Administrate show page: Id, Freeze accounts activity,
+    // Freeze posts activity, Active nuclear note, Nuclear note, Created at, Updated at, with
+    // Edit and Destroy buttons.
+    router.get("/settings/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const title = `Setting #${short(r.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/settings">Settings</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/settings/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/settings/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(r.id))}
+            {field("Freeze accounts activity", r.freeze_accounts_activity ? "Yes" : "No")}
+            {field("Freeze posts activity", r.freeze_posts_activity ? "Yes" : "No")}
+            {field("Active nuclear note", r.active_nuclear_note ? "Yes" : "No")}
+            {field("Nuclear note", r.nuclear_note)}
+            {field("Created at", adminTime(r.created_at))}
+            {field("Updated at", adminTime(r.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/settings/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return settingForm(c, null, {
+        freezeAccounts: false,
+        freezePosts: false,
+        activeNuclearNote: false,
+        nuclearNote: "",
+      });
+    });
+
+    router.get("/settings/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      return settingForm(c, r, {
+        freezeAccounts: r.freeze_accounts_activity,
+        freezePosts: r.freeze_posts_activity,
+        activeNuclearNote: r.active_nuclear_note,
+        nuclearNote: r.nuclear_note,
+      });
+    });
+
+    // What the New and Edit forms sent.
+    const settingValues = (form: Record<string, unknown>) => ({
+      freezeAccounts: form["freeze_accounts_activity"] === "yes",
+      freezePosts: form["freeze_posts_activity"] === "yes",
+      activeNuclearNote: form["active_nuclear_note"] === "yes",
+      nuclearNote: typeof form["nuclear_note"] === "string" ? form["nuclear_note"] : "",
+    });
+
+    router.post("/settings/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = settingValues(await c.req.parseBody());
+      const id = await addSetting(kit.db, v);
+      await record(actor, "setting-create", null, id);
+      return c.redirect(
+        withNote(`/admin/settings/${id}`, "Setting was successfully created."),
+        303,
+      );
+    });
+
+    router.post("/settings/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const v = settingValues(await c.req.parseBody());
+      await writeSetting(kit.db, r.id, v);
+      await record(actor, "setting-update", null, r.id);
+      return c.redirect(
+        withNote(`/admin/settings/${r.id}`, "Setting was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/settings/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await settingById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      await removeSetting(kit.db, r.id);
+      await record(actor, "setting-destroy", null, r.id);
+      return c.redirect(withNote("/admin/settings", "Setting was successfully destroyed."), 303);
+    });
+
+    router.get("/home_videos", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await homeVideos(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Home Videos</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Title</th>
+                  <th>Url</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((v) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{short(v.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{v.title}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/home_videos/${v.id}`}>{cut(v.url)}</a>
+                    </td>
+                    <td>{adminTime(v.created_at)}</td>
+                    <td>{adminTime(v.updated_at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/home_videos/${v.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/home_videos" />
+        </>
+      );
+      return screen(c, kit, "Home Videos", body);
+    });
+
+    // One home video's page, as the old Administrate show page: Id, Title, Url, Created at,
+    // Updated at, with a Destroy button.
+    router.get("/home_videos/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const v = await homeVideoById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      const title = `Home Video #${short(v.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const field = (label: string, value: unknown) => (
+        <>
+          <dt class="attribute-label">{label}</dt>
+          <dd class="attribute-data">{value}</dd>
+        </>
+      );
+      const body = (
+        <>
+          <p>
+            <a href="/admin/home_videos">Home Videos</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/home_videos/${v.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(v.id))}
+            {field("Title", v.title)}
+            {field("Url", v.url)}
+            {field("Created at", adminTime(v.created_at))}
+            {field("Updated at", adminTime(v.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a home video removes the record and returns to the list.
+    router.post("/home_videos/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const v = await homeVideoById(kit.db, c.req.param("id"));
+      if (v === null) return c.notFound();
+      await removeHomeVideo(kit.db, v.id);
+      await record(actor, "home-video-destroy", null, v.id);
+      return c.redirect(
+        withNote("/admin/home_videos", "Home video was successfully destroyed."),
+        303,
+      );
+    });
+
+    // The old master admin Impact list (dashboards/impact): every achievement or badge, 20 a
+    // page, with the person who earned it and a Destroy that removes it. The old page's exact
+    // columns were not in this repo, so the fields follow the Administrate default for an
+    // Impact: Id, Badge, Description, User, Created at, Updated at.
+    router.get("/impacts", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await impacts(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((i) => i.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Impacts</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Badge</th>
+                  <th>Description</th>
+                  <th>User</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((i) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{short(i.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{i.badge}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{cut(i.description)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/impacts/${i.id}`}>{who.get(i.personId) ?? ""}</a>
+                    </td>
+                    <td>{adminTime(i.at)}</td>
+                    <td>{adminTime(i.at)}</td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/impacts/${i.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/impacts" />
+        </>
+      );
+      return screen(c, kit, "Impacts", body);
+    });
+
+    // One impact's page, as the old Administrate show page: Id, Badge, Description, User,
+    // Created at, Updated at, with a Destroy button.
+    router.get("/impacts/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const i = await impactById(kit.db, c.req.param("id"));
+      if (i === null) return c.notFound();
+      const who = await names([i.personId]);
+      const title = `Impact #${short(i.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/impacts">Impacts</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <form
+                class="inline"
+                method="post"
+                action={`/admin/impacts/${i.id}/destroy`}
+                onsubmit="return confirm('Are you sure?')"
+              >
+                <button class="button button-danger" type="submit">
+                  Destroy
+                </button>
+              </form>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(i.id))}
+            {field("Badge", i.badge)}
+            {field("Description", i.description)}
+            {field("User", who.get(i.personId) ?? "")}
+            {field("Created at", adminTime(i.at))}
+            {field("Updated at", adminTime(i.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on an impact removes the record and returns to the list.
+    router.post("/impacts/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const i = await impactById(kit.db, c.req.param("id"));
+      if (i === null) return c.notFound();
+      await removeImpact(kit.db, i.id);
+      await record(actor, "impact-destroy", null, i.id);
+      return c.redirect(withNote("/admin/impacts", "Impact was successfully destroyed."), 303);
+    });
+
+    // One questionnaire's page, as the old master admin show page: Id, Name, Description,
+    // Created at, Updated at, with Edit and Destroy buttons.
+    router.get("/questionnaires/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const q = await questionnaireById(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      const title = `Questionnaire #${short(q.id)}`;
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/questionnaires/${q.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/questionnaires/${q.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(q.id))}
+            {field("Name", q.name)}
+            {field("Description", q.description)}
+            {field("Created at", adminTime(q.at))}
+            {field("Updated at", adminTime(q.updatedAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The old Destroy on a questionnaire removes the record itself.
+    router.post("/questionnaires/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const q = await questionnaireById(kit.db, c.req.param("id"));
+      if (q === null) return c.notFound();
+      await removeQuestionnaire(kit.db, q.id);
+      await record(actor, "questionnaire-destroy", null, q.id);
+      return c.redirect(withNote("/admin", "Questionnaire was successfully destroyed."), 303);
+    });
+
+    // The old admin TokenAnsDebate pages (dashboards/token_ans_debate): the answers to
+    // questions and the arguments in debates, each with the token it answers, the person and
+    // the post. The old list showed Content, Post token, User and Post, 20 a page.
+    const replyTitle = (r: AdminReply) => `TokenAnsDebate #${short(r.id)}`;
+    const replyForm = async (
+      c: Context,
+      r: AdminReply | null,
+      v: { body: string; side: string; personId: string; tokenId: string },
+      problem = "",
+    ) => {
+      const people = await everyone(kit.db);
+      const heading = r === null ? "New TokenAnsDebate" : `Edit ${replyTitle(r)}`;
+      const action =
+        r === null ? "/admin/token_ans_debates/new" : `/admin/token_ans_debates/${r.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/token_ans_debates">Token Ans Debates</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {r === null ? null : (
+              <a class="button button-main" href={`/admin/token_ans_debates/${r.id}`}>
+                Show {replyTitle(r)}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this token ans debate from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <TextArea label="Content" name="content" value={v.body} />
+            <Select
+              label="User"
+              name="user"
+              value={v.personId}
+              choices={[
+                { value: "", label: "" },
+                ...people.map((p) => ({ value: p.personId, label: p.name })),
+              ]}
+            />
+            <Select
+              label="Debate type"
+              name="debate_type"
+              value={v.side}
+              choices={[
+                { value: "", label: "" },
+                { value: "answer", label: "answer" },
+                { value: "for", label: "for" },
+                { value: "neutral", label: "neutral" },
+                { value: "against", label: "against" },
+              ]}
+            />
+            <Field label="Post token" name="post_token" value={v.tokenId} />
+            <Button label={r === null ? "Create TokenAnsDebate" : "Update TokenAnsDebate"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    router.get("/token_ans_debates", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await allReplies(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((r) => r.personId));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Token Ans Debates</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/token_ans_debates/new">
+                New token ans debate
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Content</th>
+                  <th>Post token</th>
+                  <th>User</th>
+                  <th>Post</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{cut(r.body)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>
+                        {`${TOKEN_NAMES[r.tokenKind]} #${short(r.tokenId)}`}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{who.get(r.personId) ?? ""}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/token_ans_debates/${r.id}`}>{short(r.postId)}</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/token_ans_debates/${r.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/token_ans_debates" />
+        </>
+      );
+      return screen(c, kit, "Token Ans Debates", body);
+    });
+
+    router.get("/token_ans_debates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return replyForm(c, null, { body: "", side: "", personId: "", tokenId: "" });
+    });
+
+    router.post("/token_ans_debates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        side: typeof form["debate_type"] === "string" ? form["debate_type"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+        tokenId: typeof form["post_token"] === "string" ? form["post_token"] : "",
+      };
+      if (v.personId === "" || (await nameOf(kit.db, v.personId)) === null)
+        return replyForm(c, null, v, "User must exist");
+      if (!["answer", "for", "neutral", "against"].includes(v.side))
+        return replyForm(c, null, v, "Debate type is not included in the list");
+      const made = await addReply(kit.db, v.tokenId, v.personId, v.side, v.body);
+      if (made === null) return replyForm(c, null, v, "Post token must exist");
+      await record(actor, "token-ans-debate-create", null, made);
+      return c.redirect(
+        withNote("/admin/token_ans_debates", "TokenAnsDebate was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/token_ans_debates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const who = await names([r.personId]);
+      const post = await adminPost(kit.db, r.postId);
+      const title = replyTitle(r);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/token_ans_debates">Token Ans Debates</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/token_ans_debates/${r.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/token_ans_debates/${r.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Content", <PostText html={r.body} />)}
+            {field(
+              "Post token",
+              <a href={`/tokens/${r.tokenId}`}>
+                {`${TOKEN_NAMES[r.tokenKind]} #${short(r.tokenId)}`}
+              </a>,
+            )}
+            {field("User", who.get(r.personId) ?? "")}
+            {field(
+              "Post",
+              post === null ? "" : <a href={`/admin/posts/${post.number}`}>{post.title}</a>,
+            )}
+            {field("Likes", String(r.ups))}
+            {field("Flags", String(r.downs))}
+            {field("Id", short(r.id))}
+            {field("Debate type", r.side)}
+            {field("Created at", adminTime(r.at))}
+            {field("Updated at", adminTime(r.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/token_ans_debates/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      return replyForm(c, r, {
+        body: r.body,
+        side: r.side,
+        personId: r.personId,
+        tokenId: r.tokenId,
+      });
+    });
+
+    router.post("/token_ans_debates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const v = {
+        body: typeof form["content"] === "string" ? form["content"] : "",
+        side: typeof form["debate_type"] === "string" ? form["debate_type"] : "",
+        personId: typeof form["user"] === "string" ? form["user"] : "",
+        tokenId: typeof form["post_token"] === "string" ? form["post_token"] : "",
+      };
+      if (v.personId === "" || (await nameOf(kit.db, v.personId)) === null)
+        return replyForm(c, r, v, "User must exist");
+      await writeReply(kit.db, r.id, v.body);
+      await record(actor, "token-ans-debate-update", null, r.id);
+      return c.redirect(
+        withNote(`/admin/token_ans_debates/${r.id}`, "TokenAnsDebate was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/token_ans_debates/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit") || actor.personId === null) return c.notFound();
+      const r = await replyById(kit.db, c.req.param("id"));
+      if (r === null) return c.notFound();
+      await removeReply(kit.db, r.id);
+      await record(actor, "token-ans-debate-destroy", null, r.id);
+      return c.redirect(
+        withNote("/admin/token_ans_debates", "TokenAnsDebate was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Invitations, as the old admin list: Email, Invited by, Created at, and a Destroy that
+    // removes the invitation waiting to become an account.
+    router.get("/invitations", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await invites(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((a) => a.invitedBy));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Invitations</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Invited by</th>
+                  <th>Created at</th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((a) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>{a.email}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>
+                        {who.get(a.invitedBy) ?? ""}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/invitations/${encodeURIComponent(a.email)}`}>
+                        {adminTime(a.madeAt)}
+                      </a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/invitations/${encodeURIComponent(a.email)}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/invitations" />
+        </>
+      );
+      return screen(c, kit, "Invitations", body);
+    });
+
+    router.get("/invitations/:email", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const email = c.req.param("email");
+      const found = (await invites(kit.db)).find((a) => a.email === email);
+      if (found === undefined) return c.notFound();
+      const who = await names([found.invitedBy]);
+      const title = `Invitation #${short(found.email)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/invitations">Invitations</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("Email", found.email)}
+            {field("Invited by", who.get(found.invitedBy) ?? "")}
+            {field("Created at", adminTime(found.madeAt))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.post("/invitations/:email/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const email = c.req.param("email");
+      const gone = await dropInvite(kit.db, email);
+      if (!gone) return c.notFound();
+      await record(actor, "invitation-destroy", null, email);
+      return c.redirect(
+        withNote("/admin/invitations", "Invitation was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Admin Notices, as the old master_admin/admin_notices dashboard: the notices master
+    // admins write, with their words, whether they are active, and New, Edit and Destroy.
+    // Newest first, 20 a page.
+    type Notice = {
+      id: string;
+      notice: string;
+      active: boolean;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const notices = async (): Promise<Notice[]> =>
+      kit.db.sql<Notice[]>`
+        select id, notice, active, created_at, updated_at from admin_notices
+        order by created_at desc, id limit 500
+      `;
+    const noticeById = async (id: string): Promise<Notice | null> => {
+      const rows = await kit.db.sql<Notice[]>`
+        select id, notice, active, created_at, updated_at from admin_notices where id = ${id}
+      `;
+      return rows[0] ?? null;
+    };
+    const NoticeForm = (props: { n: Notice | null }) => (
+      <form
+        method="post"
+        action={props.n === null ? "/admin/notices" : `/admin/notices/${props.n.id}`}
+      >
+        <TextArea label="Notice" name="notice" value={props.n?.notice ?? ""} />
+        <Check label="Active" name="active" checked={props.n?.active ?? false} />
+        <Button label={props.n === null ? "Create Admin notice" : "Update Admin notice"} />
+      </form>
+    );
+
+    router.get("/notices", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await notices();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Admin Notices</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/notices/new">
+                New admin notice
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Notice</th>
+                  <th>Active</th>
+                  <th>Created at</th>
+                  <th>Updated at</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{short(n.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{cut(n.notice)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{String(n.active)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{adminTime(n.created_at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/notices/${n.id}`}>{adminTime(n.updated_at)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/notices/${n.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/notices/${n.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/notices" />
+        </>
+      );
+      return screen(c, kit, "Admin Notices", body);
+    });
+
+    router.get("/notices/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <h1>New Admin notice</h1>
+          <NoticeForm n={null} />
+        </>
+      );
+      return screen(c, kit, "New Admin notice", body);
+    });
+
+    router.get("/notices/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const n = await noticeById(c.req.param("id"));
+      if (n === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const title = `Admin notice #${short(n.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/notices/${n.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/notices/${n.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Notice", n.notice)}
+            {field("Active", String(n.active))}
+            {field("Created at", adminTime(n.created_at))}
+            {field("Updated at", adminTime(n.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.get("/notices/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await noticeById(c.req.param("id"));
+      if (n === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/notices">Admin Notices</a>
+          </p>
+          <h1>Edit Admin notice #{short(n.id)}</h1>
+          <NoticeForm n={n} />
+        </>
+      );
+      return screen(c, kit, "Edit Admin notice", body);
+    });
+
+    const saveNotice = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const f = await c.req.parseBody();
+      const notice = (typeof f["notice"] === "string" ? f["notice"] : "").trim().slice(0, 5000);
+      const active = f["active"] === "yes";
+      const back = (note: string) => c.redirect(withNote("/admin/notices", note), 303);
+      if (notice === "") return back("Notice can't be blank");
+      if (id === null) {
+        const made = newId();
+        await kit.db.sql`
+          insert into admin_notices (id, notice, active) values (${made}, ${notice}, ${active})
+        `;
+        await record(actor, "admin-notice-create", null, notice);
+        return back("Admin notice was successfully created.");
+      }
+      await kit.db.sql`
+        update admin_notices set notice = ${notice}, active = ${active},
+          updated_at = clock_timestamp()
+        where id = ${id}
+      `;
+      await record(actor, "admin-notice-update", null, notice);
+      return back("Admin notice was successfully updated.");
+    };
+
+    router.post("/notices", (c) => saveNotice(c, null));
+    router.post("/notices/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveNotice(c, id) : c.notFound();
+    });
+    router.post("/notices/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      await kit.db.sql`delete from admin_notices where id = ${id}`;
+      await record(actor, "admin-notice-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/notices", "Admin notice was successfully destroyed."),
+        303,
+      );
+    });
+    // User Assistant Documents, as the old master_admin/user_assistant_documents dashboard:
+    // the documents the AI helper writes for people, with their title, change log, description,
+    // the PDF file itself, who they are for, and New, Edit and Destroy. Newest first, 20 a page.
+    type Doc = {
+      id: string;
+      title: string;
+      description: string;
+      change_log: string;
+      file_type: string;
+      file_key: string | null;
+      person_id: string | null;
+      created_at: Date;
+      updated_at: Date;
+    };
+    const docs = async (): Promise<Doc[]> =>
+      kit.db.sql<Doc[]>`
+        select id, title, description, change_log, file_type, file_key, person_id,
+          created_at, updated_at
+        from admin_user_assistant_documents order by created_at desc, id limit 500
+      `;
+    const docById = async (id: string): Promise<Doc | null> => {
+      const rows = await kit.db.sql<Doc[]>`
+        select id, title, description, change_log, file_type, file_key, person_id,
+          created_at, updated_at
+        from admin_user_assistant_documents where id = ${id}
+      `;
+      return rows[0] ?? null;
+    };
+    const DocForm = (props: { d: Doc | null }) => (
+      <form
+        class="admin-form"
+        method="post"
+        enctype="multipart/form-data"
+        action={props.d === null ? "/admin/user-documents" : `/admin/user-documents/${props.d.id}`}
+      >
+        <Field label="Title" name="title" value={props.d?.title ?? ""} />
+        <TextArea label="Description" name="description" value={props.d?.description ?? ""} />
+        <FileField label="File" name="file" accept="application/pdf" />
+        <Field label="File type" name="file_type" value={props.d?.file_type ?? ""} />
+        <TextArea label="Change log" name="change_log" value={props.d?.change_log ?? ""} />
+        <Button
+          label={
+            props.d === null ? "Create User assistant document" : "Update User assistant document"
+          }
+        />
+      </form>
+    );
+
+    router.get("/user-documents", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await docs();
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>User Assistant Documents</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/user-documents/new">
+                New user assistant document
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>Title</th>
+                  <th>Change log</th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((d) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{short(d.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{cut(d.title)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user-documents/${d.id}`}>{cut(d.change_log)}</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/user-documents/${d.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/user-documents/${d.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/user-documents" />
+        </>
+      );
+      return screen(c, kit, "User Assistant Documents", body);
+    });
+
+    router.get("/user-documents/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <h1>New User assistant document</h1>
+          <DocForm d={null} />
+        </>
+      );
+      return screen(c, kit, "New User assistant document", body);
+    });
+
+    router.get("/user-documents/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const who = d.person_id === null ? "" : ((await nameOf(kit.db, d.person_id)) ?? "");
+      const title = `User assistant document #${short(d.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/user-documents/${d.id}/edit`}>
+                  Edit {title}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/user-documents/${d.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(d.id))}
+            {field("Change log", d.change_log)}
+            {field("Description", d.description)}
+            {field(
+              "File",
+              d.file_key === null ? (
+                ""
+              ) : (
+                <a href={`/admin/user-documents/${d.id}/file`}>{d.file_type || "file"}</a>
+              ),
+            )}
+            {field("Title", d.title)}
+            {field("User", who)}
+            {field("Created at", adminTime(d.created_at))}
+            {field("Updated at", adminTime(d.updated_at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    // The document's own file, as the old show page linked to it.
+    router.get("/user-documents/:id/file", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null || d.file_key === null) return c.notFound();
+      const file = await kit.files.get(d.file_key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
+    });
+
+    router.get("/user-documents/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const d = await docById(c.req.param("id"));
+      if (d === null) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user-documents">User Assistant Documents</a>
+          </p>
+          <h1>Edit User assistant document #{short(d.id)}</h1>
+          <DocForm d={d} />
+        </>
+      );
+      return screen(c, kit, "Edit User assistant document", body);
+    });
+
+    const saveDoc = async (c: Context, id: string | null) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const f = await c.req.parseBody();
+      const text = (k: string) => (typeof f[k] === "string" ? f[k] : "").trim().slice(0, 5000);
+      const title = text("title");
+      const description = text("description");
+      const changeLog = text("change_log");
+      const fileType = text("file_type");
+      const back = (note: string) => c.redirect(withNote("/admin/user-documents", note), 303);
+      if (title === "") return back("Title can't be blank");
+      const made = id ?? newId();
+      const before = id === null ? null : await docById(id);
+      let fileKey = before?.file_key ?? null;
+      const file = f["file"];
+      if (file instanceof File && file.size > 0) {
+        if (file.size > 10 * 1024 * 1024) return back("That file is too big.");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const key = `admin/user-assistant-documents/${made}/file-${newId()}`;
+        await kit.files.put(key, { bytes, type: file.type || "application/pdf" });
+        if (fileKey !== null) await kit.files.remove(fileKey);
+        fileKey = key;
+      }
+      if (id === null) {
+        await kit.db.sql`
+          insert into admin_user_assistant_documents
+            (id, title, description, change_log, file_type, file_key, person_id)
+          values (${made}, ${title}, ${description}, ${changeLog}, ${fileType}, ${fileKey},
+            ${actor.personId})
+        `;
+        await record(actor, "user-assistant-document-create", null, title);
+        return back("User assistant document was successfully created.");
+      }
+      await kit.db.sql`
+        update admin_user_assistant_documents set title = ${title}, description = ${description},
+          change_log = ${changeLog}, file_type = ${fileType}, file_key = ${fileKey},
+          updated_at = clock_timestamp()
+        where id = ${id}
+      `;
+      await record(actor, "user-assistant-document-update", null, title);
+      return back("User assistant document was successfully updated.");
+    };
+
+    router.post("/user-documents", (c) => saveDoc(c, null));
+    router.post("/user-documents/:id", (c) => {
+      const id = c.req.param("id");
+      return isId(id) ? saveDoc(c, id) : c.notFound();
+    });
+    router.post("/user-documents/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const d = await docById(id);
+      if (d !== null && d.file_key !== null) await kit.files.remove(d.file_key);
+      await kit.db.sql`delete from admin_user_assistant_documents where id = ${id}`;
+      await record(actor, "user-assistant-document-destroy", null, id);
+      return c.redirect(
+        withNote("/admin/user-documents", "User assistant document was successfully destroyed."),
+        303,
+      );
+    });
+
+    // User Gigs, as the old admin dashboard over the user_gigs join table: a table of every
+    // row (which person accepted which gig, and when), a search box, sortable headings, and
+    // Show and Destroy on each row.
+    const GIG_ORDERS = ["user", "gig", "created_at"] as const;
+    const GIG_HEADS: [string, string][] = [
+      ["user", "User"],
+      ["gig", "Gig"],
+      ["created_at", "Created at"],
+    ];
+    router.get("/user_gigs", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const search = (c.req.query("search") ?? "").trim().slice(0, 200).toLowerCase();
+      const orderRaw = c.req.query("order") ?? "";
+      const order = (GIG_ORDERS as readonly string[]).includes(orderRaw) ? orderRaw : "";
+      const desc = c.req.query("direction") === "desc";
+      const page = pageOf(c);
+      const all = await adminUserGigs(kit.db);
+      const words = all.filter(
+        (g) =>
+          search === "" ||
+          g.user.toLowerCase().includes(search) ||
+          g.gigTitle.toLowerCase().includes(search),
+      );
+      const sorted = [...words].sort((a, b) => {
+        const pick = (g: (typeof words)[number]): string | number =>
+          order === "user"
+            ? g.user
+            : order === "gig"
+              ? g.gigTitle
+              : order === "created_at"
+                ? g.at.getTime()
+                : 0;
+        const x = pick(a);
+        const y = pick(b);
+        const cmp =
+          typeof x === "number" && typeof y === "number"
+            ? x - y
+            : String(x).localeCompare(String(y));
+        return desc ? -cmp : cmp;
+      });
+      const shown = sorted.slice((page - 1) * 20, page * 20);
+      const link = (changes: Record<string, string>) => {
+        const p = new URLSearchParams();
+        if (search !== "") p.set("search", search);
+        if (order !== "") {
+          p.set("order", order);
+          p.set("direction", desc ? "desc" : "asc");
+        }
+        for (const [k, v] of Object.entries(changes)) p.set(k, v);
+        const q = p.toString();
+        return q === "" ? "/admin/user_gigs" : `/admin/user_gigs?${q}`;
+      };
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>User Gigs</h1>
+            <form class="admin-search" method="get" action="/admin/user_gigs" role="search">
+              <label for="admin-search" title="Search">
+                <Icon name="search" label="Search" />
+              </label>
+              <input
+                id="admin-search"
+                type="search"
+                name="search"
+                value={search}
+                placeholder="Search User Gigs"
+              />
+              {search === "" ? null : <a href="/admin/user_gigs">Clear search</a>}
+            </form>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {GIG_HEADS.map(([key, label]) => (
+                    <th>
+                      <a
+                        href={link({
+                          order: key,
+                          direction: order === key && !desc ? "desc" : "asc",
+                          page: "1",
+                        })}
+                      >
+                        {label}
+                        {order === key ? ARROWS[desc ? 1 : 0] : ""}
+                      </a>
+                    </th>
+                  ))}
+                  <th></th>
+                  {canChange ? <th></th> : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((g) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{g.user}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{g.gigTitle}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>{adminTime(g.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/user_gigs/${g.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <td>
+                        <form
+                          method="post"
+                          action={`/admin/user_gigs/${g.id}/destroy`}
+                          onsubmit="return confirm('Are you sure?')"
+                        >
+                          <button class="as-link admin-danger" type="submit">
+                            Destroy
+                          </button>
+                        </form>
+                      </td>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={sorted.length > page * 20} path="/admin/user_gigs" />
+        </>
+      );
+      return screen(c, kit, "User Gigs", body);
+    });
+
+    // One UserGig row's page, as the old admin show page.
+    router.get("/user_gigs/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const g = await adminUserGig(kit.db, c.req.param("id"));
+      if (g === null) return c.notFound();
+      const title = `UserGig #${short(g.id)}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/user_gigs">User Gigs</a>
+          </p>
+          <div class="admin-head">
+            <h1>Show {title}</h1>
+          </div>
+          <dl class="admin-fields">
+            {field("User", g.user)}
+            {field("Gig", <a href={`/bartering/gigs/${g.gigId}`}>{g.gigTitle}</a>)}
+            {field("Created at", adminTime(g.at))}
+            {field("Updated at", adminTime(g.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${title}`, body);
+    });
+
+    router.post("/user_gigs/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const g = await adminUserGig(kit.db, c.req.param("id"));
+      if (g === null) return c.notFound();
+      await adminDestroyUserGig(kit.db, g.id);
+      await record(actor, "user-gig-destroy", null, g.id);
+      return c.redirect(withNote("/admin/user_gigs", "UserGig was successfully destroyed."), 303);
+    });
+
+    // Email Templates, as the old admin dashboard over the email_templates table: a table of
+    // every template (Id, Name, Subject, Created at, Updated at), with Show, Edit and Destroy,
+    // and a New email template button. The wording itself is kept by the email-wording room.
+    const TEMPLATE_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["name", "Name"],
+      ["subject", "Subject"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/email_templates", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await emailTemplates(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Email Templates</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/email_templates/new">
+                New email template
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {TEMPLATE_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((t) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{short(t.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{t.name}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{cut(t.subject)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>{adminTime(t.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/email_templates/${t.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/email_templates/${t.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/email_templates/${t.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/email_templates" />
+        </>
+      );
+      return screen(c, kit, "Email Templates", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Name, Subject, Body.
+    const templateForm = async (
+      c: Context,
+      t: { id: string; name: string; subject: string; body: string } | null,
+      v: { name: string; subject: string; body: string },
+      problem = "",
+    ) => {
+      const heading = t === null ? "New Email Template" : `Edit ${t.name}`;
+      const action = t === null ? "/admin/email_templates/new" : `/admin/email_templates/${t.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/email_templates">Email Templates</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {t === null ? null : (
+              <a class="button button-main" href={`/admin/email_templates/${t.id}`}>
+                Show {t.name}
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this email template from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Field label="Name" name="name" value={v.name} />
+            <Field label="Subject" name="subject" value={v.subject} />
+            <TextArea label="Body" name="body" value={v.body} big />
+            <Button label={t === null ? "Create Email template" : "Update Email template"} />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentTemplate = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      return { name: at("name"), subject: at("subject"), body: at("body") };
+    };
+
+    router.get("/email_templates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return templateForm(c, null, { name: "", subject: "", body: "" });
+    });
+
+    router.post("/email_templates/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentTemplate(c);
+      if (v.name === "") return templateForm(c, null, v, "Name can't be blank");
+      const id = await addEmailTemplate(kit.db, v);
+      await record(actor, "email-template-create", null, id);
+      return c.redirect(
+        withNote(`/admin/email_templates/${id}`, "Email template was successfully created."),
+        303,
+      );
+    });
+
+    router.get("/email_templates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/email_templates">Email Templates</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show {t.name}</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/email_templates/${t.id}/edit`}>
+                  Edit {t.name}
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/email_templates/${t.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(t.id))}
+            {field("Name", t.name)}
+            {field("Subject", t.subject)}
+            {field("Body", <PostText html={t.body} />)}
+            {field("Created at", adminTime(t.at))}
+            {field("Updated at", adminTime(t.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, `Show ${t.name}`, body);
+    });
+
+    router.get("/email_templates/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      return templateForm(c, t, { name: t.name, subject: t.subject, body: t.body });
+    });
+
+    router.post("/email_templates/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      const v = await sentTemplate(c);
+      if (v.name === "") return templateForm(c, t, v, "Name can't be blank");
+      await saveEmailTemplate(kit.db, t.id, v);
+      await record(actor, "email-template-update", null, t.id);
+      return c.redirect(
+        withNote(`/admin/email_templates/${t.id}`, "Email template was successfully updated."),
+        303,
+      );
+    });
+
+    router.post("/email_templates/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const t = await emailTemplate(kit.db, c.req.param("id"));
+      if (t === null) return c.notFound();
+      await removeEmailTemplate(kit.db, t.id);
+      await record(actor, "email-template-destroy", null, t.id);
+      return c.redirect(
+        withNote("/admin/email_templates", "Email template was successfully destroyed."),
+        303,
+      );
+    });
+
+    // Webhook Configurations, as the old master admin dashboard over the webhook_configurations
+    // table: a table of every webhook (Id, Url, Created at, Updated at), with Show, Edit and
+    // Destroy, and a New webhook configuration button. The addresses are kept by the
+    // webhooks-api room.
+    const WEBHOOK_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["url", "Url"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/webhook_configurations", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await webhookConfigurations(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Webhook Configurations</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/webhook_configurations/new">
+                New webhook configuration
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {WEBHOOK_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((w) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{short(w.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{cut(w.url)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{adminTime(w.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>{adminTime(w.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/webhook_configurations/${w.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/webhook_configurations/${w.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/webhook_configurations/${w.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/webhook_configurations" />
+        </>
+      );
+      return screen(c, kit, "Webhook Configurations", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Url.
+    const webhookForm = async (
+      c: Context,
+      w: { id: string; url: string } | null,
+      v: { url: string },
+      problem = "",
+    ) => {
+      const heading = w === null ? "New Webhook Configuration" : "Edit Webhook Configuration";
+      const action =
+        w === null ? "/admin/webhook_configurations/new" : `/admin/webhook_configurations/${w.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/webhook_configurations">Webhook Configurations</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {w === null ? null : (
+              <a class="button button-main" href={`/admin/webhook_configurations/${w.id}`}>
+                Show Webhook Configuration
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this webhook configuration from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <Field label="Url" name="url" value={v.url} />
+            <Button
+              label={w === null ? "Create Webhook configuration" : "Update Webhook configuration"}
+            />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentWebhook = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      return { url: at("url") };
+    };
+
+    router.get("/webhook_configurations/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return webhookForm(c, null, { url: "" });
+    });
+
+    router.post("/webhook_configurations/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentWebhook(c);
+      if (v.url === "") return webhookForm(c, null, v, "Url can't be blank");
+      const id = await addWebhookConfiguration(kit.db, v);
+      await record(actor, "webhook-configuration-create", null, id);
+      return c.redirect(
+        withNote(
+          `/admin/webhook_configurations/${id}`,
+          "Webhook configuration was successfully created.",
+        ),
+        303,
+      );
+    });
+
+    router.get("/webhook_configurations/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/webhook_configurations">Webhook Configurations</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Webhook Configuration</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/webhook_configurations/${w.id}/edit`}>
+                  Edit Webhook Configuration
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/webhook_configurations/${w.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(w.id))}
+            {field("Url", w.url)}
+            {field("Created at", adminTime(w.at))}
+            {field("Updated at", adminTime(w.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Webhook Configuration", body);
+    });
+
+    router.get("/webhook_configurations/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      return webhookForm(c, w, { url: w.url });
+    });
+
+    router.post("/webhook_configurations/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      const v = await sentWebhook(c);
+      if (v.url === "") return webhookForm(c, w, v, "Url can't be blank");
+      await saveWebhookConfiguration(kit.db, w.id, v);
+      await record(actor, "webhook-configuration-update", null, w.id);
+      return c.redirect(
+        withNote(
+          `/admin/webhook_configurations/${w.id}`,
+          "Webhook configuration was successfully updated.",
+        ),
+        303,
+      );
+    });
+
+    router.post("/webhook_configurations/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const w = await webhookConfiguration(kit.db, c.req.param("id"));
+      if (w === null) return c.notFound();
+      await removeWebhookConfiguration(kit.db, w.id);
+      await record(actor, "webhook-configuration-destroy", null, w.id);
+      return c.redirect(
+        withNote(
+          "/admin/webhook_configurations",
+          "Webhook configuration was successfully destroyed.",
+        ),
+        303,
+      );
+    });
+
+    // Admin Notifications, as the old master admin dashboard over the admin_notifications
+    // table: a table of every notice (Id, Message, User, Created at, Updated at), with Show,
+    // Edit and Destroy, and a New admin notification button. The rows are kept by the
+    // notifications room.
+    const NOTICE_HEADS: [string, string][] = [
+      ["id", "Id"],
+      ["message", "Message"],
+      ["user", "User"],
+      ["created_at", "Created at"],
+      ["updated_at", "Updated at"],
+    ];
+    router.get("/admin_notifications", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const page = pageOf(c);
+      const all = await adminNotices(kit.db);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(all.map((n) => n.personId ?? ""));
+      const canChange = allowed(actor, "posts.admin-edit");
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Admin Notifications</h1>
+            {canChange ? (
+              <a class="button button-main" href="/admin/admin_notifications/new">
+                New admin notification
+              </a>
+            ) : null}
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  {NOTICE_HEADS.map(([, label]) => (
+                    <th>{label}</th>
+                  ))}
+                  <th></th>
+                  {canChange ? (
+                    <>
+                      <th></th>
+                      <th></th>
+                    </>
+                  ) : null}
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((n) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{short(n.id)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{cut(n.message)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>
+                        {n.personId === null ? "" : (who.get(n.personId) ?? "")}
+                      </a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{adminTime(n.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>{adminTime(n.at)}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/admin_notifications/${n.id}`}>Show</a>
+                    </td>
+                    {canChange ? (
+                      <>
+                        <td>
+                          <a href={`/admin/admin_notifications/${n.id}/edit`}>Edit</a>
+                        </td>
+                        <td>
+                          <form
+                            method="post"
+                            action={`/admin/admin_notifications/${n.id}/destroy`}
+                            onsubmit="return confirm('Are you sure?')"
+                          >
+                            <button class="as-link admin-danger" type="submit">
+                              Destroy
+                            </button>
+                          </form>
+                        </td>
+                      </>
+                    ) : null}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/admin/admin_notifications" />
+        </>
+      );
+      return screen(c, kit, "Admin Notifications", body);
+    });
+
+    // The New and Edit forms, as the old admin form: Message and User.
+    const noticeForm = async (
+      c: Context,
+      n: { id: string; message: string; personId: string | null } | null,
+      v: { message: string; personId: string | null },
+      problem = "",
+    ) => {
+      const heading = n === null ? "New Admin Notification" : `Edit Admin Notification`;
+      const action =
+        n === null ? "/admin/admin_notifications/new" : `/admin/admin_notifications/${n.id}`;
+      const body = (
+        <>
+          <p>
+            <a href="/admin/admin_notifications">Admin Notifications</a>
+          </p>
+          <div class="admin-head">
+            <h1>{heading}</h1>
+            {n === null ? null : (
+              <a class="button button-main" href={`/admin/admin_notifications/${n.id}`}>
+                Show Admin Notification
+              </a>
+            )}
+          </div>
+          {problem === "" ? null : (
+            <div class="notice warning" role="alert">
+              <h2>1 error prohibited this admin notification from being saved:</h2>
+              <ul>
+                <li>{problem}</li>
+              </ul>
+            </div>
+          )}
+          <form class="admin-form" method="post" action={action}>
+            <TextArea label="Message" name="message" value={v.message} big />
+            <Field label="User" name="user" value={v.personId ?? ""} />
+            <Button
+              label={n === null ? "Create Admin notification" : "Update Admin notification"}
+            />
+          </form>
+        </>
+      );
+      return screen(c, kit, heading, body);
+    };
+
+    const sentNotice = async (c: Context) => {
+      const form = await c.req.formData();
+      const at = (name: string) => String(form.get(name) ?? "").slice(0, 20000);
+      const user = at("user").trim();
+      return { message: at("message"), personId: user === "" ? null : user };
+    };
+
+    router.get("/admin_notifications/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      return noticeForm(c, null, { message: "", personId: null });
+    });
+
+    router.post("/admin_notifications/new", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const v = await sentNotice(c);
+      if (v.message === "") return noticeForm(c, null, v, "Message can't be blank");
+      const id = await addAdminNotice(kit.db, v);
+      await record(actor, "admin-notification-create", null, id);
+      return c.redirect(
+        withNote(
+          `/admin/admin_notifications/${id}`,
+          "Admin notification was successfully created.",
+        ),
+        303,
+      );
+    });
+
+    router.get("/admin_notifications/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      const canChange = allowed(actor, "posts.admin-edit");
+      const who = n.personId === null ? "" : ((await nameOf(kit.db, n.personId)) ?? "");
+      const body = (
+        <>
+          <p>
+            <a href="/admin/admin_notifications">Admin Notifications</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Admin Notification</h1>
+            {canChange ? (
+              <>
+                <a class="button button-main" href={`/admin/admin_notifications/${n.id}/edit`}>
+                  Edit Admin Notification
+                </a>
+                <form
+                  class="inline"
+                  method="post"
+                  action={`/admin/admin_notifications/${n.id}/destroy`}
+                  onsubmit="return confirm('Are you sure?')"
+                >
+                  <button class="button button-danger" type="submit">
+                    Destroy
+                  </button>
+                </form>
+              </>
+            ) : null}
+          </div>
+          <dl class="admin-fields">
+            {field("Id", short(n.id))}
+            {field("Message", n.message)}
+            {field("User", who)}
+            {field("Created at", adminTime(n.at))}
+            {field("Updated at", adminTime(n.at))}
+          </dl>
+        </>
+      );
+      return screen(c, kit, "Show Admin Notification", body);
+    });
+
+    router.get("/admin_notifications/:id/edit", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      return noticeForm(c, n, { message: n.message, personId: n.personId });
+    });
+
+    router.post("/admin_notifications/:id", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      const v = await sentNotice(c);
+      if (v.message === "") return noticeForm(c, n, v, "Message can't be blank");
+      await saveAdminNotice(kit.db, n.id, v);
+      await record(actor, "admin-notification-update", null, n.id);
+      return c.redirect(
+        withNote(
+          `/admin/admin_notifications/${n.id}`,
+          "Admin notification was successfully updated.",
+        ),
+        303,
+      );
+    });
+
+    router.post("/admin_notifications/:id/destroy", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "posts.admin-edit")) return c.notFound();
+      const n = await adminNotice(kit.db, c.req.param("id"));
+      if (n === null) return c.notFound();
+      await removeAdminNotice(kit.db, n.id);
+      await record(actor, "admin-notification-destroy", null, n.id);
+      return c.redirect(
+        withNote("/admin/admin_notifications", "Admin notification was successfully destroyed."),
         303,
       );
     });

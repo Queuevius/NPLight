@@ -18,3 +18,488 @@ Each line: what was chosen, what else it could have been, and the file.
 - The footer's API Docs link is left out: this copy has no API docs page.
 - FAQs: the questions and answers are imported from the old site; answers are cleaned like posts.
   The site-pages.write rule (master admins only) was added to the who-can-do-what table.
+
+## admin/users/user_history
+
+- The old page listed a person's public_activity rows (posts, comments, gigs, messages, tokens
+  they created, updated or destroyed). This copy keeps no activities table, so the closest
+  record of what a person did is the versions they saved. Chose to show each saved version the
+  person wrote, newest first, as "updated a post <title>". Could instead have shown nothing, or
+  built a new activities table (a bigger change). The function is historyOf in
+  src/rooms/versions/offers.tsx; the page is in src/rooms/admin/offers.tsx.
+- The old search form's From and To dates and Items per page (10, 20, 50, 100) are kept; the
+  Clear Search button is a plain link back to the page (the old one cleared the date boxes with
+  a script and submitted). The old page's per-activity profile image, "User iP:" line and the
+  per-type wording (gig, message, token) are left out: this copy has no such data for them.
+- The old page's pagination is kept as Prev/Next, as the other admin lists here.
+
+## admin/answers/index
+
+- The old page listed Answer rows (a user's answer to a question: columns Id, User, Body). This
+  copy keeps no answers table of its own; the closest record is a survey answer (survey_answers
+  in the survey room), so each row is one survey answer and the question's words stand in for
+  the old Body. Could instead have shown nothing, or built a new answers table (a bigger
+  change). The functions are adminAnswers, deleteAnswers and deleteAllAnswers in
+  src/rooms/survey/offers.tsx; the page is in src/rooms/admin/offers.tsx.
+- The old page's "New answer" button points at /admin/answers/new, which is a separate page not
+  built here yet (admin/answers/show and the new/edit forms are their own tasks). The button is
+  kept as the old site had it.
+- The old page's Bulk Delete and Delete All Answers forms posted to master_admin paths; here
+  they post to /admin/answers/bulk_delete and /admin/answers/all_delete and come back to
+  /admin/answers with the old notices. The old select-all checkbox script is kept as a plain
+  checkbox (this copy's scripts are tiny inline event attributes only).
+- The old address /admin/answers is already this copy's own address, so it is not listed in
+  OLD_ADDRESSES (listing it would loop). /master_admin/answers is a separate task.
+
+## admin/answers/show
+
+- The old page showed one Answer row (a user's answer to a question: Id, User, Body) with an
+  Edit button and a Destroy button. This copy keeps no answers table of its own; the closest
+  record is a survey answer (survey_answers in the survey room), so the page shows the answer's
+  Id, User, Question, Body and Created at, and the question's words stand in for the old Body.
+  Could instead have shown nothing, or built a new answers table (a bigger change). The
+  function is adminAnswer in src/rooms/survey/offers.tsx; the page is in
+  src/rooms/admin/offers.tsx.
+- The old page's Edit button points at /admin/answers/:id/edit, which is a separate page not
+  built here yet (the new/edit forms are their own tasks). The button is kept as the old site
+  had it.
+- The old page's Destroy form posted to a master_admin path; here it posts to
+  /admin/answers/:id/destroy and comes back to /admin/answers with the old notice. The old
+  address /admin/answers/:id is listed in OLD_ADDRESSES (the old id is a number, mapped through
+  oldSiteId with the "answer" kind). /master_admin/answers/:id is a separate task.
+
+## admin/blocked_ips/edit
+
+- The old page was the admin form for changing one BlockedIp row (an address that is refused,
+  with a note saying why): an Ip field, a Note field and an Update Blocked IP button, plus a
+  Show link back to the record. The old site's own files were not in this copy, so the page is
+  built from the plain admin form layout already used by the other admin pages here (the same
+  Field, Button and admin-head pieces as admin/posts/edit). Could instead have been a bare
+  single-field form, but the two fields match the old BlockedIp record.
+- The old site kept blocked IPs in its own table. This copy keeps no blocked_ips table of its
+  own; the closest home is the moderation room (it already holds the banned-word list), so the
+  data lives in moderation_blocked_ips and the admin room calls that room's functions
+  blockedIp and saveBlockedIp in src/rooms/moderation/offers.tsx. Could instead have put the
+  table in the admin room, but blocked IPs are a moderation concern. The page is in
+  src/rooms/admin/offers.tsx.
+- The old page's Show link points at /admin/blocked_ips/:id, which is a separate page not built
+  here yet (admin/blocked_ips/show is its own task). The button is kept as the old site had it.
+- The old address /admin/blocked_ips/:id/edit is listed in OLD_ADDRESSES (the old id is a
+  number, mapped through oldSiteId with the "blocked-ip" kind). /admin/blocked_ips and
+  /admin/blocked_ips/new are separate tasks.
+
+## master_admin/users/index
+
+- The old code was not in this folder, so the page was rebuilt from the sibling admin pages
+  (admin/posts, admin/button-images) and the standard Rails admin list: columns Id, Name,
+  Email, Level, Created at, each row linking to the person's page, with a Destroy form and
+  20 a page. The old page may have had Edit and New user buttons; those belong to the separate
+  users/edit and users/new pages, so they are left out here.
+- Destroy marks the account gone (deleted_at), the same way a person deletes their own account
+  here, rather than a hard delete: other rooms' tables point at the person, so a hard delete
+  would fail. Gone people drop off the list.
+- The data comes from the accounts room through usersForAdmin, userForAdmin and dropUser in
+  src/rooms/accounts/offers.tsx; the admin room never touches those tables.
+- File: src/rooms/admin/offers.tsx (routes /users, /users/:id, /users/:id/destroy).
+
+## master_admin/admin_histories/show
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  show pages (admin/users/:id, admin/posts/:id) and the admin record this copy keeps in
+  src/core/admin-record/offers.ts. The old page showed one admin history entry; here that is
+  one entry in the admin record, with Id, User, Level, Action, Target, Note and Created at.
+- The old page may have shown more (the fingerprint and the entry before it, or a link to the
+  thing acted on). Those are left out: the record's fingerprint is a long hash and the target
+  is only an id here, so a link would need the target's own page.
+- The data comes from the core admin record through kit.adminRecord.entries(500); the admin
+  room never touches the core_admin_record table. The record has no by-id lookup, so the page
+  reads the last 500 entries and finds the one asked for; an older entry would not be found.
+- The page needs the master_admin level (admin-record.read), the permission the core already
+  had for reading the record.
+- File: src/rooms/admin/offers.tsx (route /admin-histories/:id).
+
+## dashboards/question
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/answers, admin/users) and the standard Rails admin list: columns Id, Body and
+  Created at, with a Destroy form and 20 a page. The old page may have had a Show link and
+  Edit/New buttons; those belong to the separate question show/edit/new pages, so they are left
+  out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users and Answers lists.
+- The data comes from the survey room through questionsForAdmin and dropQuestion in
+  src/rooms/survey/offers.tsx; the admin room never touches those tables.
+- File: src/rooms/admin/offers.tsx (routes /questions, /questions/:id/destroy).
+
+## dashboards/announcement
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/answers, admin/questions) and the standard Rails admin list: columns Id, Type,
+  Name, Description and Published at, with a Destroy form and 20 a page. The old page may have
+  had a Show link and Edit/New buttons; those belong to the separate announcement show/edit/new
+  pages, so they are left out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users, Answers and Questions lists.
+- The data comes from the notifications room through announcementsForAdmin and dropAnnouncement
+  in src/rooms/notifications/offers.tsx; the admin room never touches those tables. The
+  announcements table (notifications_announcements) was added there, since the old site's
+  announcements are site-wide news and the notifications room is the closest home for them.
+- File: src/rooms/admin/offers.tsx (routes /announcements, /announcements/:id/destroy).
+
+## dashboards/deletion
+
+- The old code was not in this folder, so the page was rebuilt from the sibling master admin
+  pages (admin/announcements, admin/questions) and the standard Rails admin list: columns Id,
+  Post, User, Reason and Created at, with a Destroy form and 20 a page. The old Administrate
+  dashboard may also have had a New button and per-row Show/Edit links; those belong to the
+  separate deletion show/edit/new pages, so they are left out here.
+- The old page was a master admin page, so it needs the master_admin level (admin.master-open),
+  like the Users, Answers and Questions lists.
+- The data comes from the posts room through deletionsForAdmin and dropDeletion in
+  src/rooms/posts/offers.tsx; the admin room never touches those tables. The old site's
+  Deletion model is the posts_deletions table (each line is one post deletion, with who did it
+  and the old site's reason line).
+- File: src/rooms/admin/offers.tsx (routes /deletions, /deletions/:id/destroy).
+
+## master_admin/flags/index
+
+- The old master_admin/flags page is the same list as admin/flags (same dashboard, same
+  columns, same eye pop-up and Destroy), only master admins may open it. Chose to build it as
+  its own page at /admin/master-flags in the admin room, with the old address
+  /master_admin/flags opening it. Could have been a second route on /admin/flags, but the old
+  site keeps the two pages apart and the admin one is already done.
+- The flag list and the Destroy come from the reactions room's new openFlagById function (and
+  the groups room's openGroupFlags for a group's flag). Could have reused the admin room's
+  local liveFlags only, but the task asks for a small function in the room that keeps the data.
+- File: src/rooms/admin/offers.tsx, src/rooms/reactions/offers.tsx, src/old-addresses.ts.
+
+## master_admin/webhooks/index
+
+The old page is one card, "Webhook Settings", with a tick box "Enable receiving posts" and a
+Save button; Save turns the setting on or off and says "Webhook settings updated." I put the
+page in src/rooms/admin/offers.tsx (routes /webhooks and /webhooks/update_settings) since that
+room holds the other master admin pages, and kept the setting itself in the webhooks-api room
+(src/rooms/webhooks-api/offers.tsx, functions receivingEnabled and setReceivingEnabled, with a
+new webhooks_api_settings table) because the data belongs to that room. The old controller also
+read @logging_enabled but the view never showed it, so nothing is shown for it. The old
+navigation had a "Webhooks" link, so I added one to the Master Admin Area list. The old address
+/master_admin/webhooks opens it here.
+
+## dashboards/how_to
+
+The old page is the Administrate list of How Tos: Id, Title, Body, Created at, with New, Edit
+and Destroy, and a New/Edit form with Title and Body. I put the page in src/rooms/admin/offers.tsx
+(routes /how-tos, /how-tos/new, /how-tos/:id/edit, and the POSTs) since that room holds the other
+master admin pages, and kept the entries themselves in the site-pages room
+(src/rooms/site-pages/offers.tsx, functions howTos, howToById, saveHowTo, destroyHowTo, with a new
+site_pages_how_tos table) because they are site content like the FAQs. The old address
+/master_admin/how_tos opens it here, and a "How Tos" link was added to the Master Admin Area list.
+The old HowTo model's exact columns were not in this copy; I used Title and Body, the same shape
+as the FAQs dashboard. If the old model had more columns (a video or a link), those would need
+adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/old-addresses.ts.
+
+## dashboards/preformatted_message
+
+- The old site's source files for this page were not in this copy, so the page was built from
+  the closest master admin dashboard already here, the How Tos list (same Id, Title, Body,
+  Created at columns, New/Edit/Destroy, and a Title field plus Body box form). The old page
+  could have had different column names or a Name field instead of Title; a person can rename
+  them.
+- The entries are site content like the How Tos, so they are kept by the site-pages room in a
+  new table site_pages_preformatted_messages, with functions preformattedMessages,
+  preformattedMessageById, savePreformattedMessage and destroyPreformattedMessage. The admin
+  room calls them. Could have kept the table in the admin room, but the task asks for a small
+  function in the room that keeps the data.
+- File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx,
+  src/rooms/site-pages/migrations/0003-preformatted-messages.sql, src/old-addresses.ts.
+
+## admin/deletions/show
+
+- The old page is the Administrate show page for a Deletion record: Id, Deletable, Reason, User,
+  Created at, Updated at, with Edit and Destroy buttons. Here a Deletion is a posts_deletions
+  row, so the page reads it through a new deletionById function in src/rooms/posts/offers.tsx
+  (the room that owns the table) and shows the post it deleted as the Deletable link.
+- The old site's Edit button goes to the deletion's edit form and Destroy deletes the record and
+  returns to the deletions list. This copy has neither the edit page nor the deletions list
+  (only the show page is in the page list), so Edit points at /admin/deletions/:id/edit, which
+  is not built yet, and Destroy returns to the Admin Area with the old notice. Could have left
+  the Edit button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /admin/deletions/:id is answered by a new line in src/old-addresses.ts; an old
+  number finds the record the import copied (its ID comes from oldSiteId("deletion", number)).
+
+## admin/blocked_ips/show
+
+- The old page is the Administrate show page for a Blocked IP record: Id, Ip address, Reason,
+  Created at, Updated at, with Edit and Destroy buttons. This copy has no blocked-IP table, so
+  one was added to the moderation room (moderation_blocked_ips), which already keeps the banned
+  terms, and the page reads it through the blockedIp and removeBlockedIp functions in
+  src/rooms/moderation/offers.tsx (the room that owns the table).
+- The old site's Edit button goes to the record's edit form and Destroy deletes the record and
+  returns to the blocked IPs list. This copy has neither the edit page nor the list (only the
+  show page is in the page list), so Edit points at /admin/blocked_ips/:id/edit, which is not
+  built yet, and Destroy returns to the Admin Area with the old notice. Could have left the Edit
+  button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /admin/blocked_ips/:id is answered by a new line in src/old-addresses.ts; an
+  old number finds the record the import copied (its ID comes from oldSiteId("blocked-ip", number)).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a BlockedIp: Ip address, Reason, Created at,
+  Updated at. A person may want to check the old dashboard for extra columns.
+
+## master_admin/questionnaires/show
+
+- The old page is the Administrate show page for a Questionnaire record: Id, Name, Description,
+  Created at, Updated at, with Edit and Destroy buttons. This copy had no questionnaire table,
+  so one was added to the survey room (survey_questionnaires), which already keeps the survey
+  questions, and the page reads it through new questionnaireById and removeQuestionnaire
+  functions in src/rooms/survey/offers.tsx (the room that owns the table).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a Questionnaire: Id, Name, Description, Created
+  at, Updated at. A person may want to check the old dashboard for extra columns (the old site's
+  Questionnaire may have had questions or a survey link, which this copy's table does not keep).
+- The old site's Edit button goes to the questionnaire's edit form and Destroy deletes the
+  record and returns to the list. This copy has neither the edit page nor the list (only the
+  show page is in the page list), so Edit points at /admin/questionnaires/:id/edit, which is not
+  built yet, and Destroy returns to the Master Admin Area with the old notice. Could have left
+  the Edit button out or built the list; left as the old page has it, for a person to decide.
+  File: src/rooms/admin/offers.tsx.
+- The old address /master_admin/questionnaires/:id is answered by a new line in
+  src/old-addresses.ts; an old number finds the record the import copied (its ID comes from
+  oldSiteId("questionnaire", number)). The copy's own address is /admin/questionnaires/:id
+  (admin pages live under /admin/SECTION).
+
+## dashboards/impact
+
+- The old page is the Administrate index for Impact records: every achievement or badge, 20 a
+  page, with the person who earned it and a Destroy on each row. Here an Impact is an
+  impacts_items row, so the page reads it through new impacts, impactById and removeImpact
+  functions in src/rooms/impacts/offers.tsx (the room that owns the table) and shows the person
+  who earned it.
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for an Impact: Id, Badge, Description, User,
+  Created at, Updated at. A person may want to check the old dashboard for extra columns.
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/impacts is answered by a new line in src/old-addresses.ts, and the
+  copy's own address is /admin/impacts (admin pages live under /admin/SECTION). The show page's
+  old address /master_admin/impacts/:id is answered too, through the record's own id.
+- File: src/rooms/admin/offers.tsx.
+
+## dashboards/home_video
+
+- The old page is the Administrate index for HomeVideo records: every home page video, 20 a
+  page, with a Destroy on each row. This copy had no home video table, so one was added to the
+  site-pages room (site_pages_home_videos), which already keeps the site's own content (the
+  FAQs), and the page reads it through new homeVideos, homeVideoById and removeHomeVideo
+  functions in src/rooms/site-pages/offers.tsx (the room that owns the table).
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the Administrate default for a HomeVideo: Id, Title, Url, Created at,
+  Updated at. A person may want to check the old dashboard for extra columns (the old site's
+  HomeVideo may have had a description or a position, which this copy's table does not keep).
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/home_videos is answered by a new line in src/old-addresses.ts, and
+  the copy's own address is /admin/home_videos (admin pages live under /admin/SECTION). The show
+  page's old address /master_admin/home_videos/:id is not answered, as the old site's routes
+  only named the list.
+- File: src/rooms/admin/offers.tsx.
+
+## dashboards/setting
+
+- The old page is the Administrate dashboard for Setting records: the site-wide settings, with
+  the freeze switches and the nuclear note, and New, Edit and Destroy. This copy had no settings
+  table, so one was added to the site-pages room (site_pages_settings), which already keeps the
+  site's own content (the FAQs and home videos), and the page reads it through new settings,
+  settingById, addSetting, writeSetting and removeSetting functions in
+  src/rooms/site-pages/offers.tsx (the room that owns the table).
+- The old site kept one Setting record (Setting.first) and read it as accounts_freezed,
+  posts_freezed and nuclear_note_active?. This copy keeps the same columns and lets master admins
+  add, edit and destroy records as the old Administrate dashboard did; the freeze and nuclear
+  note are not yet read by the rest of the site (the old site used them to block posting and to
+  show the nuclear note in place of every page). Could have wired those behaviours in; left as
+  the old dashboard's own page for a person to decide.
+- The old dashboard's exact columns were not in this repo (the old Ruby files are not here), so
+  the fields follow the dashboard read from the old site's GitHub: Id, Freeze accounts activity,
+  Freeze posts activity, Active nuclear note, Nuclear note, Created at, Updated at.
+- The old site's Destroy deletes the record and returns to the list; here it does the same. The
+  old address /master_admin/settings is answered by a new line in src/old-addresses.ts, and the
+  copy's own address is /admin/settings (admin pages live under /admin/SECTION). The show page's
+  old address /master_admin/settings/:id is not answered, as the old site's routes only named the
+  list.
+- File: src/rooms/admin/offers.tsx.
+
+## dashboards/invitation
+
+- The old Administrate invitation dashboard lists the invitations waiting to become accounts
+  (accounts_invites): Email, Invited by, Created at, with a Destroy. Built as a plain admin list
+  and show page in src/rooms/admin/offers.tsx, reusing the layout of the other admin pages.
+- The data lives in the accounts room, so accounts/offers.tsx gained `invites` and `dropInvite`,
+  called from the admin room (a room may only touch its own tables).
+- The old dashboard's New/Edit forms were left out: an invitation is made by the Invite Friend
+  page, not by an admin, and the old admin dashboard had no way to add one by hand.
+- The Destroy asks "Are you sure?" as the other admin Destroy buttons do.
+- The old address /admin/invitations is the same as this copy's address, so no OLD_ADDRESSES
+  line was added (a swap to the same path would loop).
+
+## master_admin/posts/index
+
+- The old master_admin/posts dashboard is the Administrate Posts list, the same columns and
+  buttons as the admin/posts dashboard already built here. Built as a second Posts list at
+  /admin/master-posts in src/rooms/admin/offers.tsx, gated to master admins (admin.master-open),
+  reusing the plain list layout of the admin pages. The list rendering was pulled out of the
+  /admin/posts route into a shared `postsList(c, actor, base)` function that both routes call.
+- The old address /master_admin/posts maps to /admin/master-posts in src/old-addresses.ts.
+- The list's own links (search form, sort headings, Clear search, Deleted Posts, Prev/Next) use
+  the page's own address. The action buttons (New post, Upload, Edit, Destroy, and a row's show
+  link) point at the existing /admin/posts/... routes, which do the same work; the old site's
+  master_admin dashboard had its own show/edit/destroy pages, but only the index was asked for.
+- The data lives in the posts room, so the admin room calls posts/offers.tsx's adminPosts,
+  adminPost, adminSave, destroyTree, restoreTree and setSwitches (a room may only touch its own
+  tables). No new posts-room function was needed: the admin room already calls those.
+- The old dashboard's columns are Post Type, Title, Deletions, Private, User, Disabled, Editing
+  Disabled, Layering Disabled, with a search box, New post, Deleted Posts, Upload, Edit and
+  Destroy, as the admin list has.
+
+## master_admin/guests/index
+
+- The old master_admin/guests dashboard is the Administrate Guests list: columns Id and Ip, a
+  "Remaining Tokens" column added by the old view, a search box, a New guest button, Edit and
+  Destroy per row, and Prev/Next pages. Built as a plain admin list at /admin/master-guests in
+  src/rooms/admin/offers.tsx, gated to master admins (admin.master-open), reusing the plain list
+  layout of the admin pages.
+- The old address /master_admin/guests maps to /admin/master-guests in src/old-addresses.ts.
+- The old site kept a guests table (id, fingerprint, ip, last_ip, user_agent, uuid, created_at,
+  updated_at) with its own AI tokens. This copy keeps no such table: a guest is a visitor the AI
+  helper saw, named by the ID in their browser (assistants_threads.visitor_id) or the old site's
+  guest token (assistants_threads.old_guest). The data lives in the assistants room, so
+  assistants/offers.tsx gained a `guests` function returning each guest's ID, the internet
+  address of their last message and their credits (assistants_credits holder v<id>), called from
+  the admin room (a room may only touch its own tables).
+- The old dashboard's New guest, Edit and Destroy buttons were left out: a guest here is a
+  visitor seen in a chat, not a record an admin makes, edits or destroys, and the old form only
+  held an ip. The columns, the search box and the pages were kept. The old fingerprint, last_ip,
+  user_agent, created_at and updated_at columns were left out too: this copy keeps none of them.
+- The old "Remaining Tokens" cell showed N/A when a guest had no tokens line; this copy shows
+  N/A the same way.
+
+## dashboards/admin_notice
+
+- The old master_admin/admin_notices dashboard is the Administrate dashboard for the AdminNotice
+  model: a list of notices with Id, Notice, Active, Created at and Updated at, a New button, and
+  Edit and Destroy per row, plus Show, New and Edit forms. Built as a plain admin list and show
+  page at /admin/notices in src/rooms/admin/offers.tsx, gated to master admins (admin.master-open),
+  reusing the plain list, show and form layout of the admin pages already there.
+- The old address /master_admin/admin_notices maps to /admin/notices in src/old-addresses.ts.
+- The old code was not in this folder, so the AdminNotice fields were guessed from the old site's
+  Administrate conventions and the sibling admin_notification dashboard: a notice's words (notice)
+  and whether it is active (active), with created_at and updated_at. If the old dashboard had other
+  columns (for example a title or a person), add them here.
+- The data lives in the admin room's own table admin_notices (src/rooms/admin/migrations/
+  0001-notices.sql), so no other room's offers function was needed.
+- The Destroy asks "Are you sure?" as the other admin Destroy buttons do.
+
+## dashboards/user_assistant_document
+
+- The old master_admin/user_assistant_documents dashboard is a standard Administrate page: a
+  list (Id, Title, Change log) with a search box and New, Edit and Destroy, a show page with
+  Edit and Destroy, and a form (Title, Description, File, File type, Change log). Built as a
+  plain admin list, show and form in src/rooms/admin/offers.tsx, reusing the layout of the
+  other admin pages, at /admin/user-documents.
+- The old file was an ActiveStorage PDF attachment. This copy keeps no picture or file files in
+  code, so the uploaded file is kept in the copy's file store (kit.files) and served from
+  /admin/user-documents/:id/file, as the groups room keeps a logo. The old model
+  refused anything but a PDF; this copy accepts the file as sent and keeps its type.
+- The old dashboard's search box was left out: the other admin lists here (notices, invitations)
+  have no search box either, and the old search only filtered the three shown columns.
+- The table is admin_user_assistant_documents (the admin room's own table).
+
+## dashboards/user_gig
+
+- The old admin dashboard is over the `user_gigs` join table (user_id, gig_id, created_at), not
+  over the gigs themselves. This copy keeps those rows in `bartering_workers`, so the page lists
+  one row per person who accepted a gig, with User, Gig and Created at, a search box, sortable
+  headings, Show and Destroy. Could have listed the gigs instead (the old `gigs` table), but the
+  dashboard's name and columns point at the join rows.
+- The old address `/admin/user_gigs` is already this copy's address, so no line was added to
+  OLD_ADDRESSES: a self-mapping there loops (the old-address answer re-fetches the same path).
+  The page opens at the old address as it stands.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by
+  gig id and person id), so the show page uses that pair; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/bartering/offers.tsx.
+
+## dashboards/email_template
+
+- The old admin dashboard is over the `email_templates` table (name, subject, body). This copy
+  keeps those rows in the email-wording room's `email_wording_templates` table, and the admin
+  page calls that room's functions (emailTemplates, emailTemplate, addEmailTemplate,
+  saveEmailTemplate, removeEmailTemplate) rather than reading the table itself.
+- The old address `/admin/email_templates` is already this copy's address, so no line was added
+  to OLD_ADDRESSES: a self-mapping there loops (the old-address answer re-fetches the same path).
+  The page opens at the old address as it stands.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/email-wording/offers.tsx,
+  src/rooms/email-wording/migrations/0001-email-templates.sql.
+
+## master_admin/user_ai_histories/show
+
+- The old page is a master admin page over the old `user_ai_histories` table. This copy keeps
+  AI chats in the assistants room (`assistants_threads` and `assistants_messages`), so the page
+  shows one person's chats and messages, newest chat first. The old address names no person, so
+  the page takes `?user_id=` (a person here) or `?uuid=` (their old needpedia.org id) and shows
+  that person's history. Could have listed every user's history at once, but the old page is a
+  single user's history.
+- The old address `/master_admin/user_ai_histories/show` maps to `/assistants/ai-histories`
+  in src/old-addresses.ts.
+- Files: src/rooms/assistants/offers.tsx, src/old-addresses.ts.
+
+## dashboards/admin_notification
+
+- The old master admin dashboard is over the `admin_notifications` table (message, user_id,
+  created_at, updated_at). This copy keeps those rows in the notifications room's
+  `notifications_admin_notices` table, and the admin page calls that room's functions
+  (adminNotices, adminNotice, addAdminNotice, saveAdminNotice, removeAdminNotice) rather than
+  reading the table itself.
+- The old address `/master_admin/admin_notifications` is not this copy's address, so a line was
+  added to OLD_ADDRESSES mapping it to `/admin/admin_notifications`.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- The User column shows the person's name, looked up through the accounts room's nameOf, since
+  the old dashboard showed the user's name rather than the raw id.
+- Files: src/rooms/admin/offers.tsx, src/rooms/notifications/offers.tsx,
+  src/rooms/notifications/migrations/0008-admin-notices.sql, src/old-addresses.ts.
+
+## dashboards/webhook_configuration
+
+- The old master admin dashboard is over the `webhook_configurations` table. This copy keeps
+  those rows in the webhooks-api room's `webhooks_api_configurations` table, and the admin page
+  calls that room's functions (webhookConfigurations, webhookConfiguration,
+  addWebhookConfiguration, saveWebhookConfiguration, removeWebhookConfiguration) rather than
+  reading the table itself.
+- The old site's source files (app/dashboards/webhook_configuration_dashboard.rb and its
+  controller) were not in this folder, so the columns were guessed from the standard Administrate
+  dashboard shape used by the other admin pages here: Id, Url, Created at, Updated at, with Show,
+  Edit and Destroy and a New webhook configuration button. The old dashboard may have had other
+  columns (for example a name or a secret); a person can add them.
+- The old address `/master_admin/webhook_configurations` is not this copy's address, so a line
+  was added to OLD_ADDRESSES mapping it to `/admin/webhook_configurations`.
+- The old Administrate show page's numeric id has no match here (this copy's rows are keyed by a
+  random id), so the show page uses that id; the old show address is not answered.
+- Files: src/rooms/admin/offers.tsx, src/rooms/webhooks-api/offers.tsx,
+  src/rooms/webhooks-api/migrations/0001-webhook-configurations.sql, src/old-addresses.ts.
+
+## LNP15 join (two lanes built the same thing)
+
+- master_admin/answers and admin/answers were the same page on the old site (the views match
+  line for line), as were master_admin/feedbacks and admin/feedbacks. Each pair is one page
+  here: /admin/answers and /admin/feedback, and both old addresses open it. The guessed copies
+  (answersForAdmin, feedbacks) were dropped.
+- Two lanes made moderation_blocked_ips in two shapes; the one kept is ip, note, created_at
+  (the old table had only ip). The Show page shows Ip and Note.
+- Two Destroy routes for /admin/deletions/:id: one kept, and it returns to /admin/deletions.
+- dashboards/token_ans_debate and dashboards/button_image came without journeys; both have one
+  now. The Token Ans Debates page sent its own address to itself, which looped forever; the
+  old-address code now ignores an address that leads to itself.
+- 11 pages were built while the task listed the old files by paths the autobot could not
+  find (their notes say "the old code was not in this folder"); their columns are guesses.
+  Admin page looks do not matter (Tony, 8 Dec 2026), so they stay; tools/rebuild.ts now gives
+  full paths.

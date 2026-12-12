@@ -3,6 +3,7 @@
 // list. Open to everyone, signed in or not.
 import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
@@ -27,12 +28,202 @@ const PAGES: [string, string, string, boolean][] = [
 
 type Faq = { id: string; question: string; answer: string; created_at: Date };
 
+// One home page video, as the old site's master admin list showed it: a title and the video's
+// address.
+export type HomeVideo = {
+  id: string;
+  title: string;
+  url: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+// Every home video, oldest first, as the old admin list showed them.
+export async function homeVideos(db: Database): Promise<HomeVideo[]> {
+  return db.sql<HomeVideo[]>`
+    select id, title, url, created_at, updated_at from site_pages_home_videos
+    order by created_at, id limit 500
+  `;
+}
+
+// One home video by its id, or null.
+export async function homeVideoById(db: Database, id: string): Promise<HomeVideo | null> {
+  const rows = await db.sql<HomeVideo[]>`
+    select id, title, url, created_at, updated_at from site_pages_home_videos where id = ${id}
+  `;
+  return rows[0] ?? null;
+}
+
+// Removes one home video. True when a record was there to remove.
+export async function removeHomeVideo(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from site_pages_home_videos where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
+// One site-wide setting record, as the old site's master admins wrote it: whether accounts and
+// posts are frozen, and the nuclear note shown in place of the site.
+export type Setting = {
+  id: string;
+  freeze_accounts_activity: boolean;
+  freeze_posts_activity: boolean;
+  active_nuclear_note: boolean;
+  nuclear_note: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+// Every setting record, oldest first, as the old admin list showed them.
+export async function settings(db: Database): Promise<Setting[]> {
+  return db.sql<Setting[]>`
+    select id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note,
+      created_at, updated_at from site_pages_settings order by created_at, id limit 500
+  `;
+}
+
+// One setting record by its id, or null.
+export async function settingById(db: Database, id: string): Promise<Setting | null> {
+  const rows = await db.sql<Setting[]>`
+    select id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note,
+      created_at, updated_at from site_pages_settings where id = ${id}
+  `;
+  return rows[0] ?? null;
+}
+
+// Adds one setting record and returns its id.
+export async function addSetting(
+  db: Database,
+  v: {
+    freezeAccounts: boolean;
+    freezePosts: boolean;
+    activeNuclearNote: boolean;
+    nuclearNote: string;
+  },
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into site_pages_settings
+      (id, freeze_accounts_activity, freeze_posts_activity, active_nuclear_note, nuclear_note)
+    values (${id}, ${v.freezeAccounts}, ${v.freezePosts}, ${v.activeNuclearNote}, ${v.nuclearNote})
+  `;
+  return id;
+}
+
+// Changes one setting record. True when a record was there to change.
+export async function writeSetting(
+  db: Database,
+  id: string,
+  v: {
+    freezeAccounts: boolean;
+    freezePosts: boolean;
+    activeNuclearNote: boolean;
+    nuclearNote: string;
+  },
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    update site_pages_settings set freeze_accounts_activity = ${v.freezeAccounts},
+      freeze_posts_activity = ${v.freezePosts}, active_nuclear_note = ${v.activeNuclearNote},
+      nuclear_note = ${v.nuclearNote}, updated_at = clock_timestamp()
+    where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
+// Removes one setting record. True when a record was there to remove.
+export async function removeSetting(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from site_pages_settings where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
+type HowTo = { id: string; title: string; body: string; created_at: Date };
+
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
 }
 
 const PICTURES = ["logo", "founder", "engineer", "lotte", "florence"];
+
+// The How Tos page's entries, kept here because they are site content like the FAQs. The
+// master admin list in the admin room reads and writes them through these functions.
+export async function howTos(db: Database): Promise<HowTo[]> {
+  return db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_how_tos order by created_at, id limit 500
+  `;
+}
+
+export async function howToById(db: Database, id: string): Promise<HowTo | null> {
+  const rows = await db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_how_tos where id = ${id} limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function saveHowTo(
+  db: Database,
+  id: string | null,
+  title: string,
+  body: string,
+): Promise<void> {
+  if (id === null) {
+    await db.sql`
+      insert into site_pages_how_tos (id, title, body) values (${newId()}, ${title}, ${body})
+    `;
+    return;
+  }
+  await db.sql`
+    update site_pages_how_tos set title = ${title}, body = ${body}, updated_at = clock_timestamp()
+    where id = ${id}
+  `;
+}
+
+export async function destroyHowTo(db: Database, id: string): Promise<void> {
+  await db.sql`delete from site_pages_how_tos where id = ${id}`;
+}
+
+// The Preformatted Messages master admins write: short ready-made messages kept here because
+// they are site content like the How Tos. The master admin list in the admin room reads and
+// writes them through these functions.
+export async function preformattedMessages(db: Database): Promise<HowTo[]> {
+  return db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_preformatted_messages
+    order by created_at, id limit 500
+  `;
+}
+
+export async function preformattedMessageById(db: Database, id: string): Promise<HowTo | null> {
+  const rows = await db.sql<HowTo[]>`
+    select id, title, body, created_at from site_pages_preformatted_messages where id = ${id} limit 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function savePreformattedMessage(
+  db: Database,
+  id: string | null,
+  title: string,
+  body: string,
+): Promise<void> {
+  if (id === null) {
+    await db.sql`
+      insert into site_pages_preformatted_messages (id, title, body)
+      values (${newId()}, ${title}, ${body})
+    `;
+    return;
+  }
+  await db.sql`
+    update site_pages_preformatted_messages
+    set title = ${title}, body = ${body}, updated_at = clock_timestamp()
+    where id = ${id}
+  `;
+}
+
+export async function destroyPreformattedMessage(db: Database, id: string): Promise<void> {
+  await db.sql`delete from site_pages_preformatted_messages where id = ${id}`;
+}
 
 export const room: Room = {
   key: "site-pages",

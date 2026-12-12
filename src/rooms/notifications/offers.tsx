@@ -27,6 +27,48 @@ export async function unreadCount(db: Database, personId: string): Promise<numbe
   return Number(rows[0]?.n ?? 0);
 }
 
+// One site announcement, as the old master admin Announcements list shows: its type, name,
+// description and when it was published.
+export type AdminAnnouncement = {
+  id: string;
+  type: string;
+  name: string;
+  description: string;
+  at: Date;
+};
+
+// Every announcement, newest first, for the master admin Announcements list.
+export async function announcementsForAdmin(db: Database): Promise<AdminAnnouncement[]> {
+  const rows = await db.sql<
+    {
+      id: string;
+      announcement_type: string;
+      name: string;
+      description: string;
+      published_at: Date;
+    }[]
+  >`
+    select id, announcement_type, name, description, published_at
+    from notifications_announcements
+    order by published_at desc, id
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.announcement_type,
+    name: r.name,
+    description: r.description,
+    at: r.published_at,
+  }));
+}
+
+// Removes one announcement, as the old master admin Destroy did.
+export async function dropAnnouncement(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from notifications_announcements where id = ${id} returning id
+  `;
+  return rows.length > 0;
+}
+
 export type TrackChoices = { edits: boolean; layers: boolean; related: boolean };
 
 // This person's choices for a post they track, or null when they do not track it.
@@ -181,6 +223,69 @@ async function leave(
     values (${newId()}, ${personId}, ${text}, ${link}, ${buttons}, ${extra.settle ?? null})
   `;
   await queueEmail(db, personId, kind, text, link, how);
+}
+
+// One admin notice, as the old master admin Admin Notifications page showed it: the message,
+// who it is for, and when it was made.
+export type AdminNotice = {
+  id: string;
+  message: string;
+  personId: string | null;
+  at: Date;
+};
+
+// Every admin notice, newest first.
+export async function adminNotices(db: Database): Promise<AdminNotice[]> {
+  const rows = await db.sql<
+    { id: string; message: string; person_id: string | null; at: Date }[]
+  >`select id, message, person_id, at from notifications_admin_notices order by at desc, id`;
+  return rows.map((r) => ({ id: r.id, message: r.message, personId: r.person_id, at: r.at }));
+}
+
+// One admin notice by its id.
+export async function adminNotice(db: Database, id: string): Promise<AdminNotice | null> {
+  const rows = await db.sql<
+    { id: string; message: string; person_id: string | null; at: Date }[]
+  >`select id, message, person_id, at from notifications_admin_notices where id = ${id}`;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { id: r.id, message: r.message, personId: r.person_id, at: r.at };
+}
+
+// Makes a new admin notice and gives back its id.
+export async function addAdminNotice(
+  db: Database,
+  values: { message: string; personId: string | null },
+): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into notifications_admin_notices (id, message, person_id)
+    values (${id}, ${values.message}, ${values.personId})
+  `;
+  return id;
+}
+
+// Changes an admin notice. Gives back false when there is no such row.
+export async function saveAdminNotice(
+  db: Database,
+  id: string,
+  values: { message: string; personId: string | null },
+): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    update notifications_admin_notices
+    set message = ${values.message}, person_id = ${values.personId}
+    where id = ${id}
+    returning id
+  `;
+  return rows.length > 0;
+}
+
+// Removes an admin notice. Gives back false when there is no such row.
+export async function removeAdminNotice(db: Database, id: string): Promise<boolean> {
+  const rows = await db.sql<{ id: string }[]>`
+    delete from notifications_admin_notices where id = ${id} returning id
+  `;
+  return rows.length > 0;
 }
 
 // The old site's emails end with this line.
