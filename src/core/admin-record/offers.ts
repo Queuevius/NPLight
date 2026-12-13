@@ -48,6 +48,8 @@ export type AdminRecord = {
   add(entry: NewEntry): Promise<Entry>;
   latest(): Promise<{ fingerprint: string; count: number }>;
   entries(limit?: number): Promise<Entry[]>;
+  entry(id: string): Promise<Entry | null>;
+  entriesBy(personId: string | null): Promise<Entry[]>;
   verify(): Promise<Check>;
 };
 
@@ -187,6 +189,31 @@ export function createAdminRecord(
     return rows.slice(-count).reverse().map(fromRow);
   };
 
+  // Reading only: one entry by its id, and every entry one admin made (or everyone's, with
+  // null), newest first, for the master admin pages such as the Admin History lists.
+  const entry = async (id: string): Promise<Entry | null> => {
+    if (!isId(id)) return null;
+    const rows = await db.sql<Row[]>`
+      select id, prev, fingerprint, person_id, level, through_assistant, action,
+        target_id, target_home, note, at
+      from core_admin_record where id = ${id}
+    `;
+    const row = rows[0];
+    return row === undefined ? null : fromRow(row);
+  };
+
+  const entriesBy = async (personId: string | null): Promise<Entry[]> => {
+    if (personId !== null && !isId(personId)) return [];
+    const rows = await db.sql<Row[]>`
+      select id, prev, fingerprint, person_id, level, through_assistant, action,
+        target_id, target_home, note, at
+      from core_admin_record
+      where ${personId === null ? db.sql`true` : db.sql`person_id = ${personId}`}
+      order by at desc
+    `;
+    return rows.map(fromRow);
+  };
+
   const verify = async (): Promise<Check> => {
     const rows = await chain();
     let prev = "";
@@ -202,5 +229,5 @@ export function createAdminRecord(
     return { ok: true, count: rows.length };
   };
 
-  return { add, latest, entries, verify };
+  return { add, latest, entries, entry, entriesBy, verify };
 }

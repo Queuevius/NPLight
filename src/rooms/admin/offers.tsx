@@ -306,6 +306,136 @@ function SmallTable(props: { rows: { personId: string; text: string }[]; head: s
   );
 }
 
+// The Master Admin Area's own menu, in the old one's order: AI Conversations, then each master
+// admin list as the old menu named it, then Webhooks. Links use the old addresses.
+const MASTER_MENU: [string, string][] = [
+  ["AI Conversations", "/master_admin/chat_threads"],
+  ["Ai Prompts", "/master_admin/ai_prompts"],
+  ["Admin Histories", "/master_admin/admin_histories"],
+  ["Preformatted Messages", "/master_admin/preformatted_messages"],
+  ["How Tos", "/master_admin/how_tos"],
+  ["Impacts", "/master_admin/impacts"],
+  ["Questions", "/master_admin/questions"],
+  ["Questionnaires", "/master_admin/questionnaires"],
+  ["Faqs", "/master_admin/faqs"],
+  ["Home Videos", "/master_admin/home_videos"],
+  ["Admin Notifications", "/master_admin/admin_notifications"],
+  ["Admin Notices", "/master_admin/admin_notices"],
+  ["Announcements", "/master_admin/announcements"],
+  ["Answers", "/master_admin/answers"],
+  ["Comments", "/master_admin/comments"],
+  ["Connections", "/master_admin/connections"],
+  ["Deletions", "/master_admin/deletions"],
+  ["Feedbacks", "/master_admin/feedbacks"],
+  ["Flags", "/master_admin/flags"],
+  ["Gigs", "/master_admin/gigs"],
+  ["Guests", "/master_admin/guests"],
+  ["Notifications", "/master_admin/notifications"],
+  ["Posts", "/master_admin/posts"],
+  ["Post Tokens", "/master_admin/post_tokens"],
+  ["Settings", "/master_admin/settings"],
+  ["Token Ans Debates", "/admin/token_ans_debates"],
+  ["Tutorials", "/master_admin/tutorials"],
+  ["AI Tutorials", "/admin/tutorials"],
+  ["User Assistant Documents", "/master_admin/user_assistant_documents"],
+  ["User Gigs", "/admin/user_gigs"],
+  ["Users", "/master_admin/users"],
+  ["Webhook Configurations", "/master_admin/webhook_configurations"],
+  ["Webhooks", "/master_admin/webhooks"],
+];
+
+function MasterMenu() {
+  return (
+    <nav class="row admin-menu" aria-label="Master Admin Area">
+      <a href="/">&larr; Back to App</a>
+      {MASTER_MENU.map(([label, href]) => (
+        <a href={href}>{label}</a>
+      ))}
+    </nav>
+  );
+}
+
+// One line of an admin's Admin History: one of needpedia.org's own (copied by
+// tools/import-admin-histories.ts) or one of this copy's admin record. The sentence is the
+// admin's name, lead, a link and tail, as the old master admin user page wrote it.
+type HistoryLine = {
+  id: string;
+  shown: string;
+  personId: string;
+  at: Date;
+  action: string;
+  ip: string;
+  message: string;
+  lead: string;
+  linkText: string;
+  linkHref: string;
+  tail: string;
+};
+
+type OldHistory = HistoryLine & {
+  updatedAt: Date;
+  targetType: string;
+  targetId: string;
+};
+
+type OldHistoryRow = {
+  id: string;
+  old_number: string;
+  person_id: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  message: string;
+  ip_address: string;
+  lead: string;
+  link_text: string;
+  link_href: string;
+  tail: string;
+  at: Date;
+  updated_at: Date;
+};
+
+function oldHistoryOf(r: OldHistoryRow): OldHistory {
+  return {
+    id: r.id,
+    shown: String(r.old_number),
+    personId: r.person_id,
+    at: r.at,
+    action: r.action,
+    ip: r.ip_address,
+    message: r.message,
+    lead: r.lead,
+    linkText: r.link_text,
+    linkHref: r.link_href,
+    tail: r.tail,
+    updatedAt: r.updated_at,
+    targetType: r.target_type,
+    targetId: r.target_id,
+  };
+}
+
+// needpedia.org's admin history: one admin's, or everyone's with null. Newest first.
+async function oldHistories(db: Database, personId: string | null): Promise<OldHistory[]> {
+  const rows = await db.sql<OldHistoryRow[]>`
+    select id, old_number::text as old_number, person_id, action, target_type, target_id,
+      message, ip_address, lead, link_text, link_href, tail, at, updated_at
+    from admin_old_histories
+    where ${personId === null ? db.sql`true` : db.sql`person_id = ${personId}`}
+    order by at desc
+  `;
+  return rows.map(oldHistoryOf);
+}
+
+async function oldHistoryById(db: Database, id: string): Promise<OldHistory | null> {
+  const rows = await db.sql<OldHistoryRow[]>`
+    select id, old_number::text as old_number, person_id, action, target_type, target_id,
+      message, ip_address, lead, link_text, link_href, tail, at, updated_at
+    from admin_old_histories where id = ${id}
+  `;
+  const row = rows[0];
+  return row === undefined ? null : oldHistoryOf(row);
+}
+
 export const room: Room = {
   key: "admin",
   mount(router, kit) {
@@ -329,10 +459,9 @@ export const room: Room = {
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin.open")) return c.notFound();
-      const master = allowed(actor, "admin.master-open");
       const body = (
         <>
-          <h1>{master ? "Master Admin Area" : "Admin Area"}</h1>
+          <h1>Admin Area</h1>
           <ul class="post-list">
             <li>
               <a href="/admin/posts">Posts</a>
@@ -424,105 +553,6 @@ export const room: Room = {
               <a href="/admin/button-images">Button Images</a>
               <div class="meta">Pictures used on buttons.</div>
             </li>
-            {master ? (
-              <>
-                <li>
-                  <a href="/assistants/admin">Conversations</a>
-                  <div class="meta">Every chat with the AI helper.</div>
-                </li>
-                <li>
-                  <a href="/admin/tutorials">Tutorials</a>
-                  <div class="meta">
-                    Tutorials on /tutorials: a series of pages with the AI helper explaining each.
-                    Write them or have the AI draft them.
-                  </div>
-                </li>
-                <li>
-                  <a href="/admin/pop-ups">Pop-ups</a>
-                  <div class="meta">
-                    The old site's tutorials: a message that pops up once on one page.
-                  </div>
-                </li>
-                <li>
-                  <a href="/master_admin/faqs">FAQs</a>
-                  <div class="meta">The questions and answers on the FAQs page.</div>
-                </li>
-                <li>
-                  <a href="/admin/announcements">Announcements</a>
-                  <div class="meta">What is new on the site, shown on the What's New page.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/how_tos">How Tos</a>
-                  <div class="meta">The how-to entries on the How Tos page.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/preformatted_messages">Preformatted Messages</a>
-                  <div class="meta">Short ready-made messages master admins can reuse.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/flags">Flags</a>
-                  <div class="meta">
-                    What people flagged, with a look at it and a Destroy button.
-                  </div>
-                </li>
-                <li>
-                  <a href="/master_admin/webhooks">Webhooks</a>
-                  <div class="meta">Whether this copy takes in posts sent by other copies.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/guests">Guests</a>
-                  <div class="meta">The visitors the AI helper saw, and their credits.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/admin_notices">Admin Notices</a>
-                  <div class="meta">The notices master admins write.</div>
-                </li>
-                <li>
-                  <a href="/master_admin/user_assistant_documents">User Assistant Documents</a>
-                  <div class="meta">The documents the AI helper writes for people.</div>
-                </li>
-                <li>
-                  <a href="/assistants/prompts">AI Prompts</a>
-                  <div class="meta">
-                    The instructions each AI helper is given, every version kept.
-                  </div>
-                </li>
-                <li>
-                  <a href="/admin/impacts">Impacts</a>
-                  <div class="meta">People's achievements and badges.</div>
-                </li>
-                <li>
-                  <a href="/admin/questionnaires">Questionnaires</a>
-                  <div class="meta">Sets of survey questions.</div>
-                </li>
-                <li>
-                  <a href="/admin/questions">Questions</a>
-                  <div class="meta">The survey questions.</div>
-                </li>
-                <li>
-                  <a href="/admin/deletions">Deletions</a>
-                  <div class="meta">Every deleted post version kept for checking.</div>
-                </li>
-                <li>
-                  <a href="/admin/home_videos">Home Videos</a>
-                  <div class="meta">Videos on the front page.</div>
-                </li>
-                <li>
-                  <a href="/admin/admin_notifications">Admin Notifications</a>
-                  <div class="meta">Notifications master admins send to everyone.</div>
-                </li>
-                <li>
-                  <a href="/admin/webhook_configurations">Webhook Configurations</a>
-                  <div class="meta">Where this copy sends posts.</div>
-                </li>
-                <li>
-                  <a href="/admin/settings">Settings</a>
-                  <div class="meta">
-                    The site-wide settings: freeze accounts or posts, and the nuclear note.
-                  </div>
-                </li>
-              </>
-            ) : null}
           </ul>
         </>
       );
@@ -758,7 +788,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <div class="admin-head">
             <h1>Guests</h1>
@@ -1396,7 +1426,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -1794,6 +1824,10 @@ export const room: Room = {
       if (person === null) return c.notFound();
       const email = (await kit.auth.emailOfPerson(person.personId)) ?? "";
       const canChange = allowed(actor, "posts.admin-edit");
+      // Master admins see what this person did as an admin, as on the old master admin page.
+      const history = allowed(actor, "admin-record.read")
+        ? await adminHistory(person.personId)
+        : null;
       const title = `Show ${person.name}`;
       const body = (
         <>
@@ -1822,6 +1856,14 @@ export const room: Room = {
             <a class="button button-main" href={`/admin/users/${person.personId}/user_history`}>
               User History
             </a>
+            {history === null ? null : (
+              <a
+                class="button button-main"
+                href={`/master_admin/user_ai_histories/show?user_id=${person.personId}`}
+              >
+                AI Chat History
+              </a>
+            )}
           </div>
           <dl class="admin-fields">
             {field("Id", short(person.personId))}
@@ -1847,6 +1889,14 @@ export const room: Room = {
             <textarea id="admin-comment" name="comment" rows={2}></textarea>
             <Button label={person.comment === "" ? "Add Comment" : "Update Comment"} />
           </form>
+          {history === null ? null : (
+            <AdminHistoryList
+              lines={history}
+              name={person.name}
+              page={pageOf(c)}
+              path={`/admin/users/${person.personId}`}
+            />
+          )}
         </>
       );
       return screen(c, kit, title, body);
@@ -2591,18 +2641,15 @@ export const room: Room = {
 
     // Users, as the old master admin Users list: Id, Name, Email, Level and Created at, with
     // Edit and Destroy on each row and a New user button. Newest first, 20 a page.
-    router.get("/users", async (c) => {
-      const actor = await actorOf(kit.db, c);
-      if (!allowed(actor, "admin.open")) return c.notFound();
+    // The Users list, as the old admin and master admin Users lists: the master admin one is
+    // also the front page of the Master Admin Area, under its menu.
+    const usersTable = async (c: Context, actor: Actor, path: string) => {
       const page = pageOf(c);
       const all = await usersForAdmin(kit.db);
       const shown = all.slice((page - 1) * 20, page * 20);
       const canChange = allowed(actor, "posts.admin-edit");
-      const body = (
+      return (
         <>
-          <p>
-            <a href="/admin">Admin Area</a>
-          </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
             <h1>Users</h1>
@@ -2658,10 +2705,37 @@ export const room: Room = {
               </tbody>
             </table>
           </div>
-          <Pages page={page} more={all.length > page * 20} path="/admin/users" />
+          <Pages page={page} more={all.length > page * 20} path={path} />
+        </>
+      );
+    };
+
+    router.get("/users", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.open")) return c.notFound();
+      const body = (
+        <>
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          {await usersTable(c, actor, "/admin/users")}
         </>
       );
       return screen(c, kit, "Users", body);
+    });
+
+    // The Master Admin Area (the old master_admin root): its own menu, then the Users list, as
+    // the old one opened on Users.
+    router.get("/master", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin.master-open")) return c.notFound();
+      const body = (
+        <>
+          <MasterMenu />
+          {await usersTable(c, actor, "/master_admin")}
+        </>
+      );
+      return screen(c, kit, "Master Admin Area", body);
     });
 
     // Destroy removes the person, as the old admin Destroy did.
@@ -2686,7 +2760,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -2742,25 +2816,129 @@ export const room: Room = {
       return c.redirect(withNote("/admin/questions", "Question was successfully destroyed."), 303);
     });
 
-    // One admin history entry, as the old master admin Admin Histories show page: the record
-    // of one thing an admin did, with who did it, what they did and when.
+    // Everything one admin did, or every admin with null, newest first: needpedia.org's own
+    // admin history and this copy's admin record (which keeps everything admins do here).
+    const adminHistory = async (personId: string | null): Promise<HistoryLine[]> => {
+      const mine = (await kit.adminRecord.entriesBy(personId)).map((e): HistoryLine => ({
+        id: e.id,
+        shown: short(e.id),
+        personId: e.personId,
+        at: e.at,
+        action: e.action,
+        ip: "",
+        message: e.note,
+        lead: e.throughAssistant ? "through the AI helper:" : "",
+        linkText: e.action.replace(/-/g, " "),
+        linkHref: `/admin/admin-histories/${e.id}`,
+        tail: e.note === "" ? "" : `'${cut(e.note, 120)}'`,
+      }));
+      const old = await oldHistories(kit.db, personId);
+      return [...mine, ...old].sort((a, b) => b.at.getTime() - a.at.getTime());
+    };
+
+    // The Admin History on a person's page for master admins, as the old master admin user page
+    // listed it: one card a line, the admin's name and what they did, the time, the admin's
+    // internet address when known. Five a page.
+    const AdminHistoryList = (props: {
+      lines: HistoryLine[];
+      name: string;
+      page: number;
+      path: string;
+    }) => {
+      const shown = props.lines.slice((props.page - 1) * 5, props.page * 5);
+      if (shown.length === 0) return null;
+      return (
+        <>
+          <h2 class="center">Admin History</h2>
+          {shown.map((h) => (
+            <div class="card admin-history">
+              <div>
+                {props.name} {h.lead === "" ? "" : `${h.lead} `}
+                {h.linkHref === "" ? (
+                  <span>{h.linkText}</span>
+                ) : (
+                  <a href={h.linkHref}>{h.linkText}</a>
+                )}
+                {h.tail === "" ? "" : ` ${h.tail}`}
+              </div>
+              <span class="meta">{adminTime(h.at)}</span>
+              {h.ip === "" ? null : (
+                <div>
+                  <strong>Admin iP:</strong> {h.ip}
+                </div>
+              )}
+            </div>
+          ))}
+          <Pages page={props.page} more={props.lines.length > props.page * 5} path={props.path} />
+        </>
+      );
+    };
+
+    // Admin Histories, as the old master admin list (dashboards/admin_history): Id, User,
+    // Action, Ip address and Message, newest first, 20 a page, each opening its show page.
+    router.get("/admin-histories", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "admin-record.read")) return c.notFound();
+      const page = pageOf(c);
+      const all = await adminHistory(null);
+      const shown = all.slice((page - 1) * 20, page * 20);
+      const who = await names(shown.map((h) => h.personId));
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin">Master Admin Area</a>
+          </p>
+          <div class="admin-head">
+            <h1>Admin Histories</h1>
+          </div>
+          <div class="chat-table">
+            <table class="old-table admin-table">
+              <thead>
+                <tr>
+                  <th>Id</th>
+                  <th>User</th>
+                  <th>Action</th>
+                  <th>Ip address</th>
+                  <th>Message</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((h) => (
+                  <tr>
+                    <td>
+                      <a href={`/admin/admin-histories/${h.id}`}>{h.shown}</a>
+                    </td>
+                    <td>
+                      <a href={`/admin/users/${h.personId}`}>{who.get(h.personId) ?? ""}</a>
+                    </td>
+                    <td>{h.action}</td>
+                    <td>{h.ip}</td>
+                    <td>{cut(h.message)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pages page={page} more={all.length > page * 20} path="/master_admin/admin_histories" />
+        </>
+      );
+      return screen(c, kit, "Admin Histories", body);
+    });
+
+    // One admin history entry, as the old master admin Admin Histories show page. One of this
+    // copy's admin record shows Id, User, Level, Action, Target, Note and Created at; one
+    // copied from needpedia.org shows the old fields: Id, Action, Ip address, Message, Target
+    // id, Target type, Admin, Created at and Updated at.
     router.get("/admin-histories/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin-record.read")) return c.notFound();
       const id = c.req.param("id");
-      const all = await kit.adminRecord.entries(500);
-      const entry = all.find((e) => e.id === id) ?? null;
-      if (entry === null) return c.notFound();
-      const who = await names([entry.personId]);
-      const body = (
-        <>
-          <p>
-            <a href="/admin">Admin Area</a>
-          </p>
-          <Note text={c.req.query("note")} />
-          <div class="admin-head">
-            <h1>Show Admin History</h1>
-          </div>
+      const entry = await kit.adminRecord.entry(id);
+      const old = entry === null && isId(id) ? await oldHistoryById(kit.db, id) : null;
+      if (entry === null && old === null) return c.notFound();
+      const who = await names([entry?.personId ?? old?.personId ?? ""]);
+      const fields =
+        entry !== null ? (
           <dl class="admin-fields">
             {field("Id", short(entry.id))}
             {field("User", who.get(entry.personId) ?? "")}
@@ -2770,6 +2948,35 @@ export const room: Room = {
             {field("Note", entry.note)}
             {field("Created at", adminTime(entry.at))}
           </dl>
+        ) : old !== null ? (
+          <dl class="admin-fields">
+            {field("Id", old.shown)}
+            {field("Action", old.action)}
+            {field("Ip address", old.ip)}
+            {field("Message", old.message)}
+            {field(
+              "Target id",
+              old.linkHref === "" ? old.linkText : <a href={old.linkHref}>{old.linkText}</a>,
+            )}
+            {field("Target type", old.targetType)}
+            {field(
+              "Admin",
+              <a href={`/admin/users/${old.personId}`}>{who.get(old.personId) ?? ""}</a>,
+            )}
+            {field("Created at", adminTime(old.at))}
+            {field("Updated at", adminTime(old.updatedAt))}
+          </dl>
+        ) : null;
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin">Master Admin Area</a>
+          </p>
+          <Note text={c.req.query("note")} />
+          <div class="admin-head">
+            <h1>Show Admin History</h1>
+          </div>
+          {fields}
         </>
       );
       return screen(c, kit, "Show Admin History", body);
@@ -2788,7 +2995,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -2865,7 +3072,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -2931,7 +3138,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="card align-content-around text-center">
@@ -2978,7 +3185,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -3112,7 +3319,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -3296,7 +3503,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Master Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -3487,7 +3694,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Master Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -3620,7 +3827,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Master Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -3747,7 +3954,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Master Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -4220,7 +4427,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -4470,7 +4677,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -5138,7 +5345,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">
@@ -5389,7 +5596,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <Note text={c.req.query("note")} />
           <div class="admin-head">

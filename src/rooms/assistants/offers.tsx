@@ -570,7 +570,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <h1>Conversations</h1>
           <form class="row" method="get" action="/assistants/admin">
@@ -808,7 +808,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           <h1>AI Prompts</h1>
           <p class="row">

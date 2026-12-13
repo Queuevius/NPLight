@@ -652,3 +652,38 @@ for their cities and stuff yet. It was initially made for traditional forms of e
 we realized if someone has an idea for a homeless shelter, women and others SHOULD be able to
 make their own layers to discuss the idea." "A 4th How to should be made "How can this tech give
 marginalized people a voice"." tools/how-tos.ts now holds all four and sets their words when run.
+
+## LNP19 (13 Dec 2026, Claude Opus 5.5): the Master Admin Area of its own, with Admin History
+
+Tony: "when I clicked on master admin, it took me to admin. Did we only build admin so far?
+There's supposed to be a higher master_admin account that lets me see what admins have been
+doing and other high profile stuff for the site."
+
+- /master_admin (the old master_admin_root_path) is its own page again: the old menu (Back to
+  App, AI Conversations, every master admin list in the old order, Webhooks) above the Users
+  list, as the old one opened on Users. One extra menu entry, AI Tutorials, reaches the new
+  tours list (Tony's tutorials exception); the old Tutorials entry opens the pop-ups as before.
+- The account menu shows Master Admin Area (to /master_admin) for master admins, and Admin Area
+  (to /admin) for admins and master admins: on the old site a master admin who was also an admin
+  saw both, and here a master admin can do everything an admin can.
+- The Admin Area keeps the admin links only; the master admin block moved to the new menu.
+  Every master-only page's back-link now says Master Admin Area and goes to /master_admin.
+- Admin History: a master admin opening a person's page (/admin/users/ID, or the old
+  /master_admin/users/NUMBER) sees that person's Admin History under it, as the old master admin
+  user page did: one card a line, the admin's name and what they did, the time, the internet
+  address when known, five a page, newest first. It lists needpedia.org's own admin history and
+  NP Light's admin record together (NP18: everything admins do here is recorded, so admins can't
+  undo or hide it). The old sentence shapes are kept ("as Admin looked at a user profile",
+  "send a message to", "Post doesn't exist anymore"). One old bug is not copied: for a message
+  the old page looked up a message by the receiver's number and named whoever wrote that one;
+  here it names the receiver, as the old code meant.
+- Admin Histories list (/master_admin/admin_histories, the old Administrate list: Id, User,
+  Action, Ip address, Message, 20 a page) and the show page now also open copied old entries
+  (old fields: Id, Action, Ip address, Message, Target id, Target type, Admin, Created at,
+  Updated at); old numbered addresses find them.
+- The copied old entries live in admin_old_histories, add-only like the admin record (the
+  database refuses changes and removals). tools/import-admin-histories.ts copies them, working
+  out each entry's words from the old site when copied; safe to run again, changes no posts.
+- The core admin record gained two reading-only lookups (entry by id, and entries by one admin
+  or everyone), so the show page no longer misses entries older than the last 500.
+- Journey: journeys/master-admin-area.test.ts.

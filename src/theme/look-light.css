@@ -5191,3 +5191,13 @@ body:has(.tour-panel) main {
   margin: var(--space-2) 0 0;
   color: var(--color-muted);
 }
+
+/* The Master Admin Area's own menu, and the cards of an admin's Admin History. */
+.admin-menu {
+  gap: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.admin-history {
+  margin: var(--space-2) 0;
+}

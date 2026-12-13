@@ -129,7 +129,7 @@ test("the master admin User Assistant Documents page works like the old dashboar
     assert.doesNotMatch(page, /A guide to the AI helper, second edition/);
 
     // The master admin area links to the list.
-    page = await open(base, ada, "/admin");
+    page = await open(base, ada, "/master_admin");
     assert.match(page, /href="\/master_admin\/user_assistant_documents"/);
   } finally {
     await db.close();

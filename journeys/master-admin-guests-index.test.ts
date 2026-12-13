@@ -97,7 +97,7 @@ test("the master admin Guests list works like the old master_admin/guests dashbo
     assert.doesNotMatch(page, new RegExp(guestId.slice(0, 8)));
 
     // The master admin area links to the list.
-    page = await open(base, ada, "/admin");
+    page = await open(base, ada, "/master_admin");
     assert.match(page, /href="\/master_admin\/guests"/);
   } finally {
     await db.close();

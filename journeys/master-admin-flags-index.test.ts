@@ -115,7 +115,7 @@ test("the master admin Flags page works like the old site's", async () => {
     assert.match(page, />Pereview</);
 
     // The Master Admin Area links it.
-    page = await open(base, ada, "/admin");
+    page = await open(base, ada, "/master_admin");
     assert.match(page, /href="\/master_admin\/flags">Flags</);
 
     // Flags: newest first, with Id, Reason, User, the eye pop-up and Destroy.

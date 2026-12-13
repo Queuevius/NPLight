@@ -286,11 +286,11 @@ test("the last admin lists work like the old site's", async () => {
       "/admin/post_versions",
       "/admin/post_tokens",
       "/admin/connections",
-      "/admin/questionnaires",
       "/admin/blocked_ips",
       "/admin/users",
     ])
       assert.match(page, new RegExp(`href="${path}"`), path);
+    assert.match(await open(base, ada, "/master_admin"), /href="\/master_admin\/questionnaires"/);
   } finally {
     await db.close();
     await rig.stop();

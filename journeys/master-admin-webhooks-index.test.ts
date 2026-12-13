@@ -79,7 +79,7 @@ test("the master admin Webhook Settings page works like the old site's", async (
     assert.match(page, /value="yes" checked/, "taking in posts starts on");
 
     // The Master Admin Area links it.
-    page = await open(base, ada, "/admin");
+    page = await open(base, ada, "/master_admin");
     assert.match(page, /href="\/master_admin\/webhooks">Webhooks</);
 
     // Save with the box ticked keeps taking in posts on and says so.

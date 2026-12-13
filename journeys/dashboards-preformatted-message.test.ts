@@ -63,7 +63,7 @@ test("master admins keep the Preformatted Messages", async () => {
 
     // Only master admins see the list.
     assert.ok(
-      (await open(base, ada, "/admin")).includes(
+      (await open(base, ada, "/master_admin")).includes(
         'href="/master_admin/preformatted_messages">Preformatted Messages<',
       ),
     );

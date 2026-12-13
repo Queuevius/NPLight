@@ -61,7 +61,9 @@ test("master admins keep the How Tos", async () => {
     assert.ok(await setLevel(db, adaId ?? "", "master_admin"));
 
     // Only master admins see the list.
-    assert.ok((await open(base, ada, "/admin")).includes('href="/master_admin/how_tos">How Tos<'));
+    assert.ok(
+      (await open(base, ada, "/master_admin")).includes('href="/master_admin/how_tos">How Tos<'),
+    );
     assert.equal(
       (await fetch(`${base}/master_admin/how_tos`, { headers: { cookie: cookie(bea) } })).status,
       404,

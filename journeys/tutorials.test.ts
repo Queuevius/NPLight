@@ -61,7 +61,9 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
       >`select person_id from accounts_people where name = 'ada'`
     )[0]?.person_id;
     assert.ok(await setLevel(db, adaId ?? "", "master_admin"));
-    assert.ok((await open(base, ada, "/admin")).includes('href="/admin/tutorials">Tutorials<'));
+    assert.ok(
+      (await open(base, ada, "/master_admin")).includes('href="/admin/tutorials">AI Tutorials<'),
+    );
     assert.ok(
       (await open(base, ada, "/admin/tutorials")).includes("Make one with AI"),
       "admin page",
@@ -224,7 +226,11 @@ test("tutorials pop up once on their page, as on the old site", async () => {
       (await fetch(base + "/onboarding/admin", { headers: { cookie: cookie(bea) } })).status,
       404,
     );
-    assert.ok((await open(base, ada, "/admin")).includes('href="/admin/pop-ups">Pop-ups<'));
+    assert.ok(
+      (await open(base, ada, "/master_admin")).includes(
+        'href="/master_admin/tutorials">Tutorials<',
+      ),
+    );
     assert.ok((await open(base, ada, "/master_admin/tutorials/new")).includes("Create Pop-up"));
 
     let to = await send(base, ada, "/onboarding/admin", {

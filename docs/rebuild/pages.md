@@ -163,13 +163,15 @@ area, top to bottom.
 
 ## Master Admin Area
 
+- master_admin/application/_navigation | /master_admin | done | /admin/master | master-admin-area | Opens on Users, as the old one did, under its own menu
+- dashboards/admin_history | /master_admin/admin_histories | done | /admin/admin-histories | master-admin-area | Old and NP Light records together
 - master_admin/chat_threads/index | /master_admin/chat_threads | done | /assistants/admin | ai-helper | -
 - master_admin/chat_threads/show | /master_admin/chat_threads/:id | done | /assistants/admin/:id | ai-helper | -
 - dashboards/ai_prompt | /master_admin/ai_prompts | done | /assistants/prompts | ai-helper | -
 - master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | done | /assistants/prompts/:id | ai-helper | -
 - dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
 - master_admin/users/index | /master_admin/users | done | /admin/users | master-admin-users-index | -
-- master_admin/users/show | /master_admin/users/:id | done | /admin/users/:id | admin-users-show | -
+- master_admin/users/show | /master_admin/users/:id | done | /admin/users/:id | admin-users-show | Shows Admin History
 - master_admin/posts/index | /master_admin/posts | done | /admin/master-posts | master-admin-posts-index | -
 - master_admin/flags/index | /master_admin/flags | done | /admin/master-flags | master-admin-flags-index | -
 - master_admin/feedbacks/index | /master_admin/feedbacks | done | /admin/feedback | admin-feedbacks-index | same page as admin/feedbacks/index

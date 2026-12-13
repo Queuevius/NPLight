@@ -377,8 +377,9 @@ export function Bar(props: BarInfo) {
               </summary>
               <div class="drop-menu end">
                 {props.admin === "master_admin" ? (
-                  <a href="/admin">Master Admin Area</a>
-                ) : props.admin === "admin" ? (
+                  <a href="/master_admin">Master Admin Area</a>
+                ) : null}
+                {props.admin === "master_admin" || props.admin === "admin" ? (
                   <a href="/admin">Admin Area</a>
                 ) : null}
                 <a href="/posts/feed">{props.name}</a>

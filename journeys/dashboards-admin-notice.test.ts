@@ -121,7 +121,7 @@ test("the master admin Admin Notices page works like the old dashboard", async (
     assert.doesNotMatch(page, /The site is open again\./);
 
     // The master admin area links to the list.
-    page = await open(base, ada, "/admin");
+    page = await open(base, ada, "/master_admin");
     assert.match(page, /href="\/master_admin\/admin_notices"/);
   } finally {
     await db.close();

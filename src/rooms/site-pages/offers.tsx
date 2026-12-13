@@ -318,7 +318,7 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/admin">Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a>
           </p>
           {note === undefined ? null : <p class="notice">{note.slice(0, 200)}</p>}
           <div class="admin-head">
