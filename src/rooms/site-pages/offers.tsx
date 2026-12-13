@@ -420,6 +420,20 @@ export const room: Room = {
       );
     });
 
+    // The old Nuclear Note page (nuclear_note/index): the note from the first setting record in
+    // a yellow box, shown whether or not the note is switched on, as the old page did.
+    router.get("/nuclear-note", async (c) => {
+      const note = (await settings(kit.db))[0]?.nuclear_note ?? "";
+      const body = (
+        <div class="site-page">
+          <div class="alert-box warning" role="alert">
+            {note}
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Needpedia", body, { bare: true });
+    });
+
     for (const [path, heading, words, centred] of PAGES) {
       router.get(`/${path}`, (c) =>
         screen(

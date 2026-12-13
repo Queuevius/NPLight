@@ -533,3 +533,39 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   Destroy on lists with one in their address (post_tokens) failed. Names now use dashes.
 - The three post token pages' old addresses were wrong in the list: the old site opens them as
   /post_tokens/note?id=27 (and debate, question), not /post_tokens/27/note.
+
+## LNP17: the last regular pages, and four old addresses answered
+
+- Note, Question and Debate tokens: the old addresses (/post_tokens/note?id=27, and debate and
+  question) open this copy's token page for the copied token (its ID worked out from the old
+  number; this copy's own IDs work too). A token that is gone shows the old warning, under the
+  heading except on Note, as the old pages did. The old pages needed a sign-in; this copy's
+  token pages never did, so the old addresses don't either.
+- Find a friend (/chat), Search results (/search_results), Your Connections (/connections) and
+  Connection Requests (/connection_requests) are in the messages room. Search results needs a
+  sign-in (the old one broke without one) and leaves out the person searching. Your Connections
+  lists everyone in a shuffled order, 12 a page, as the old one did; its search box sent its
+  words in a way the old site had no address for, so it opens Not Found there and here.
+- The old connection request form (/connection_requests/new) is the Add Friend page already
+  built. An unknown person now goes back to Friends with the old "Something went wrong" notice
+  instead of Not Found (the old page showed an error).
+- Delete on a friend request now lands on Connection Requests with "Connection request has been
+  rejected.", as the old site did (it went to Friend Request while that page didn't exist).
+- Nuclear Note shows the first setting record's note in a yellow box, switched on or not (the old
+  page didn't check the switch).
+- What's New: announcements newest first, each date a link to itself, the type in its colour
+  (new green, update yellow, fix red). The old page marked when a person last read it, for a
+  badge nothing showed; this copy keeps no such mark.
+- Fediverse Inbox: the old page crashed as soon as there were posts (it treated each post as a
+  record with a person), so this copy shows them the way the page was written to: the author,
+  how long ago, the words, View original post. Recent Notifications stays empty: this copy has
+  no "shared a new post" notices.
+- Old addresses now answered: /transactions/award?gig_id= (Award Time Gig), /feedbacks/new (the
+  User Survey), /master_admin/chat_threads/NUMBER and /master_admin/ai_prompts/NUMBER.
+- Not built, on purpose: comments/new (the old file is empty), share/create (the old site never
+  shows it; Share sends you back to the post).
+- Ask first: activities/index and gigs/my_accepted. Both old pages show an error rather than a
+  page (Activities can't draw some kinds of activity; My Gigs' code was switched off), so they
+  wait for the owner to say whether to build them as their code meant.
+- The roadmap's post types are a table again: each kind of post with its example post on
+  needpedia.org and the same post on NP Light, and the form to write one.

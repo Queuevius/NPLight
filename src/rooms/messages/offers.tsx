@@ -8,7 +8,14 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
-import { canInvite, nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
+import {
+  canInvite,
+  everyone,
+  nameOf,
+  peopleMatching,
+  PersonPicture,
+  screen,
+} from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 
 const PER_PAGE = 12;
@@ -552,7 +559,7 @@ type Person = { personId: string; name: string };
 
 // One person's card on the Friends page (profile/_friend_card_details): name, how many
 // connections, then the buttons for how the viewer and they are connected.
-async function friendCard(db: Database, viewerId: string | null, person: Person) {
+async function friendCard(db: Database, viewerId: string | null, person: Person, small = false) {
   const count = (await friendIds(db, person.personId)).length;
   const grey = "button button-grey full";
   let buttons: Child = (
@@ -599,7 +606,7 @@ async function friendCard(db: Database, viewerId: string | null, person: Person)
     }
   }
   return (
-    <div class="friend-card">
+    <div class={small ? "friend-card small" : "friend-card"}>
       <span class="friend-picture">
         <PersonPicture personId={person.personId} />
       </span>
@@ -612,9 +619,37 @@ async function friendCard(db: Database, viewerId: string | null, person: Person)
   );
 }
 
-function Pages(props: { page: number; pages: number; link: (n: number) => string }) {
+function Pages(props: { page: number; pages: number; link: (n: number) => string; near?: number }) {
   const { page, pages, link } = props;
   if (pages <= 1) return null;
+  // The old pager's short form: four pages either side of this one, a gap for the rest.
+  const near = props.near;
+  if (near !== undefined) {
+    const shown = Array.from({ length: pages }, (_, i) => i + 1).filter(
+      (n) => Math.abs(n - page) <= near,
+    );
+    return (
+      <nav class="pager">
+        {page > 1 ? (
+          <>
+            <a href={link(1)}>&laquo; First</a> <a href={link(page - 1)}>&lsaquo; Prev</a>
+          </>
+        ) : null}
+        {(shown[0] ?? 1) > 1 ? <span class="pager-gap">&hellip;</span> : null}
+        {shown.map((n) =>
+          n === page ? <span class="pager-here">{n}</span> : <a href={link(n)}>{n}</a>,
+        )}
+        {(shown[shown.length - 1] ?? pages) < pages ? (
+          <span class="pager-gap">&hellip;</span>
+        ) : null}
+        {page < pages ? (
+          <>
+            <a href={link(page + 1)}>Next &rsaquo;</a> <a href={link(pages)}>Last &raquo;</a>
+          </>
+        ) : null}
+      </nav>
+    );
+  }
   return (
     <nav class="pager">
       {page > 1 ? (
@@ -866,7 +901,12 @@ export const room: Room = {
       if (actor.personId === null || !allowed(actor, "messages.befriend")) return signIn(c);
       const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
       const name = await named(uuid);
-      if (name === null) return c.notFound();
+      if (name === null) {
+        return c.redirect(
+          noted("/messages/friends", "Something went wrong please try again."),
+          303,
+        );
+      }
       const body = (
         <div class="chat-page">
           <form class="card friend-ask" method="post" action="/messages/add">
@@ -966,7 +1006,143 @@ export const room: Room = {
           where id = ${id} and target_id = ${me} and status = 'pending'
         `;
       }
-      return c.redirect(noted("/messages/requests", "Connection request has been rejected."), 303);
+      const done = "Connection request has been rejected.";
+      return c.redirect(noted("/connection_requests", done), 303);
+    });
+
+    // The old Search results page (profile/search_results, at /search_results): everyone but
+    // the signed-in person whose name has the words in it, 12 cards, as Find a friend sends.
+    router.get("/search-results", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "messages.befriend")) return signIn(c);
+      const words = (c.req.query("q[first_name_or_last_name_cont]") ?? "").trim().slice(0, 100);
+      const found = words === "" ? await everyone(kit.db) : await peopleMatching(kit.db, words);
+      const people = found.filter((p) => p.personId !== actor.personId);
+      const page = pageOf(c);
+      const shown = people.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+      const body = (
+        <div class="chat-page">
+          <h1 class="center">
+            <b>Search results</b>
+          </h1>
+          <div class="friend-grid">
+            {await Promise.all(shown.map((p) => friendCard(kit.db, actor.personId, p, true)))}
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Search results", body, { bare: true });
+    });
+
+    // The old Your Connections page (profile/my_connections, at /connections): a search box,
+    // then everyone on the site in a shuffled order, 12 a page. Its search box sent a form the
+    // old site had no address for, so it lands on Not Found here too.
+    router.get("/connections", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const people = (await everyone(kit.db))
+        .map((p) => ({ p, k: Math.random() }))
+        .sort((a, b) => a.k - b.k)
+        .map((x) => x.p);
+      const page = pageOf(c);
+      const pages = Math.max(1, Math.ceil(people.length / PER_PAGE));
+      const shown = people.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+      const body = (
+        <div class="chat-page">
+          <h3 class="center">Your Connections</h3>
+          <form class="friend-search" method="post" action="/search_results">
+            <input
+              name="first_name"
+              type="text"
+              value=""
+              placeholder="Search"
+              aria-label="Search"
+            />
+            <button class="button button-grey" type="submit">
+              GO
+            </button>
+          </form>
+          <div class="friend-grid">
+            {await Promise.all(shown.map((p) => friendCard(kit.db, actor.personId, p)))}
+          </div>
+          <Pages page={page} pages={pages} link={(n) => `/connections?page=${n}`} near={4} />
+        </div>
+      );
+      return screen(c, kit, "Your Connections", body, { bare: true });
+    });
+
+    // The old Connection Requests page (connection_requests/index, at /connection_requests):
+    // the requests waiting for the signed-in person, each a small picture, the asker's name
+    // and Accept and Delete.
+    router.get("/connection-requests", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null || !allowed(actor, "messages.befriend")) return signIn(c);
+      const asks = await kit.db.sql<{ id: string; asker_id: string }[]>`
+        select id, asker_id from messages_requests
+        where target_id = ${me} and status = 'pending'
+        order by at, id
+      `;
+      const note = c.req.query("note");
+      const items: Child[] = [];
+      for (const r of asks) {
+        items.push(
+          <li>
+            <span class="ask-face">
+              <PersonPicture personId={r.asker_id} />
+            </span>
+            <span class="ask-name">
+              <a href={`/feed?uuid=${r.asker_id}`}>{(await nameOf(kit.db, r.asker_id)) ?? ""}</a>
+            </span>
+            <span class="ask-buttons">
+              <PostButton
+                action="/messages/accept"
+                fields={{ request: r.id }}
+                cls="as-link"
+                label="Accept"
+              />
+              <PostButton
+                action="/messages/reject"
+                fields={{ request: r.id }}
+                cls="as-link ask-delete"
+                label="Delete"
+              />
+            </span>
+          </li>,
+        );
+      }
+      const body = (
+        <div class="chat-page">
+          {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
+          <div class="card ask-card">
+            <h6 class="title">Connection Requests</h6>
+            <ul class="ask-list">{items}</ul>
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Connection Requests", body, { bare: true });
+    });
+
+    // The old Find a friend page (home/chat, at /chat): one search box that opens Search
+    // results.
+    router.get("/find-friend", (c) => {
+      const body = (
+        <div class="chat-page">
+          <h2 class="center">
+            <b>Find a friend</b>
+          </h2>
+          <form class="friend-search" method="get" action="/search_results">
+            <input
+              name="q[first_name_or_last_name_cont]"
+              type="text"
+              placeholder="Search"
+              aria-label="Search"
+            />
+            <button class="button button-grey big" type="submit">
+              Go
+            </button>
+          </form>
+        </div>
+      );
+      return screen(c, kit, "Find a friend", body, { bare: true });
     });
 
     // Unfriend: back to their Wall, or with redirect=current, to the person's own.

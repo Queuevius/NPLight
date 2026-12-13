@@ -16,6 +16,7 @@ import {
   statusPage,
   taskFor,
   waiting,
+  type Page,
 } from "./rebuild.ts";
 
 const LIST = readFileSync("docs/rebuild/pages.md", "utf8");
@@ -63,8 +64,8 @@ test("each done page names a journey that tests it, and its old address opens it
 });
 
 test("the next page is the first one to do, and its task carries the rules", () => {
-  const first = waiting(pages)[0];
-  assert.ok(first !== undefined);
+  // Once every page is built, the task is checked on a page set back to "to do".
+  const first = waiting(pages)[0] ?? { ...(pages[0] as Page), status: "to do" };
   assert.equal(first.status, "to do");
   const task = taskFor(first, "/nowhere");
   assert.match(task, /OLD_ADDRESSES/);
@@ -74,7 +75,8 @@ test("the next page is the first one to do, and its task carries the rules", () 
   assert.equal(roomFor("admin/users/index"), "admin");
   assert.equal(roomFor("master_admin/chat_threads/show"), "assistants");
   assert.equal(roomFor("gigs/my_accepted"), "bartering");
-  assert.equal(waiting(pages, "people and profiles")[0]?.area, "People and profiles");
+  const fresh = pages.map((p) => ({ ...p, status: "to do" }));
+  assert.equal(waiting(fresh, "people and profiles")[0]?.area, "People and profiles");
 });
 
 test("the status page counts the list, and notes tasks change only their notes file", () => {
@@ -89,10 +91,11 @@ test("the status page counts the list, and notes tasks change only their notes f
 });
 
 test("an area starting with ! picks every other area", () => {
-  const notAdmin = waiting(pages, "!admin");
+  const fresh = pages.map((p) => ({ ...p, status: "to do" }));
+  const notAdmin = waiting(fresh, "!admin");
   assert.ok(notAdmin.length > 0);
   assert.ok(notAdmin.every((p) => !p.area.toLowerCase().includes("admin")));
-  assert.equal(notAdmin.length + waiting(pages, "admin").length, waiting(pages).length);
+  assert.equal(notAdmin.length + waiting(fresh, "admin").length, waiting(fresh).length);
 });
 
 test("a retry gets the next branch name and is told what the earlier try's check said", () => {
@@ -120,8 +123,12 @@ test("the full roadmap has a row for every page, with links, and each post type"
   assert.ok(html.includes('href="https://l.needpedia.org/posts/179/edit"'));
   assert.ok(html.includes("app/dashboards/comment_dashboard.rb"));
   assert.ok(html.includes("examples/admin.html#comments-list"));
-  for (const t of ["subject", "problem", "idea", "layer"])
+  for (const t of ["subject", "problem", "idea", "layer", "social_media"])
     assert.ok(html.includes(`posts/new?post_type=${t}`), t);
+  for (const n of [179, 197, 298, 125, 618, 183, 34, 311, 434, 43, 45]) {
+    assert.ok(html.includes(`href="https://needpedia.org/posts/${n}"`), `example ${n}`);
+    assert.ok(html.includes(`href="https://l.needpedia.org/posts/${n}"`), `NP Light ${n}`);
+  }
   assert.equal(exampleAddress("/gigs/:id/edit"), "/gigs/2/edit");
   assert.equal(exampleAddress("/admin/users/:id"), null);
 });

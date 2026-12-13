@@ -5,7 +5,7 @@
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Room } from "../../core/room-kit/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { cleanHtml, textOf } from "../../core/post-text/offers.ts";
 import { NoPicture } from "../../theme/offers.tsx";
@@ -651,10 +651,13 @@ export const room: Room = {
     });
 
     // The rest of a gig's buttons are for the person who offered it.
-    const ownGig = async (c: Context): Promise<{ personId: string; gig: Gig } | Response> => {
+    const ownGig = async (
+      c: Context,
+      id = c.req.param("id") ?? "",
+    ): Promise<{ personId: string; gig: Gig } | Response> => {
       const personId = await me(c);
       if (personId === null) return c.redirect("/accounts/sign-in", 303);
-      const gig = await gigById(kit.db, c.req.param("id") ?? "");
+      const gig = await gigById(kit.db, id);
       if (gig === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "bartering.manage-own", { ownerId: gig.person_id, members: [] }))
@@ -750,8 +753,16 @@ export const room: Room = {
       return back(c, to, "Gig Accepted successfully.");
     });
 
-    router.get("/gigs/:id/award", async (c) => {
-      const got = await ownGig(c);
+    router.get("/gigs/:id/award", (c) => awardPage(c, c.req.param("id")));
+
+    // The old address of Award Time Gig, /transactions/award?gig_id= the old number.
+    router.get("/award", (c) => {
+      const id = (c.req.query("gig_id") ?? "").trim().slice(0, 40);
+      return awardPage(c, /^\d+$/.test(id) ? oldSiteId("gig", id) : id);
+    });
+
+    const awardPage = async (c: Context, id: string) => {
+      const got = await ownGig(c, id);
       if (got instanceof Response) return got;
       const { personId, gig } = got;
       const workers = await workersOf(gig.id);
@@ -780,7 +791,7 @@ export const room: Room = {
         </div>
       );
       return page(c, "Award Time Gig", personId, body);
-    });
+    };
 
     router.post("/gigs/:id/award", async (c) => {
       const got = await ownGig(c);

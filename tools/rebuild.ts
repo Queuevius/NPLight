@@ -809,6 +809,7 @@ const EXAMPLES: [RegExp, string][] = [
   [/^\/post_tokens\/debate$/, "/post_tokens/debate?id=33"],
   [/^\/posts\/search_result$/, "/posts/search_result?q=water"],
   [/^\/gigs\/:id/, "/gigs/2"],
+  [/^\/transactions\/award\?gig_id=:id$/, "/transactions/award?gig_id=2"],
   [/:tag/, "water"],
 ];
 
@@ -844,7 +845,21 @@ function adminExample(p: Page): string {
   return `https://nexus.needpedia.org/public/np-rebuild/examples/${file}#${section}-${kind}`;
 }
 
-const POST_TYPES = ["subject", "problem", "idea", "layer", "have", "want", "quick_share"];
+// Each kind of post on needpedia.org, the example post the post types page uses (NP Light keeps
+// the same numbers), and its old post_type for the write form (none for the two older kinds).
+const POST_TYPES: [string, number, string][] = [
+  ["Subject", 179, "subject"],
+  ["Problem", 197, "problem"],
+  ["Idea", 298, "idea"],
+  ["Layer", 125, "layer"],
+  ["Quick Share", 618, "quick_share"],
+  ["Geomaxing", 183, "geomaxing"],
+  ["Social media", 34, "social_media"],
+  ["Have", 311, "have"],
+  ["Want", 434, "want"],
+  ["Area", 43, ""],
+  ["Proposal", 45, ""],
+];
 
 // The full roadmap: every page of the list, by area, each with links to its needpedia.org
 // example, its NP Light page (the same old address with l. in front), and the old code on
@@ -853,11 +868,17 @@ export function roadmapPage(pages: Page[], when: string): string {
   const link = (href: string, text: string): string => `<a href="${esc(href)}">${esc(text)}</a>`;
   const n = (s: string): number => pages.filter((p) => p.status === s).length;
   const areas = [...new Set(pages.map((p) => p.area))];
-  const types = POST_TYPES.map(
-    (t) =>
-      `<li>${esc(t)}: ${link(`https://needpedia.org/posts/new?post_type=${t}`, "needpedia.org")}` +
-      ` | ${link(`https://l.needpedia.org/posts/new?post_type=${t}`, "NP Light")}</li>`,
-  );
+  const types = POST_TYPES.map(([kind, n, t]) => {
+    const write =
+      t === ""
+        ? ""
+        : `${link(`https://needpedia.org/posts/new?post_type=${t}`, "needpedia.org")} | ` +
+          link(`https://l.needpedia.org/posts/new?post_type=${t}`, "NP Light");
+    return (
+      `<tr><td>${esc(kind)}</td><td>${link(`https://needpedia.org/posts/${n}`, `/posts/${n}`)}</td>` +
+      `<td>${link(`https://l.needpedia.org/posts/${n}`, `/posts/${n}`)}</td><td>${write}</td></tr>`
+    );
+  });
   const tables = areas.map((a) => {
     const inArea = pages.filter((p) => p.area === a);
     const admin = /admin/i.test(a);
@@ -903,8 +924,14 @@ export function roadmapPage(pages: Page[], when: string): string {
     "<p>Example links open needpedia.org; NP Light links are the same address with l. in front. " +
       "Pages behind a sign-in need you signed in. Admin pages link to made-up examples, as the " +
       "real ones are private.</p>",
-    `<p>The kinds of post: ${link("post-types.html", "post-types.html")}. Write one of each:</p>`,
-    `<ul>\n${types.join("\n")}\n</ul>`,
+    `<h2>The kinds of post</h2>`,
+    `<p>An example of each, on both sites, and the form to write one. More on each kind: ` +
+      `${link("post-types.html", "post-types.html")}.</p>`,
+    "<table><tr><th>Kind</th><th>Example on needpedia.org</th><th>Same post on NP Light</th>" +
+      "<th>Write one</th></tr>",
+    ...types,
+    "</table>",
+    "<h2>Every page</h2>",
     `<p>Make your own copy: ${link(
       "https://github.com/Queuevius/NPLight/blob/main" + "/docs/make-your-own-instance.md",
       "docs/make-your-own-instance.md",

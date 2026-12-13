@@ -879,6 +879,56 @@ export const room: Room = {
       return screen(c, kit, "Notifications", body, { bare: true });
     });
 
+    // The old What's New page (announcements/index): every announcement, newest first, each
+    // with its date (a link to itself), its coloured type, its name and its words.
+    router.get("/announcements", async (c) => {
+      const list = await announcementsForAdmin(kit.db);
+      const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+      const day = (d: Date) =>
+        `${months[d.getUTCMonth()] ?? ""} ${String(d.getUTCDate()).padStart(2, "0")}`;
+      const tone = (t: string) =>
+        t === "update" ? "text-warning" : t === "fix" ? "text-danger" : "text-success";
+      const titled = (t: string) =>
+        t
+          .replace(/_/g, " ")
+          .trim()
+          .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      // The words as the old simple_format wrote them: a paragraph per blank line.
+      const paragraphs = (words: string) =>
+        words
+          .split(/\r?\n\s*\r?\n/)
+          .filter((x) => x.trim() !== "")
+          .map((para) => (
+            <p>{para.split(/\r?\n/).map((line, i) => (i === 0 ? line : [<br />, line]))}</p>
+          ));
+      const body = (
+        <div class="whats-new">
+          <h1>What's New</h1>
+          <div class="card">
+            {list.map((a, i) => (
+              <>
+                {i === 0 ? null : <hr />}
+                <div class="announcement" id={`announcement_${a.id}`}>
+                  <div class="announcement-day">
+                    <a href={`/announcements#announcement_${a.id}`}>
+                      <strong>{day(a.at)}</strong>
+                    </a>
+                  </div>
+                  <div class="announcement-words">
+                    <strong class={tone(a.type)}>{titled(a.type)}:</strong>{" "}
+                    <strong>{a.name}</strong>
+                    {paragraphs(a.description)}
+                  </div>
+                </div>
+              </>
+            ))}
+            {list.length === 0 ? <div>Exciting stuff coming very soon!</div> : null}
+          </div>
+        </div>
+      );
+      return screen(c, kit, "What's New", body, { bare: true });
+    });
+
     router.post("/track/:postId", async (c) => {
       const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
       if (!isId(postId)) return c.notFound();

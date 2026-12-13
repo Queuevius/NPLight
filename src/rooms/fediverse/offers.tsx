@@ -7,6 +7,7 @@ import type { Room } from "../../core/room-kit/offers.ts";
 import { FEED_PAGE } from "../../core/federation/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
+import { ago } from "../sections/offers.tsx";
 
 // A date as the old feed wrote it: 05-12-2026.
 function dayMonthYear(d: Date): string {
@@ -194,6 +195,74 @@ export const room: Room = {
         </div>
       );
       return screen(c, kit, "Fediverse Feed", body);
+    });
+
+    // The old Fediverse Inbox (federated_posts/index, at /federated_inbox): posts from the people
+    // followed on other servers, newest first, then beside them Recent Notifications (this copy
+    // keeps none of the old "shared a new post" kind, so it says there are none) and Quick
+    // Actions with Follow Someone New.
+    router.get("/inbox", async (c) => {
+      const name = await me(c);
+      if (name === null) return c.redirect("/accounts/sign-in", 303);
+      const page = Math.max(1, Math.min(10000, Number(c.req.query("page")) || 1));
+      const { posts, total } = await kit.fediverse.feed(name, "", page);
+      const pages = Math.max(1, Math.ceil(total / FEED_PAGE));
+      const link = (n: number) => (n > 1 ? `/federated_inbox?page=${n}` : "/federated_inbox");
+      const body = (
+        <div class="fedi-inbox">
+          <div class="fedi-inbox-main">
+            <div class="card">
+              <h1 class="fedi-inbox-title">Fediverse Inbox</h1>
+              <p class="meta fedi-inbox-intro">Posts from people you follow across the Fediverse</p>
+              {posts.length === 0 ? (
+                <div class="center fedi-inbox-none">
+                  <p class="meta">
+                    No federated posts yet. Follow some users on the Fediverse to see their posts
+                    here!
+                  </p>
+                </div>
+              ) : (
+                posts.map((p) => (
+                  <div class="fedi-inbox-post">
+                    <span class="fedi-face">?</span>
+                    <div class="fedi-inbox-body">
+                      <div>
+                        <b>{p.author}</b> <small class="meta">&bull;</small>{" "}
+                        <small class="meta">{ago(p.published)}</small>
+                      </div>
+                      <div class="post-text" dangerouslySetInnerHTML={{ __html: p.content }} />
+                      <a href={p.url} target="_blank" rel="noopener noreferrer">
+                        <small>View original post</small>
+                      </a>
+                    </div>
+                  </div>
+                ))
+              )}
+              {pages <= 1 ? null : (
+                <p class="center fedi-pages">
+                  {page > 1 ? <a href={link(page - 1)}>Prev</a> : null}
+                  {page < pages ? <a href={link(page + 1)}>Next</a> : null}
+                </p>
+              )}
+            </div>
+          </div>
+          <div class="fedi-inbox-side">
+            <div class="card">
+              <h2 class="fedi-inbox-head">Recent Notifications</h2>
+              <p class="meta">
+                <small>No new notifications</small>
+              </p>
+            </div>
+            <div class="card">
+              <h2 class="fedi-inbox-head">Quick Actions</h2>
+              <a class="button button-main full" href="/fediverse">
+                Follow Someone New
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Fediverse Inbox", body, { bare: true });
     });
 
     router.post("/", async (c) => {

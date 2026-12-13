@@ -1,9 +1,10 @@
 // Room 11: Tokens. Notes, Questions and Debates people pin to a post, or to a few words of it.
 // A question collects answers and a debate collects arguments for, against or neither;
 // people vote each one up or down, once.
+import type { Context } from "hono";
 import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, Icon, TextArea } from "../../theme/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
@@ -195,10 +196,37 @@ export const room: Room = {
       return c.redirect(`/tokens/${token.id}`, 303);
     });
 
+    // The old token pages (post_tokens/note, debate and question), at their old addresses with
+    // ?id= the old number (or this copy's ID). A token that is gone shows the old warning.
+    router.get("/old/:kind", async (c) => {
+      const kind = TOKEN_KINDS.find((k) => k === c.req.param("kind"));
+      if (kind === undefined) return c.notFound();
+      const id = (c.req.query("id") ?? "").trim().slice(0, 40);
+      const token = await tokenById(kit.db, /^\d+$/.test(id) ? oldSiteId("token", id) : id);
+      if (token !== null) return tokenPage(c, token);
+      const gone = (
+        <>
+          {kind === "note" ? null : (
+            <h1 class="center">
+              <b>{TOKEN_NAMES[kind]}</b>
+            </h1>
+          )}
+          <div class="alert-box warning center">
+            Content not available, this token or owner of this token was deleted
+          </div>
+        </>
+      );
+      return screen(c, kit, TOKEN_NAMES[kind], gone, { bare: true });
+    });
+
     router.get("/:id", async (c) => {
-      const actor = await actorOf(kit.db, c);
       const token = await tokenById(kit.db, c.req.param("id"));
       if (token === null) return c.notFound();
+      return tokenPage(c, token);
+    });
+
+    const tokenPage = async (c: Context, token: Token) => {
+      const actor = await actorOf(kit.db, c);
       const post = await openPost(kit.db, actor, token.postId, false);
       if (post === null) return c.notFound();
       const replies = await repliesOf(kit.db, token.id, actor.personId);
@@ -314,7 +342,7 @@ export const room: Room = {
         </>
       );
       return screen(c, kit, TOKEN_NAMES[token.kind], body, { bare: true });
-    });
+    };
 
     router.post("/:id/reply", async (c) => {
       const actor = await actorOf(kit.db, c);

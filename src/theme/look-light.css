@@ -4983,3 +4983,138 @@ body:has(.tour-panel) main {
     border-radius: 0;
   }
 }
+
+/* The old What's New page: each announcement's date in a narrow column, its words beside it. */
+.whats-new .card {
+  padding: var(--space-4);
+}
+
+.announcement {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.announcement-day {
+  flex: 0 0 4.5rem;
+  text-align: center;
+}
+
+.announcement-words {
+  flex: 1 1 auto;
+}
+
+/* Search results: the smaller friend cards of the old small friends list. */
+.friend-card.small .friend-picture {
+  inline-size: 160px;
+  block-size: 160px;
+}
+
+.pager-gap {
+  margin-inline: var(--space-1);
+}
+
+/* The old Connection Requests list: a small round picture, the name, then Accept and Delete. */
+.ask-card {
+  padding: 0;
+}
+
+.ask-card .title {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+.ask-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.ask-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+.ask-face img,
+.ask-face .person-picture {
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 100%;
+  overflow: hidden;
+}
+
+.ask-name {
+  flex: 1 1 auto;
+}
+
+.ask-buttons {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.as-link.ask-delete {
+  color: var(--color-muted);
+}
+
+/* The old Fediverse Inbox: the posts on the left, notifications and actions on the right. */
+.fedi-inbox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  max-inline-size: var(--width-page);
+  margin: var(--space-5) auto;
+}
+
+.fedi-inbox .card {
+  padding: var(--space-4);
+  margin-block-end: var(--space-4);
+}
+
+.fedi-inbox-main {
+  flex: 2 1 30rem;
+}
+
+.fedi-inbox-side {
+  flex: 1 1 15rem;
+}
+
+.fedi-inbox-title {
+  font-size: 1.75rem;
+  font-weight: 700;
+}
+
+.fedi-inbox-intro {
+  text-align: start;
+}
+
+.fedi-inbox-head {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+
+.fedi-inbox-none {
+  padding-block: var(--space-5);
+}
+
+.fedi-inbox-post {
+  display: flex;
+  gap: var(--space-3);
+  padding-block-end: var(--space-4);
+  margin-block-end: var(--space-4);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.fedi-face {
+  display: inline-flex;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  block-size: 40px;
+  border-radius: 100%;
+  background: var(--color-muted);
+  color: var(--color-accent-text);
+  font-size: 0.8rem;
+}

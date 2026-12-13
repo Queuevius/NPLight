@@ -39,12 +39,12 @@ area, top to bottom.
 - posts/all_problems | /posts/all_problems | done | /posts/all_problems | all-lists | Not linked from any page on the old site either
 - posts/all_ideas | /posts/all_ideas | done | /posts/all_ideas | all-lists | Not linked from any page on the old site either
 - posts/all_layers | /posts/all_layers | done | /posts/all_layers | all-lists | Not linked from any page on the old site either
-- comments/new | /posts/:id/comments/new | to do | - | - | Comments on post pages are done
-- post_tokens/note | /post_tokens/note | to do | - | - | Opened with ?id= the token
-- post_tokens/debate | /post_tokens/debate | to do | - | - | Opened with ?id= the token
-- post_tokens/question | /post_tokens/question | to do | - | - | Opened with ?id= the token
-- share/create | /shares | to do | - | - | Quick Share itself is done
-- nuclear_note/index | /nuclear_note | to do | - | - | -
+- comments/new | /posts/:id/comments/new | not needed | - | - | The old page is empty; the comment box on a post is done
+- post_tokens/note | /post_tokens/note | done | /tokens/:id | token-old-addresses | Opened with ?id= the token
+- post_tokens/debate | /post_tokens/debate | done | /tokens/:id | token-old-addresses | Opened with ?id= the token
+- post_tokens/question | /post_tokens/question | done | /tokens/:id | token-old-addresses | Opened with ?id= the token
+- share/create | /shares | not needed | - | - | The old site never shows it: Share goes back to the post
+- nuclear_note/index | /nuclear_note | done | /site-pages/nuclear-note | site-extras | -
 
 ## People and profiles
 
@@ -60,11 +60,11 @@ area, top to bottom.
 - profile/note_tokens | /note_tokens | done | /tokens/dropped/note | person-pages | -
 - profile/question_tokens | /question_tokens | done | /tokens/dropped/question | person-pages | -
 - profile/debate_tokens | /debate_tokens | done | /tokens/dropped/debate | person-pages | -
-- profile/search_results | /search_results | to do | - | - | -
-- profile/my_connections | /connections | to do | - | - | -
-- connection_requests/index | /connection_requests | to do | - | - | -
-- connection_requests/new | /connection_requests/new | to do | - | - | -
-- activities/index | /activities | to do | - | - | -
+- profile/search_results | /search_results | done | /messages/search-results | friend-pages | -
+- profile/my_connections | /connections | done | /messages/connections | friend-pages | Its search box leads to Not Found, as on the old site
+- connection_requests/index | /connection_requests | done | /messages/connection-requests | friend-pages | -
+- connection_requests/new | /connection_requests/new | done | /messages/add | friend-pages | -
+- activities/index | /activities | ask first | - | - | The old page shows an error (it can't draw some kinds of activity)
 
 ## Messages, groups, notifications
 
@@ -76,8 +76,8 @@ area, top to bottom.
 - groups/edit | /groups/:id/edit | done | /groups/:id/edit | group-page | -
 - groups/group_notifications | /groups/:id/group_notifications | done | /groups/:id/notifications | group-page | -
 - notifications/index | /notifications | done | /notifications | comments-and-admin-posts | -
-- announcements/index | /announcements | to do | - | - | -
-- federated_posts/index | /federated_inbox | to do | - | - | -
+- announcements/index | /announcements | done | /notifications/announcements | site-extras | No read mark kept (the old one showed nowhere)
+- federated_posts/index | /federated_inbox | done | /fediverse/inbox | site-extras | Recent Notifications stays empty here
 - home/fediverse_feed | /fediverse/feed | done | /fediverse/feed | fediverse-feed | -
 - remote_follows/new | /fediverse | done | /fediverse | fediverse-follow | -
 
@@ -90,8 +90,8 @@ area, top to bottom.
 - gigs/edit | /gigs/:id/edit | done | /bartering/gigs/:id/edit | time-gigs | -
 - gigs/search | /gigs/search | done | /bartering/search | time-gigs | -
 - gigs/search_result | /gigs/search_result | done | /bartering/search-results | time-gigs | -
-- transactions/award | /transactions/award | partly | /bartering/gigs/:id/award | time-gigs | Built; old address not answered
-- gigs/my_accepted | /gigs/my_accepted | to do | - | - | -
+- transactions/award | /transactions/award?gig_id=:id | done | /bartering/gigs/:id/award | time-gigs | Old address answered (LNP17)
+- gigs/my_accepted | /gigs/my_accepted | ask first | - | - | The old page shows an error (its code was switched off)
 - tasks/show | /tasks/:id | done | /task-cards/:id | group-page | -
 - tasks/edit | /tasks/:id/edit | done | /task-cards/:id/edit | group-page | -
 - tasks/new | /tasks/new | partly | - | group-page | New task is a pop-up on the group page
@@ -100,14 +100,14 @@ area, top to bottom.
 
 - home/index | / | partly | /posts | - | Opens the posts page; the old signed-out front page is not built
 - home/chatbot | /ai | done | /assistants | ai-helper | -
-- feedbacks/new | /feedbacks/new | partly | - | survey | Feedback form built; old address not answered
+- feedbacks/new | /feedbacks/new | done | /survey | site-extras | -
 - home/about_us | /about_us | done | /site-pages/about | site-pages | Pictures put in place by tools/site-pictures.ts
 - home/contact_us | /contact_us | done | /site-pages/contact | site-pages | -
 - home/faq | /faq | done | /site-pages/faq | faqs | Questions open and close with the browser's own fold-out
 - home/privacy | /privacy | done | /site-pages/privacy | site-pages | -
 - home/terms | /terms | done | /site-pages/terms | site-pages | -
 - home/careers | /careers | done | /site-pages/careers | site-pages | No VolunteerMatch logo
-- home/chat | /chat | to do | - | - | -
+- home/chat | /chat | done | /messages/find-friend | friend-pages | -
 
 ## Sign-in and accounts
 
@@ -164,9 +164,9 @@ area, top to bottom.
 ## Master Admin Area
 
 - master_admin/chat_threads/index | /master_admin/chat_threads | done | /assistants/admin | ai-helper | -
-- master_admin/chat_threads/show | /master_admin/chat_threads/:id | partly | /assistants/admin/:id | ai-helper | Built; old address not answered
+- master_admin/chat_threads/show | /master_admin/chat_threads/:id | done | /assistants/admin/:id | ai-helper | -
 - dashboards/ai_prompt | /master_admin/ai_prompts | done | /assistants/prompts | ai-helper | -
-- master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | partly | /assistants/prompts/:id | ai-helper | Built; old address not answered
+- master_admin/ai_prompts/show | /master_admin/ai_prompts/:id | done | /assistants/prompts/:id | ai-helper | -
 - dashboards/tutorial | /master_admin/tutorials | done | /onboarding/admin | tutorials | -
 - master_admin/users/index | /master_admin/users | done | /admin/users | master-admin-users-index | -
 - master_admin/users/show | /master_admin/users/:id | done | /admin/users/:id | admin-users-show | -
