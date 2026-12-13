@@ -62,17 +62,49 @@ export async function saveVersion(
   return id;
 }
 
-// The newest edits on the whole site: each saved state of a post but its first, newest first.
+// The newest edits on the whole site: each saved state of a post but its first, newest first,
+// with its title and words and the title and words just before it.
 export async function recentEdits(
   db: Database,
   limit: number,
-): Promise<{ postId: string; personId: string; at: Date }[]> {
-  const rows = await db.sql<{ post_id: string; by_id: string; at: Date }[]>`
-    select v.post_id, v.by_id, v.at from versions_versions v
-    where exists (select 1 from versions_versions e where e.post_id = v.post_id and e.at < v.at)
-    order by v.at desc limit ${limit}
+): Promise<
+  {
+    postId: string;
+    personId: string;
+    at: Date;
+    title: string;
+    body: string;
+    oldTitle: string;
+    oldBody: string;
+  }[]
+> {
+  const rows = await db.sql<
+    {
+      post_id: string;
+      by_id: string;
+      at: Date;
+      title: string;
+      body: string;
+      old_title: string | null;
+      old_body: string | null;
+    }[]
+  >`
+    select * from (
+      select post_id, by_id, at, title, body,
+        lag(title) over (partition by post_id order by at) as old_title,
+        lag(body) over (partition by post_id order by at) as old_body
+      from versions_versions
+    ) v where old_body is not null order by at desc limit ${limit}
   `;
-  return rows.map((r) => ({ postId: r.post_id, personId: r.by_id, at: r.at }));
+  return rows.map((r) => ({
+    postId: r.post_id,
+    personId: r.by_id,
+    at: r.at,
+    title: r.title,
+    body: r.body,
+    oldTitle: r.old_title ?? "",
+    oldBody: r.old_body ?? "",
+  }));
 }
 
 // Every saved state of a post, newest first.

@@ -1450,6 +1450,41 @@ async function commentsOf(
   return { entries, total: top.length, all: rows.length };
 }
 
+// What an edit changed, for the Recent page: the words between the part the old and new text
+// share at the start and the part they share at the end (punctuation set aside when matching),
+// or, when words were only taken out, those, or the new title; with which of these it was.
+function changedWords(
+  oldTitle: string,
+  title: string,
+  oldBody: string,
+  body: string,
+): { label: string; words: string } {
+  const before = textOf(oldBody)
+    .split(/\s+/)
+    .filter((x) => x !== "");
+  const after = textOf(body)
+    .split(/\s+/)
+    .filter((x) => x !== "");
+  const same = (x: string | undefined, y: string | undefined) =>
+    (x ?? "").replace(/[^\p{L}\p{N}]/gu, "") === (y ?? "").replace(/[^\p{L}\p{N}]/gu, "");
+  let start = 0;
+  while (start < before.length && start < after.length && same(before[start], after[start]))
+    start += 1;
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    same(before[before.length - 1 - end], after[after.length - 1 - end])
+  )
+    end += 1;
+  const added = after.slice(start, after.length - end);
+  if (added.length > 0) return { label: "Added", words: added.join(" ") };
+  const taken = before.slice(start, before.length - end);
+  if (taken.length > 0) return { label: "Took out", words: taken.join(" ") };
+  if (oldTitle !== title) return { label: "New title", words: title };
+  return { label: "", words: "" };
+}
+
 // A time as the old Activities page wrote it: 12/08/2026  3:05 PM.
 function activityTime(at: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
@@ -2915,6 +2950,7 @@ export const room: Room = {
         personId: string;
         at: Date;
         what: string;
+        label: string;
         words: string;
         to: string;
       };
@@ -2925,9 +2961,10 @@ export const room: Room = {
           created_at: Date;
           post_type: string;
           parent_id: string | null;
+          body: string;
         }[]
       >`
-        select id, owner_id, created_at, post_type, parent_id from posts_posts p
+        select id, owner_id, created_at, post_type, parent_id, body from posts_posts p
         where deleted_at is null and ${seeable(kit.db, v)}
         order by created_at desc limit 40
       `;
@@ -2955,7 +2992,8 @@ export const room: Room = {
             what: child
               ? `added ${t === "idea" ? "an idea" : `a ${t}`} to`
               : `wrote a new ${TYPE_NAMES[t]}:`,
-            words: "",
+            label: `${TYPE_NAMES[t]} text`,
+            words: r.body,
             to: r.id,
           };
         }),
@@ -2964,6 +3002,7 @@ export const room: Room = {
           personId: r.person_id,
           at: r.at,
           what: r.parent_id === null ? "commented on" : "replied to a comment on",
+          label: r.parent_id === null ? "Comment" : "Reply",
           words: r.body,
           to: `#entry-${r.id}`,
         })),
@@ -2979,18 +3018,27 @@ export const room: Room = {
               : r.kind === "related"
                 ? "added related content to"
                 : "is interested in",
+          label:
+            r.kind === "objective" ? "Objective" : r.kind === "related" ? "Related Content" : "",
           words: r.body,
           to: `#entry-${r.id}`,
         })),
-        ...(await recentEdits(kit.db, 40)).map((r) => ({
-          ...r,
-          what: "edited",
-          words: "",
-          to: "",
-        })),
+        ...(await recentEdits(kit.db, 40)).map((r) => {
+          const changed = changedWords(r.oldTitle, r.title, r.oldBody, r.body);
+          return {
+            postId: r.postId,
+            personId: r.personId,
+            at: r.at,
+            what: "edited",
+            label: changed.label,
+            words: changed.words,
+            to: "",
+          };
+        }),
         ...(await recentShares(kit.db, 40)).map((r) => ({
           ...r,
           what: "shared",
+          label: "",
           words: "",
           to: "",
         })),
@@ -3016,7 +3064,10 @@ export const room: Room = {
               <em>{activityTime(it.at)}</em>
             </div>
             {words === "" ? null : (
-              <p class="recent-words">{words.length > 300 ? `${words.slice(0, 300)}...` : words}</p>
+              <p class="recent-words">
+                {it.label === "" ? null : <b>{it.label}: </b>}
+                {words.length > 300 ? `${words.slice(0, 300)}...` : words}
+              </p>
             )}
           </div>,
         );

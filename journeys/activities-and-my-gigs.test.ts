@@ -88,8 +88,20 @@ test("Activities and My Gigs (accepted) work as their old code meant", async () 
     assert.match(page, /I can help dig/);
     assert.match(page, /<b>ada<\/b> wrote a new Subject: <a href="\/posts\/[0-9a-z]+">Community/);
     assert.match(page, /\d\d\/\d\d\/\d{4} [ \d]\d:\d\d [AP]M/);
-    // Only the new part shows, not the whole post each time.
-    assert.doesNotMatch(page, /Land for growing food/);
+    // Each line shows its new words and which part they are.
+    assert.match(page, /<b>Comment: <\/b>I can help dig/);
+    assert.match(page, /<b>Subject text: <\/b>Land for growing food/);
+
+    // An edit shows the words it added.
+    await send(base, ada, `/posts/${number}/edit`, {
+      type: "subject",
+      title: "Community gardens",
+      body: "<p>Land for growing food. Seeds are free at the library.</p>",
+      tags: "garden",
+    });
+    page = await open(base, ben, "/activities");
+    assert.match(page, /<b>ada<\/b> edited <a href="\/posts\/[0-9a-z]+">Community gardens/);
+    assert.match(page, /<b>Added: <\/b>Seeds are free at the library\./);
 
     // A problem added to the post says so, and leads to the problem.
     const idea = await send(base, ada, "/posts/new", {

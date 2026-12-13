@@ -603,3 +603,8 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   to an objective on, added related content to, is interested in, edited, shared), the post's
   title as a link (to the comment or entry itself where there is one, or to the new post), when,
   and the new words (up to 300 letters). No post words, pictures or buttons.
+- LNP17e, Tony: "can you make it so a bit of text shows with each entry in /activities too? RN I
+  can only see that there's logs of edits. People need to see what someone added or edited, the
+  text itself. From whatever section it's inside of." So each line now shows its words with the
+  part they belong to: Comment, Reply, Objective, Related Content, the new post's text (Subject
+  text, Problem text...), and for an edit, Added (the new words), Took out, or New title.
