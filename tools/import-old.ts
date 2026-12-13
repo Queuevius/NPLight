@@ -53,6 +53,8 @@ function oldPassword(hash: string): string {
 
 const TYPES: Record<string, string> = {
   subject: "subject",
+  // The old name for a Subject: the old site still shows them as Subjects (parent_subject).
+  area: "subject",
   problem: "problem",
   idea: "idea",
   layer: "layer",
@@ -841,7 +843,9 @@ for (const m of await rows(
   add("messages");
 }
 
-// The FAQs page's questions and answers.
+// The FAQs page's questions and answers. Many share one created time; the old site then
+// showed them in the order they were made, so each gets its old number in thousandths.
+const faqTime = (f: Row): Date => new Date((f["created_at"] as Date).getTime() + num(f["id"]));
 for (const f of await rows(
   "faqs",
   () => old`select id, question, answer, created_at, updated_at from faqs order by id`,
@@ -849,8 +853,8 @@ for (const f of await rows(
   await sql`
     insert into site_pages_faqs (id, question, answer, created_at, updated_at)
     values (${idFor("faq", num(f["id"]))}, ${str(f["question"])}, ${cleanHtml(str(f["answer"]))},
-      ${f["created_at"] as Date}, ${f["updated_at"] as Date})
-    on conflict (id) do nothing`;
+      ${faqTime(f)}, ${f["updated_at"] as Date})
+    on conflict (id) do update set created_at = excluded.created_at`;
   add("FAQs");
 }
 

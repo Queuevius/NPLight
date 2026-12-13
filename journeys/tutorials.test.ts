@@ -149,9 +149,9 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     assert.equal(await send(base, bea, "/onboarding/tour/next", {}), "/tutorials?done=1", "Finish");
     assert.ok(!(await open(base, bea, "/groups")).includes("tour-panel"), "tour over");
 
-    // The AI helper makes a tour for Bea; it is hers alone.
+    // The AI helper makes a tour only for Bea (TOUR-ONLY-ME); it is hers alone.
     to = await send(base, bea, "/assistants/send", {
-      body: "Sure. [[TOUR Your Wall]]\n/wall | This is your Wall.\n/pictures | Your pictures.\n[[/TOUR]]",
+      body: "Sure. [[TOUR-ONLY-ME Your Wall]]\n/wall | This is your Wall.\n/pictures | Pics.\n[[/TOUR]]",
       sidebar: "false",
       thread: "",
       post: "",
@@ -179,6 +179,28 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     assert.equal(await send(base, bea, `/onboarding/tours/${start?.[1] ?? ""}/start`, {}), "/wall");
     assert.equal(await send(base, bea, "/onboarding/tour/end", {}), "/tutorials");
     assert.ok(!(await open(base, bea, "/wall")).includes("tour-panel"), "ended");
+
+    // A new helper tour is kept for everyone to reuse, and picking it again makes no new one.
+    to = await send(base, bea, "/assistants/send", {
+      body: "OK. [[TOUR Find groups]]\n/groups | Here are the groups.\n[[/TOUR]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, bea, to.replace("#end", ""));
+    const shared = /tours\/([0-9a-z]{26})\/start" target="_top"/.exec(page)?.[1] ?? "";
+    assert.equal(await send(base, cid, `/onboarding/tours/${shared}/start`, {}), "/groups");
+    await send(base, cid, "/onboarding/tour/end", {});
+    const before = await db.sql`select id from onboarding_tours`;
+    to = await send(base, cid, "/assistants/send", {
+      body: `Here you go. [[USE TOUR ${shared}]]`,
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, cid, to.replace("#end", ""));
+    assert.ok(page.includes(`tours/${shared}/start`), "the saved tour is used again");
+    assert.equal((await db.sql`select id from onboarding_tours`).length, before.length, "none new");
   } finally {
     await db.close();
     await rig.stop();

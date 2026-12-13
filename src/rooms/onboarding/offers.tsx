@@ -115,8 +115,15 @@ export const SITE_PAGES: [string, string][] = [
 ];
 
 // What the AI helper is told about making tours, added to its instructions for signed-in people.
-export function tourHow(): string {
+export function tourHow(saved: { id: string; title: string }[] = []): string {
   const pages = SITE_PAGES.map(([a, d]) => `${a} - ${d}`).join("\n");
+  const kept = saved.map((t) => `${t.id} - ${t.title}`).join("\n");
+  const reuse =
+    kept === ""
+      ? ""
+      : "\nTours already saved (id - title). If one fits what the person asked, don't make a new" +
+        " one: put [[USE TOUR id]] in your answer instead, which costs nothing.\n" +
+        kept;
   return (
     "\n\nYou can make the person a guided tour of Needpedia when they ask how to do something or" +
     " ask for a tutorial. They then move from page to page, and on each page you say that step's" +
@@ -125,8 +132,34 @@ export function tourHow(): string {
     " sentences.\n/another-address | The next step's words.\n[[/TOUR]]\n" +
     `Use at most ${MAX_STEPS} steps, and only these pages (a post's own page is /posts/NUMBER):\n` +
     pages +
-    "\nOutside the tour block, say one short line that the tour is ready to start."
+    "\nOutside the tour block, say one short line that the tour is ready to start." +
+    " A new tour is saved so others can use it later. If it fits only this person, so nobody" +
+    " else would ever use it, start it with [[TOUR-ONLY-ME Title]] instead and it is not kept" +
+    " for others." +
+    reuse
   );
+}
+
+// Tours anyone may start again: the posted ones and those the helper saved for everyone.
+export async function savedTours(db: Database): Promise<{ id: string; title: string }[]> {
+  return await db.sql<{ id: string; title: string }[]>`
+    select id, title from onboarding_tours
+    where listed or (made_by = 'ai' and person_id is null)
+    order by at desc limit 40
+  `;
+}
+
+// A saved tour the helper named with [[USE TOUR id]], and the answer without the mark.
+export async function reusedTour(
+  db: Database,
+  answer: string,
+): Promise<{ id: string; title: string; rest: string } | null> {
+  const m = /\[\[USE TOUR ([0-9a-z]{26})\]\]/.exec(answer);
+  if (m === null) return null;
+  const found = (await savedTours(db)).find((t) => t.id === m[1]);
+  if (found === undefined) return null;
+  const rest = (answer.slice(0, m.index) + answer.slice(m.index + m[0].length)).trim();
+  return { id: found.id, title: found.title, rest };
 }
 
 // Steps from lines of "address | words". Bad lines are left out.
@@ -147,17 +180,18 @@ export function stepsFrom(lines: string): TourStep[] {
 // A tour the AI helper wrote in its answer, and the answer without it; null when it wrote none.
 export function tourFromAnswer(
   answer: string,
-): { title: string; steps: TourStep[]; rest: string } | null {
-  const m = /\[\[TOUR([^\]]*)\]\]([\s\S]*?)\[\[\/TOUR\]\]/.exec(answer);
+): { title: string; steps: TourStep[]; rest: string; onlyMe: boolean } | null {
+  const m = /\[\[TOUR(-ONLY-ME)?([^\]]*)\]\]([\s\S]*?)\[\[\/TOUR\]\]/.exec(answer);
   if (m === null) return null;
-  const steps = stepsFrom(m[2] ?? "");
+  const steps = stepsFrom(m[3] ?? "");
   if (steps.length === 0) return null;
-  const title = (m[1] ?? "").trim().slice(0, 150) || "Your tour";
+  const title = (m[2] ?? "").trim().slice(0, 150) || "Your tour";
   const rest = (answer.slice(0, m.index) + answer.slice(m.index + m[0].length)).trim();
-  return { title, steps, rest };
+  return { title, steps, rest, onlyMe: m[1] !== undefined };
 }
 
-// Saves a tour. A person's own tour (from the AI helper) is unlisted and only theirs.
+// Saves a tour. The AI helper's tours are unlisted: kept for everyone to reuse, or with
+// TOUR-ONLY-ME only for the person who asked.
 export async function makeTour(
   db: Database,
   t: { title: string; steps: TourStep[]; listed: boolean; personId: string | null; madeBy: string },
@@ -581,7 +615,8 @@ export const room: Room = {
       const id = c.req.param("id");
       if (!isId(id)) return c.notFound();
       const ok = await kit.db.sql`
-        select 1 from onboarding_tours where id = ${id} and (listed or person_id = ${me})
+        select 1 from onboarding_tours
+        where id = ${id} and (listed or person_id = ${me} or (made_by = 'ai' and person_id is null))
       `;
       const trying =
         (await may(c)) &&

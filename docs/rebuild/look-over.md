@@ -614,11 +614,32 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
 A program on Tony's computer (lnp18-check.py) opened every finished page that is not an admin
 page at its needpedia.org address on both sites, signed out, and compared the words and buttons.
 Fixed:
+
 - A page that needs an account now says "You need to sign in or sign up before continuing." on
   the Log in page, as the old site's sign-in check did (one rule in src/app.ts for every page).
 - The Search icon shows only for people signed in, as on the old bar.
 - The footer has FAQs again, between Contact Us and About Us.
 - The Fediverse feed sends visitors to Log in, as the old site's sign-in check did first.
-Left as they are: Log in's Remember me, Google and Facebook buttons and the confirmation link,
-the footer's API Docs link (NP Light has no API docs page yet), group pages (redone on purpose,
-LNP9), /ai (LNP's own helper, NP48), Activities and the survey (the old pages show an error).
+  Left as they are: Log in's Remember me, Google and Facebook buttons and the confirmation link,
+  the footer's API Docs link (NP Light has no API docs page yet), group pages (redone on purpose,
+  LNP9), /ai (LNP's own helper, NP48), Activities and the survey (the old pages show an error).
+
+## LNP18b (12 Dec 2026, Claude Opus 5.5): Area posts, FAQ order, How to Section, saved tours
+
+- needpedia.org still has 21 posts of the old type "area" (the old name for a Subject), and its
+  post pages show them as the Subject in the "Subject > Problem" trail. The import now copies
+  them as Subjects, so problems like post 51 show "The human body >" again.
+- The FAQs share one created time, so their order was luck; the import now keeps the old order.
+- How to Section: Tony, on the old four entries: "They weren't very good you can just make some
+  example ones that are better. The first one could be 'How do I activate tutorial mode'? And the
+  answer is basically that the AI on light is able to almost anything, *even translate pages for
+  you, you just have to ask." "This first how to basically establishes that light is meant to be
+  lightning fast by just having the AI do it, in addition to being built to run fast using
+  typescript." tools/how-tos.ts adds three examples (master admins change them at /admin/how-tos).
+- Saved tours, Tony: "when it makes tours for people, it should evaluate if that kind of tour
+  already exists, because if it does, we can save money just using that one again, and if it
+  doesn't, we can save money by saving the new AI generate tour, and having that there for later.
+  If someone asks for something no one else is probably gonna use, the AI can have a note to just
+  not save that one." The helper is shown the saved tours' titles and answers [[USE TOUR id]] to
+  reuse one; a new tour is kept for everyone (unlisted, not on /tutorials); [[TOUR-ONLY-ME ...]]
+  keeps it for the one person.

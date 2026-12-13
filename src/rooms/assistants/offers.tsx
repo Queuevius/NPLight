@@ -17,6 +17,8 @@ import { openPost } from "../posts/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
 import {
   makeTour,
+  reusedTour,
+  savedTours,
   tourContext,
   tourFromAnswer,
   tourHow,
@@ -474,7 +476,7 @@ export const room: Room = {
         (await instructionsFor(kit.db, kind.helper)) +
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
-        (h.personId === null ? "" : tourHow() + tourContext(onTour));
+        (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour));
       let answer = "";
       let written = 0;
       try {
@@ -496,14 +498,18 @@ export const room: Room = {
           `note=${encodeURIComponent("The AI helper did not answer. Please try again.")}`,
         );
       }
-      // A tour in the answer is saved for this person, and shows as a Start tour button.
-      const made = h.personId === null ? null : tourFromAnswer(answer);
-      if (made !== null && h.personId !== null) {
+      // A saved tour the helper picked again costs nothing; a new one is kept for others too,
+      // unless the helper marked it only for this person. Either shows a Start tour button.
+      const again = h.personId === null ? null : await reusedTour(kit.db, answer);
+      const made = h.personId === null || again !== null ? null : tourFromAnswer(answer);
+      if (again !== null) {
+        answer = `${again.rest || `The tour "${again.title}" is ready.`}\n[[start-tour:${again.id}]]`;
+      } else if (made !== null && h.personId !== null) {
         const tourId = await makeTour(kit.db, {
           title: made.title,
           steps: made.steps,
           listed: false,
-          personId: h.personId,
+          personId: made.onlyMe ? h.personId : null,
           madeBy: "ai",
         });
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
