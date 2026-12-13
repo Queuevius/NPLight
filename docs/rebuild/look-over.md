@@ -564,8 +564,12 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   User Survey), /master_admin/chat_threads/NUMBER and /master_admin/ai_prompts/NUMBER.
 - Not built, on purpose: comments/new (the old file is empty), share/create (the old site never
   shows it; Share sends you back to the post).
-- Ask first: activities/index and gigs/my_accepted. Both old pages show an error rather than a
-  page (Activities can't draw some kinds of activity; My Gigs' code was switched off), so they
-  wait for the owner to say whether to build them as their code meant.
+- Activities and My Gigs (accepted): both old pages show an error rather than a page (Activities
+  can't draw some kinds of activity; My Gigs' code was switched off). Tony, 12 Dec 2026: "the
+  way their code was meant to work". Activities, for signed-in people, has the profile sidebar
+  and the 20 newest created, updated, commented on and shared posts, each with Flag, Like and
+  Share. Likes are not listed (this copy keeps no time for them); there is no Delete on an
+  activity (this copy keeps no activity records), and Flag sends no reason. My Gigs lists the
+  gigs the person accepted, under the Time Bank buttons.
 - The roadmap's post types are a table again: each kind of post with its example post on
   needpedia.org and the same post on NP Light, and the form to write one.

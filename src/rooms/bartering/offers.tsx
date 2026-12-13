@@ -291,17 +291,9 @@ export const room: Room = {
       return page(c, "Time Bank", personId, null);
     });
 
-    // My Gigs: the gigs the person offered and the ones they accepted.
-    router.get("/gigs", async (c) => {
-      const personId = await me(c);
-      if (personId === null) return c.redirect("/accounts/sign-in", 303);
-      const gigs = await kit.db.sql<Gig[]>`
-        select * from bartering_gigs where person_id = ${personId}
-        union
-        select g.* from bartering_gigs g join bartering_workers w on w.gig_id = g.id
-          where w.person_id = ${personId}
-        order by created_at
-      `;
+    // The old gigs/_list: each gig with Edit and Delete for the person who offered it, its
+    // title, area tag, author, day, words and amount.
+    const gigItems = async (gigs: Gig[], personId: string): Promise<Child[]> => {
       const items: Child[] = [];
       for (const g of gigs) {
         const mine = g.person_id === personId;
@@ -340,6 +332,21 @@ export const room: Room = {
           </div>,
         );
       }
+      return items;
+    };
+
+    // My Gigs: the gigs the person offered and the ones they accepted.
+    router.get("/gigs", async (c) => {
+      const personId = await me(c);
+      if (personId === null) return c.redirect("/accounts/sign-in", 303);
+      const gigs = await kit.db.sql<Gig[]>`
+        select * from bartering_gigs where person_id = ${personId}
+        union
+        select g.* from bartering_gigs g join bartering_workers w on w.gig_id = g.id
+          where w.person_id = ${personId}
+        order by created_at
+      `;
+      const items = await gigItems(gigs, personId);
       const body = (
         <div class="gig-page">
           <h1 class="center">
@@ -349,6 +356,30 @@ export const room: Room = {
             <h4 class="alert-box warning center">There are no gig created yet</h4>
           ) : null}
           {items}
+        </div>
+      );
+      return page(c, "My Gigs", personId, body);
+    });
+
+    // The old /gigs/my_accepted page, as its code was written to show it (the old page itself
+    // showed an error, its code having been switched off): My Gigs, the gigs the person
+    // accepted to work on.
+    router.get("/gigs/my-accepted", async (c) => {
+      const personId = await me(c);
+      if (personId === null) return c.redirect("/accounts/sign-in", 303);
+      const gigs = await kit.db.sql<Gig[]>`
+        select g.* from bartering_gigs g join bartering_workers w on w.gig_id = g.id
+        where w.person_id = ${personId} order by g.created_at
+      `;
+      const body = (
+        <div class="gig-page">
+          <h1 class="center">
+            <b>My Gigs</b>
+          </h1>
+          {gigs.length === 0 ? (
+            <h4 class="alert-box warning center">You have not accepted any gig yet</h4>
+          ) : null}
+          {await gigItems(gigs, personId)}
         </div>
       );
       return page(c, "My Gigs", personId, body);

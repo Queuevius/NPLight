@@ -267,6 +267,17 @@ export async function sharesOf(
   };
 }
 
+// The newest shares on the whole site: which post, who, when.
+export async function recentShares(
+  db: Database,
+  limit: number,
+): Promise<{ postId: string; personId: string; at: Date }[]> {
+  const rows = await db.sql<{ post_id: string; person_id: string; at: Date }[]>`
+    select post_id, person_id, at from reactions_shares order by at desc limit ${limit}
+  `;
+  return rows.map((r) => ({ postId: r.post_id, personId: r.person_id, at: r.at }));
+}
+
 // The posts one person shared, newest first, as IDs.
 export async function sharedBy(db: Database, personId: string): Promise<string[]> {
   const rows = await db.sql<{ post_id: string }[]>`

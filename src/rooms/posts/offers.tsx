@@ -27,6 +27,7 @@ import {
   PreviousEditions,
   myDeleteAsks,
   forgetVersions,
+  recentEdits,
   saveVersion,
   versionById,
   versionsOf,
@@ -39,6 +40,7 @@ import {
   likedBy,
   myItemFlags,
   pointsOf,
+  recentShares,
   scoreCounts,
   sharedBy,
   sharesOf,
@@ -1445,6 +1447,15 @@ async function commentsOf(
       editedAt: r.edited_at,
     }));
   return { entries, total: top.length, all: rows.length };
+}
+
+// A time as the old Activities page wrote it: 12/08/2026  3:05 PM.
+function activityTime(at: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  const h = at.getUTCHours();
+  const hour = String(h % 12 === 0 ? 12 : h % 12).padStart(2, " ");
+  const day = `${two(at.getUTCMonth() + 1)}/${two(at.getUTCDate())}/${at.getUTCFullYear()}`;
+  return `${day} ${hour}:${two(at.getUTCMinutes())} ${h < 12 ? "AM" : "PM"}`;
 }
 
 // Posts as the old site's post list shows them: heading link, author and day, tags, text,
@@ -2884,6 +2895,130 @@ export const room: Room = {
         return c.redirect(`${wall}#post-${id}`, 303);
       }
       return c.redirect(`/posts/${number}${note}`, 303);
+    });
+
+    // The old Activities page (activities/index, at /activities), as its code was written to
+    // show it (the old page itself showed an error): the profile sidebar, then the 20 newest
+    // things anyone did to a post: created, updated, commented on or shared it. Each shows who,
+    // what and when, the post's words and pictures, Flag, Like and Share with their counts, and
+    // how many comments. This copy keeps no time for likes, so liking is not listed.
+    router.get("/activities", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      const v = viewerOf(actor);
+      const made = await kit.db.sql<{ id: string; owner_id: string; created_at: Date }[]>`
+        select id, owner_id, created_at from posts_posts p
+        where deleted_at is null and ${seeable(kit.db, v)}
+        order by created_at desc limit 20
+      `;
+      const said = await kit.db.sql<{ post_id: string; person_id: string; at: Date }[]>`
+        select post_id, person_id, at from posts_comments
+        where deleted_at is null order by at desc limit 20
+      `;
+      const all = [
+        ...made.map((r) => ({
+          postId: r.id,
+          personId: r.owner_id,
+          at: r.created_at,
+          what: "created",
+        })),
+        ...said.map((r) => ({
+          postId: r.post_id,
+          personId: r.person_id,
+          at: r.at,
+          what: "commented on",
+        })),
+        ...(await recentEdits(kit.db, 20)).map((r) => ({ ...r, what: "updated" })),
+        ...(await recentShares(kit.db, 20)).map((r) => ({ ...r, what: "shared" })),
+      ].sort((a, b) => b.at.getTime() - a.at.getTime());
+      const here = "/activities";
+      const cards: Child[] = [];
+      for (const a of all) {
+        if (cards.length >= 20) break;
+        const [post] = await postsByIds(kit.db, v, [a.postId]);
+        if (post === undefined) continue;
+        const summary = await summaryOf(kit.db, post.id, me);
+        const shares = await sharesOf(kit.db, post.id, me);
+        const comments = await kit.db.sql<{ n: number }[]>`
+          select count(*)::int as n from posts_comments where post_id = ${post.id} and deleted_at is null
+        `;
+        const pictures = await picturesOf(kit.db, post.id);
+        const who = (await nameOf(kit.db, a.personId)) ?? "A user";
+        cards.push(
+          <div class="card activity-card">
+            <div class="activity-head">
+              <h6>
+                {who} {a.what} <a href={`/posts/${post.number}`}>{post.title}</a>
+              </h6>
+              <em>{activityTime(a.at)}</em>
+            </div>
+            <hr />
+            {textOf(post.body).trim() === "" ? "No details provided" : <Body body={post.body} />}
+            <div class="list-post-pictures">
+              {pictures.map((x, i) => (
+                <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
+              ))}
+            </div>
+            <div class="activity-buttons">
+              <form
+                method="post"
+                action={`/reactions/${post.id}/${summary.mine.flagged ? "unflag" : "flag"}`}
+              >
+                <Hidden name="back" value={here} />
+                <button
+                  class={summary.mine.flagged ? "button button-main" : "button button-grey"}
+                  type="submit"
+                  title={summary.mine.flagged ? "Un-Flag this post" : "Flag this post"}
+                >
+                  <Icon name={summary.mine.flagged ? "flag" : "flag-checkered"} label="Flag" />
+                </button>{" "}
+                <span>{summary.flags}</span>
+              </form>
+              <form method="post" action={`/reactions/${post.id}/like`}>
+                <Hidden name="back" value={here} />
+                <button
+                  class={summary.mine.liked ? "button button-main" : "button button-grey"}
+                  type="submit"
+                  title={summary.mine.liked ? "Un-Like this post" : "Like this post"}
+                >
+                  <Icon name="thumbs-up" label="Like" />
+                </button>{" "}
+                <span>{summary.likes}</span>
+              </form>
+              {shares.mine ? (
+                <span>
+                  <span class="button button-main" title="Already Shared by me">
+                    <Icon name="share" label="Shared" />
+                  </span>{" "}
+                  <span>{shares.count}</span>
+                </span>
+              ) : (
+                <form method="post" action={`/reactions/${post.id}/share`}>
+                  <Hidden name="back" value={here} />
+                  <button class="button button-grey" type="submit" title="Share this post">
+                    <Icon name="share" label="Share" />
+                  </button>{" "}
+                  <span>{shares.count}</span>
+                </form>
+              )}
+              <p class="activity-count">{comments[0]?.n ?? 0} comments</p>
+            </div>
+          </div>,
+        );
+      }
+      const name = (await nameOf(kit.db, me)) ?? "";
+      const body = (
+        <div class="social-page">
+          <div class="social-box">
+            <div class="wall-row">
+              {await profileSidebar(kit.db, me, me, "", name)}
+              <div class="wall-main">{cards}</div>
+            </div>
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Activities", body, { bare: true });
     });
 
     // The old site's Wall (profile/wall, its profile page): the Feed, Fediverse and Wall tabs,

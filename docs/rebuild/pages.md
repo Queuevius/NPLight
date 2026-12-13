@@ -64,7 +64,7 @@ area, top to bottom.
 - profile/my_connections | /connections | done | /messages/connections | friend-pages | Its search box leads to Not Found, as on the old site
 - connection_requests/index | /connection_requests | done | /messages/connection-requests | friend-pages | -
 - connection_requests/new | /connection_requests/new | done | /messages/add | friend-pages | -
-- activities/index | /activities | ask first | - | - | The old page shows an error (it can't draw some kinds of activity)
+- activities/index | /activities | done | /posts/activities | activities-and-my-gigs | Built as its code meant (the old page errors); no likes listed
 
 ## Messages, groups, notifications
 
@@ -91,7 +91,7 @@ area, top to bottom.
 - gigs/search | /gigs/search | done | /bartering/search | time-gigs | -
 - gigs/search_result | /gigs/search_result | done | /bartering/search-results | time-gigs | -
 - transactions/award | /transactions/award?gig_id=:id | done | /bartering/gigs/:id/award | time-gigs | Old address answered (LNP17)
-- gigs/my_accepted | /gigs/my_accepted | ask first | - | - | The old page shows an error (its code was switched off)
+- gigs/my_accepted | /gigs/my_accepted | done | /bartering/gigs/my-accepted | activities-and-my-gigs | Built as its code meant (the old page errors)
 - tasks/show | /tasks/:id | done | /task-cards/:id | group-page | -
 - tasks/edit | /tasks/:id/edit | done | /task-cards/:id/edit | group-page | -
 - tasks/new | /tasks/new | partly | - | group-page | New task is a pop-up on the group page
