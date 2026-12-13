@@ -4,7 +4,7 @@
 import type { Context } from "hono";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
@@ -831,6 +831,24 @@ export const room: Room = {
       `;
       await addPictures(id, form);
       return c.redirect(toGroup(groupId, "Task was successfully created."), 303);
+    });
+
+    // The old New task page (tasks/new, at /tasks/new?group= the group's old number or this
+    // copy's ID): New task and the same boxes as the group page's Create New Task pop-up.
+    router.get("/new", async (c) => {
+      const raw = (c.req.query("group") ?? "").trim().slice(0, 40);
+      const groupId = /^\d+$/.test(raw) ? oldSiteId("group", raw) : raw;
+      if ((await groupNames(kit.db, [groupId])).size === 0) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "task-cards.create"))
+        return c.redirect("/accounts/sign-in", 303);
+      const body = (
+        <div class="card task-new-page">
+          <h1 class="center">New task</h1>
+          <NewTaskForm groupId={groupId} />
+        </div>
+      );
+      return screen(c, kit, "New task", body, { bare: true });
     });
 
     // A task's own page (View Details).

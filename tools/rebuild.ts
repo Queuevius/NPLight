@@ -810,6 +810,7 @@ const EXAMPLES: [RegExp, string][] = [
   [/^\/posts\/search_result$/, "/posts/search_result?q=water"],
   [/^\/gigs\/:id/, "/gigs/2"],
   [/^\/transactions\/award\?gig_id=:id$/, "/transactions/award?gig_id=2"],
+  [/^\/tasks\/new\?group=:id$/, "/tasks/new?group=1"],
   [/:tag/, "water"],
 ];
 

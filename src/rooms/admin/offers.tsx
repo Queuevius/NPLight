@@ -6,6 +6,7 @@
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, levelOf, setLevel, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
@@ -6615,3 +6616,15 @@ export const room: Room = {
     });
   },
 };
+
+// The newest button image with this name on the old Home page that has a picture, as the old
+// front page picked it: the address of its picture, or null to use the old built-in button.
+export async function homeButton(db: Database, name: string): Promise<string | null> {
+  const rows = await db.sql<{ id: string }[]>`
+    select id from admin_button_images
+    where name = ${name} and page_name = 'Home' and avatar_key is not null
+    order by created_at desc, id limit 1
+  `;
+  const id = rows[0]?.id;
+  return id === undefined ? null : `/admin/button-images/${id}/avatar`;
+}

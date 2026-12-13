@@ -64,7 +64,7 @@ area, top to bottom.
 - profile/my_connections | /connections | done | /messages/connections | friend-pages | Its search box leads to Not Found, as on the old site
 - connection_requests/index | /connection_requests | done | /messages/connection-requests | friend-pages | -
 - connection_requests/new | /connection_requests/new | done | /messages/add | friend-pages | -
-- activities/index | /activities | done | /posts/activities | activities-and-my-gigs | Built as its code meant (the old page errors); no likes listed
+- activities/index | /activities | done | /posts/activities | activities-and-my-gigs | Built as its code meant (the old page errors); heading Recent
 
 ## Messages, groups, notifications
 
@@ -94,11 +94,11 @@ area, top to bottom.
 - gigs/my_accepted | /gigs/my_accepted | done | /bartering/gigs/my-accepted | activities-and-my-gigs | Built as its code meant (the old page errors)
 - tasks/show | /tasks/:id | done | /task-cards/:id | group-page | -
 - tasks/edit | /tasks/:id/edit | done | /task-cards/:id/edit | group-page | -
-- tasks/new | /tasks/new | partly | - | group-page | New task is a pop-up on the group page
+- tasks/new | /tasks/new?group=:id | done | /task-cards/new | front-page | Also the Create New Task pop-up on the group page
 
 ## Site pages
 
-- home/index | / | partly | /posts | - | Opens the posts page; the old signed-out front page is not built
+- home/index | / | done | /site-pages/home | front-page | No admin notices on it (this copy's notices have no audience)
 - home/chatbot | /ai | done | /assistants | ai-helper | -
 - feedbacks/new | /feedbacks/new | done | /survey | site-extras | -
 - home/about_us | /about_us | done | /site-pages/about | site-pages | Pictures put in place by tools/site-pictures.ts

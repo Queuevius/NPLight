@@ -2781,7 +2781,9 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "posts.create") || actor.personId === null)
         return c.redirect("/accounts/sign-in", 303);
-      const type = asType(c.req.query("type") ?? "subject");
+      // The old site's ?post_type= (quick_share, social_media and the rest) works too.
+      const oldType = Object.entries(OLD_TYPES).find(([, v]) => v === c.req.query("post_type"));
+      const type = asType(c.req.query("type") ?? oldType?.[0] ?? "subject");
       const parent = await openPost(kit.db, actor, c.req.query("parent") ?? "", true);
       const values: FormValues = { title: "", body: "" };
       if (parent !== null && type === "problem") values.subjectId = parent.id;
@@ -2897,11 +2899,12 @@ export const room: Room = {
       return c.redirect(`/posts/${number}${note}`, 303);
     });
 
-    // The old Activities page (activities/index, at /activities), as its code was written to
-    // show it (the old page itself showed an error): the profile sidebar, then the 20 newest
-    // things anyone did to a post: created, updated, commented on or shared it. Each shows who,
-    // what and when, the post's words and pictures, Flag, Like and Share with their counts, and
-    // how many comments. This copy keeps no time for likes, so liking is not listed.
+    // The old Activities page (activities/index, at /activities), as its code was written to show it
+    // (the old page itself showed an error): the profile sidebar, then (under the heading Recent,
+    // Tony's name for it) the 20 newest things anyone did to a post: created, updated, commented on or
+    // shared it. Each shows who, what and when, the post's words and pictures, Flag, Like and Share
+    // with their counts, and how many comments. This copy keeps no time for likes, so liking is not
+    // listed.
     router.get("/activities", async (c) => {
       const actor = await actorOf(kit.db, c);
       const me = actor.personId;
@@ -3013,12 +3016,17 @@ export const room: Room = {
           <div class="social-box">
             <div class="wall-row">
               {await profileSidebar(kit.db, me, me, "", name)}
-              <div class="wall-main">{cards}</div>
+              <div class="wall-main">
+                <h1 class="center">
+                  <b>Recent</b>
+                </h1>
+                {cards}
+              </div>
             </div>
           </div>
         </div>
       );
-      return screen(c, kit, "Activities", body, { bare: true });
+      return screen(c, kit, "Recent", body, { bare: true });
     });
 
     // The old site's Wall (profile/wall, its profile page): the Feed, Fediverse and Wall tabs,

@@ -573,3 +573,20 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   gigs the person accepted, under the Time Bank buttons.
 - The roadmap's post types are a table again: each kind of post with its example post on
   needpedia.org and the same post on NP Light, and the form to write one.
+- Activities is headed Recent, Tony's name for it (12 Dec 2026: "Recent"); the old page had no
+  heading at all.
+
+## LNP17c: the front page and the New task page
+
+- The front page (home/index) opens at / for everyone, as on the old site, and the top bar's
+  Home icon leads to it again (it led to the posts page before). It has the search box (it
+  opens the posts page's search), NEEDPEDIA and its line, the newest Home Video (or the old
+  built-in one), What makes Needpedia different?, the two big buttons (pictures from the admin
+  Button Images named Archive post and Quick post for the Home page, or the old built-in ones,
+  which tools/site-pictures.ts puts in place), and the How to Section, each How To opening to its
+  words. The old front page also showed admin notices for guests, newcomers or everyone; this
+  copy's admin notices keep no "who it is for", so none show here.
+- The write form takes the old ?post_type= (quick_share, social_media and the rest) as well as
+  this copy's ?type=, so the old buttons and the roadmap's links open the right form.
+- New task (tasks/new) has a page of its own at /tasks/new?group= (the old number or this copy's
+  ID), with the same boxes as the group page's Create New Task pop-up.

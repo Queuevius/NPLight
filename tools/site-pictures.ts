@@ -1,5 +1,6 @@
-// Puts the About Us page's pictures (the logo, the founder, the lead engineer and the two AI
-// helpers) in this copy's files, copied from needpedia.org's own code on GitHub. Safe to run again.
+// Puts the site's own pictures in this copy's files: the About Us page's (the logo, the founder,
+// the lead engineer and the two AI helpers) and the front page's two big buttons, copied from
+// needpedia.org's own code on GitHub. Safe to run again.
 // Use: NP_FILES_DIR=... node tools/site-pictures.ts
 import { diskFiles } from "../src/core/adapters/offers.ts";
 
@@ -21,6 +22,8 @@ const PICTURES: [string, string][] = [
   ["engineer", "Murtaza.png"],
   ["lotte", "Lotte_Bergtel-Schleif.png"],
   ["florence", "Florence_Mendheim.png"],
+  ["archive-button", "archive_post_new_button.png"],
+  ["quick-button", "quick_share_post_new_button.png"],
 ];
 const files = diskFiles(dir);
 let copied = 0;
@@ -36,4 +39,4 @@ for (const [name, file] of PICTURES) {
   });
   copied += 1;
 }
-console.log(`About Us pictures: ${copied} of ${PICTURES.length} in place.`);
+console.log(`Site pictures: ${copied} of ${PICTURES.length} in place.`);

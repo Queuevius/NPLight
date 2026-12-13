@@ -503,3 +503,10 @@ export function textsFor(key: string, testRig: boolean, site: string) {
 
 // The words of the old site's About Us, Terms, Privacy and Careers pages (they link outside).
 export { ABOUT_TEXT, CAREERS_TEXT, PRIVACY_TEXT, TERMS_TEXT } from "./site-texts.ts";
+
+// The front page's video: shown in a frame from YouTube, as on the old site, which played its
+// newest Home Video or, with none, this one.
+export const HOME_VIDEO = {
+  embed: "https://www.youtube.com/embed/",
+  fallback: "ac3c5nIkrsc?start=5",
+};

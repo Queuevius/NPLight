@@ -9,8 +9,15 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { toPostHtml } from "../../core/post-text/offers.ts";
 import { Field } from "../../theme/offers.tsx";
 import { PostText, PostTextBox } from "../posts/offers.tsx";
-import { ABOUT_TEXT, CAREERS_TEXT, PRIVACY_TEXT, TERMS_TEXT } from "../../core/adapters/offers.ts";
+import {
+  ABOUT_TEXT,
+  CAREERS_TEXT,
+  HOME_VIDEO,
+  PRIVACY_TEXT,
+  TERMS_TEXT,
+} from "../../core/adapters/offers.ts";
 import { screen } from "../accounts/offers.tsx";
+import { homeButton } from "../admin/offers.tsx";
 
 const CONTACT_TEXT =
   "<p>You can reach us directly at Needpedia@gmail.com or by finding us on Facebook and other " +
@@ -145,7 +152,15 @@ function text(form: Record<string, unknown>, key: string): string {
   return typeof v === "string" ? v : "";
 }
 
-const PICTURES = ["logo", "founder", "engineer", "lotte", "florence"];
+const PICTURES = [
+  "logo",
+  "founder",
+  "engineer",
+  "lotte",
+  "florence",
+  "archive-button",
+  "quick-button",
+];
 
 // The How Tos page's entries, kept here because they are site content like the FAQs. The
 // master admin list in the admin room reads and writes them through these functions.
@@ -418,6 +433,68 @@ export const room: Room = {
         `/master_admin/faqs?note=${encodeURIComponent("Faq was successfully destroyed.")}`,
         303,
       );
+    });
+
+    // The old front page (home/index, at /): a search box, NEEDPEDIA and its line, the newest
+    // Home Video, What makes Needpedia different?, the two big buttons (write a post, or a
+    // Quick Share), and the How to Section, each question opening to its answer.
+    router.get("/home", async (c) => {
+      const videos = await homeVideos(kit.db);
+      const link = videos[videos.length - 1]?.url ?? "";
+      const code = (link.split("?v=")[1] ?? "").split("&")[0] ?? "";
+      const video = HOME_VIDEO.embed + (code === "" ? HOME_VIDEO.fallback : code);
+      const archive =
+        (await homeButton(kit.db, "Archive post")) ?? "/site-pages/picture/archive-button";
+      const quick = (await homeButton(kit.db, "Quick post")) ?? "/site-pages/picture/quick-button";
+      const steps = await howTos(kit.db);
+      const body = (
+        <div class="front-page">
+          <form class="friend-search" method="get" action="/posts">
+            <input name="q" type="text" placeholder="Search" aria-label="Search" />
+            <button class="button button-grey big" type="submit">
+              Go
+            </button>
+          </form>
+          <div class="center front-top">
+            <h1>
+              <b>NEEDPEDIA</b>
+            </h1>
+            <h3>The Wiki for all solutions, to all problems</h3>
+            <iframe
+              class="front-video"
+              src={video}
+              title="Needpedia video"
+              allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+            <h3 class="front-why">What makes Needpedia different?</h3>
+            <p class="front-quote">
+              While people already use the internet to find solutions, search engine algorithms tend
+              to care more about SEO scores and traffic than the quality of the answers themselves.
+              -Needpedia provides a space where you can see all your options side by side, and even
+              see what scientists and other experts had to say about them.
+            </p>
+          </div>
+          <div class="card front-buttons">
+            <a href="/posts/new">
+              <img src={archive} alt="Archive post" />
+            </a>
+            <a href="/posts/new?post_type=quick_share">
+              <img src={quick} alt="Quick share post" />
+            </a>
+          </div>
+          <h3 class="center front-how">How to Section</h3>
+          <div class="card front-steps">
+            {steps.map((h) => (
+              <details class="front-step">
+                <summary>{h.title}</summary>
+                <PostText html={h.body} />
+              </details>
+            ))}
+          </div>
+        </div>
+      );
+      return screen(c, kit, "Needpedia", body, { bare: true });
     });
 
     // The old Nuclear Note page (nuclear_note/index): the note from the first setting record in

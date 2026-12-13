@@ -5144,3 +5144,65 @@ body:has(.tour-panel) main {
 .activity-count {
   margin: 0 0 0 auto;
 }
+
+/* The old front page: search, NEEDPEDIA, the video, the two big buttons, the How to Section. */
+.front-page {
+  max-inline-size: var(--width-page);
+  margin-inline: auto;
+}
+
+.front-top {
+  margin-block-start: var(--space-5);
+}
+
+.front-video {
+  inline-size: 70%;
+  block-size: 400px;
+  border: 0;
+  margin-block-start: var(--space-3);
+}
+
+.front-why {
+  margin-block: var(--space-5) var(--space-4);
+  color: #343a40;
+}
+
+.front-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  max-inline-size: 720px;
+  margin: var(--space-4) auto;
+  padding: var(--space-2);
+}
+
+.front-buttons a {
+  flex: 1 1 15rem;
+}
+
+.front-buttons img {
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.front-how {
+  margin-block: var(--space-4) var(--space-3);
+  color: #343a40;
+}
+
+.front-steps {
+  padding: var(--space-3);
+  margin-block-end: var(--space-5);
+}
+
+.front-step summary {
+  padding: var(--space-3);
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+/* The old New task page: the Create New Task boxes on a page of their own. */
+.task-new-page {
+  max-inline-size: var(--width-page);
+  margin: var(--space-4) auto;
+  padding: var(--space-4);
+}

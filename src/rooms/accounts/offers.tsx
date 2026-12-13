@@ -309,7 +309,7 @@ export function Bar(props: BarInfo) {
   return (
     <ul class="bar">
       <li>
-        <a href="/posts" title="Home">
+        <a href="/" title="Home">
           <Icon name="home" label="Home" size="big" />
         </a>
       </li>
