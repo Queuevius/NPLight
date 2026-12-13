@@ -694,3 +694,24 @@ doing and other high profile stuff for the site."
 - The core admin record gained two reading-only lookups (entry by id, and entries by one admin
   or everyone), so the show page no longer misses entries older than the last 500.
 - Journey: journeys/master-admin-area.test.ts.
+
+## LNP20 (13 Dec 2026, Claude Opus 5.5): final check round 2, the signed-in pages
+
+Tony: "Are we, are we finished with the rebuild?" "First I wanna confirm the rebuild is
+complete, then start making it better."
+
+- Every page in pages.md is done (146) or not needed (10). The check signed in as a master
+  admin on a test copy with the example posts, opened every page at its old address, and
+  compared the words and buttons with the old view code.
+- The old code on GitHub (Queuevius/Needpedia) was checked against the live server's code
+  (REVISION 26563af). Only five view files differ: GitHub has the Translate buttons and the
+  AI helper's post link; live needpedia.org does not have them yet. Everything else matched.
+- Nearly every word the old pages show is also on NP Light, or shows only in a case the test
+  data lacked. What is still missing was already on the feature sheet; the LNP20 part sorts it
+  into one list.
+- Fixed: the Create New Task pop-up and the New task page had no Location part. They now have
+  the old form's Map or Text choice and the City, Region, Country and Postal boxes, as the
+  Edit page already did, and a new task keeps the place (journey: group-page).
+- README.md added, linking the roadmap sheet, pages.md and the feature sheet.
+- tools/examples.ts stops at the first Have post on the test copy, because the stand-in
+  texting there turns the one-time check on. Live has no texting key, so live is not affected.

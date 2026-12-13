@@ -514,6 +514,7 @@ function NewTaskForm(props: { groupId: string }) {
         <input id="task-date" name="check_back_date" type="date" />
         <small class="meta">Optional: Estimated date to check back or when it might be done.</small>
       </div>
+      <LocationField />
       <div class="task-form-end">
         <a class="button button-grey" href="#close">
           Cancel
@@ -522,7 +523,66 @@ function NewTaskForm(props: { groupId: string }) {
           Create Task
         </button>
       </div>
+      <MapScripts />
     </form>
+  );
+}
+
+// The Location part of the old task form (tasks/_form): Map or Text, then the place.
+function LocationField(props: { t?: Task }) {
+  const t = props.t;
+  return (
+    <div class="field task-loc" data-mode="text">
+      <label>Location</label>
+      <div class="task-loc-pick">
+        <label class="button button-plain small">
+          <input
+            type="radio"
+            name="location_mode"
+            value="map"
+            onchange="this.closest('.task-loc').dataset.mode='map'"
+          />{" "}
+          Map
+        </label>
+        <label class="button button-plain small">
+          <input
+            type="radio"
+            name="location_mode"
+            value="text"
+            checked
+            onchange="this.closest('.task-loc').dataset.mode='text'"
+          />{" "}
+          Text
+        </label>
+      </div>
+      <div class="task-loc-map">
+        <Hidden name="lat" value={t === undefined || t.lat === null ? "" : String(t.lat)} />
+        <Hidden name="long" value={t === undefined || t.long === null ? "" : String(t.long)} />
+        <div
+          class="map-box map-box-task"
+          data-map="pick"
+          data-lookup={MAPS.lookup}
+          data-tiles={MAPS.tiles}
+          data-credit={MAPS.credit}
+        ></div>
+      </div>
+      <div class="task-two task-loc-text">
+        <input name="city" value={t?.city ?? ""} placeholder="City or Online" aria-label="City" />
+        <input
+          name="region"
+          value={t?.region ?? ""}
+          placeholder="State / Province / Region"
+          aria-label="Region"
+        />
+        <input name="country" value={t?.country ?? ""} placeholder="Country" aria-label="Country" />
+        <input
+          name="postal_code"
+          value={t?.postal_code ?? ""}
+          placeholder="Postal / Area Code"
+          aria-label="Postal code"
+        />
+      </div>
+    </div>
   );
 }
 
@@ -603,57 +663,7 @@ function EditForm(props: { t: Task; problem?: string }) {
         />
         <small class="meta">Optional: Estimated date to check back or when it might be done.</small>
       </div>
-      <div class="field task-loc" data-mode="text">
-        <label>Location</label>
-        <div class="task-loc-pick">
-          <label class="button button-plain small">
-            <input
-              type="radio"
-              name="location_mode"
-              value="map"
-              onchange="this.closest('.task-loc').dataset.mode='map'"
-            />{" "}
-            Map
-          </label>
-          <label class="button button-plain small">
-            <input
-              type="radio"
-              name="location_mode"
-              value="text"
-              checked
-              onchange="this.closest('.task-loc').dataset.mode='text'"
-            />{" "}
-            Text
-          </label>
-        </div>
-        <div class="task-loc-map">
-          <Hidden name="lat" value={t.lat === null ? "" : String(t.lat)} />
-          <Hidden name="long" value={t.long === null ? "" : String(t.long)} />
-          <div
-            class="map-box map-box-task"
-            data-map="pick"
-            data-lookup={MAPS.lookup}
-            data-tiles={MAPS.tiles}
-            data-credit={MAPS.credit}
-          ></div>
-        </div>
-        <div class="task-two task-loc-text">
-          <input name="city" value={t.city} placeholder="City or Online" aria-label="City" />
-          <input
-            name="region"
-            value={t.region}
-            placeholder="State / Province / Region"
-            aria-label="Region"
-          />
-          <input name="country" value={t.country} placeholder="Country" aria-label="Country" />
-          <input
-            name="postal_code"
-            value={t.postal_code}
-            placeholder="Postal / Area Code"
-            aria-label="Postal code"
-          />
-        </div>
-      </div>
+      <LocationField t={t} />
       <div class="task-form-end">
         <button class="button button-main" type="submit">
           Update Task
@@ -785,6 +795,27 @@ async function mayRun(
   return !actor.throughAssistant && (await runsGroup(db, actor, t.group_id));
 }
 
+// The place from the Location part of a task form: the words in the boxes, and the spot picked
+// on the map (both numbers, or neither).
+function placeFields(form: Record<string, unknown>) {
+  const place = (key: string) => text(form, key).slice(0, 100);
+  const coord = (key: string, most: number) => {
+    const n = Number(text(form, key));
+    return text(form, key) !== "" && Number.isFinite(n) && Math.abs(n) <= most ? n : null;
+  };
+  const lat = coord("lat", 90);
+  const long = coord("long", 540);
+  const both = lat !== null && long !== null;
+  return {
+    city: place("city"),
+    region: place("region"),
+    country: place("country"),
+    postal: place("postal_code"),
+    lat: both ? lat : null,
+    long: both ? long : null,
+  };
+}
+
 export const room: Room = {
   key: "task-cards",
   mount(router, kit) {
@@ -823,11 +854,14 @@ export const room: Room = {
       const f = await readFields(kit, form);
       if (typeof f === "string") return c.redirect(toGroup(groupId, f), 303);
       const id = newId();
+      const at = placeFields(form);
       await kit.db.sql`
         insert into task_cards_tasks
-          (id, group_id, person_id, title, description, skills, priority, hours, check_back_date)
+          (id, group_id, person_id, title, description, skills, priority, hours, check_back_date,
+            city, region, country, postal_code, lat, long)
         values (${id}, ${groupId}, ${actor.personId}, ${f.title}, ${f.description}, ${f.skills},
-          ${f.priority}, ${f.hours}, ${f.checkBack})
+          ${f.priority}, ${f.hours}, ${f.checkBack}, ${at.city}, ${at.region}, ${at.country},
+          ${at.postal}, ${at.lat}, ${at.long})
       `;
       await addPictures(id, form);
       return c.redirect(toGroup(groupId, "Task was successfully created."), 303);
@@ -912,22 +946,13 @@ export const room: Room = {
       const status = (STATUSES as readonly string[]).includes(text(form, "status"))
         ? text(form, "status")
         : t.status;
-      const place = (key: string) => text(form, key).slice(0, 100);
-      // The place picked on the map, as the old form keeps it; empty boxes mean none.
-      const coord = (key: string, most: number) => {
-        const n = Number(text(form, key));
-        return text(form, key) !== "" && Number.isFinite(n) && Math.abs(n) <= most ? n : null;
-      };
-      const lat = coord("lat", 90);
-      const long = coord("long", 540);
+      const at = placeFields(form);
       await kit.db.sql`
         update task_cards_tasks set title = ${f.title}, description = ${f.description},
           skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
-          check_back_date = ${f.checkBack}, status = ${status}, city = ${place("city")},
-          region = ${place("region")}, country = ${place("country")},
-          postal_code = ${place("postal_code")},
-          lat = ${lat === null || long === null ? null : lat},
-          long = ${lat === null || long === null ? null : long}
+          check_back_date = ${f.checkBack}, status = ${status}, city = ${at.city},
+          region = ${at.region}, country = ${at.country}, postal_code = ${at.postal},
+          lat = ${at.lat}, long = ${at.long}
         where id = ${t.id}
       `;
       await addPictures(t.id, form);

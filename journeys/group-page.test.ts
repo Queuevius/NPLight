@@ -216,7 +216,14 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     // a member moves it along, its writer gives it to a member, people comment.
     page = await open(base, cy, groupAt);
     assert.ok(page.includes('href="#new-task"') && page.includes("Create New Task"), "Add New");
+    // The pop-up has the old form's Location part: Map or Text, then City, Region and so on.
+    assert.ok(
+      page.includes('placeholder="City or Online"') && page.includes('placeholder="Country"'),
+      "Location in the Create New Task pop-up",
+    );
     to = await send(base, cy, `/task-cards/new/${gid}`, {
+      city: "Portland",
+      region: "Oregon",
       title: "Pick up trash",
       description: "Along the east bank",
       priority: "Pressing",
@@ -255,6 +262,7 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     await send(base, ada, `/task-cards/${task}/comment`, { body: "On it" });
     page = await open(base, cy, `/task-cards/${task}`);
     assert.ok(page.includes("Back to Group") && page.includes("Posted by ada"), "details page");
+    assert.ok(page.includes("Portland, Oregon"), "the place typed on the new task");
     page = await open(base, cy, `/task-cards/${task}/edit`);
     assert.ok(page.includes("Update Task") && page.includes("Destroy"), "edit page");
     assert.ok(page.includes('data-map="pick"') && page.includes('value="map"'), "Map or Text");

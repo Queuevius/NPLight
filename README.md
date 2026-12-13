@@ -1,0 +1,25 @@
+# NP Light
+
+NP Light is a light, fast copy of Needpedia (needpedia.org), the wiki for ideas: people post
+Subjects, the Problems in them and Ideas for those Problems, and work on them together.
+It runs at https://l.needpedia.org. Put "l." in front of a needpedia.org address and you get
+the same page on NP Light.
+
+## Every page and every post type, at a glance
+
+- The roadmap sheet, with an example of every page and post type on both sites:
+  https://nexus.needpedia.org/public/np-rebuild/roadmap.html
+- The same list in this repo, one line per page: docs/rebuild/pages.md
+- What NP Light has, and what is not the same as needpedia.org yet:
+  https://nexus.needpedia.org/public/np-rebuild/nplight-features.html
+
+## Make your own copy
+
+docs/automate-your-rebuild.md explains how this copy was built page by page, and how you or
+your AI can build your own Needpedia copy in any language. docs/rebuild/look-over.md records
+every choice made along the way.
+
+## Code
+
+TypeScript, Hono and PostgreSQL, organized into rooms (src/rooms): each room owns its own
+tables and talks to other rooms only through their offers. License: MIT.
