@@ -1,4 +1,4 @@
-// The Master Admin Area: its own page at the old address with its own menu, the Admin
+// The Master Admin Area: its own page at the old address listing master admin pages, the Admin
 // Histories list, and the Admin History on an admin's page, with needpedia.org's copied
 // entries and NP Light's own admin record side by side. Checks the page after each step.
 import { test } from "node:test";
@@ -92,10 +92,12 @@ test("the Master Admin Area has its own page, menu and Admin History", async () 
     assert.match(area, /href="\/admin\/users"/);
     assert.doesNotMatch(area, /\/master_admin\/guests/);
 
-    // The Master Admin Area at its old address: its menu, then the Users list.
+    // The Master Admin Area at its old address: what only master admins have, then the rest.
     const master = await open(base, ada, "/master_admin");
     assert.equal(master.status, 200);
-    assert.match(master.text, /Back to App/);
+    assert.match(master.text, /<h1>Master Admin Area<\/h1>/);
+    assert.match(master.text, /Only master admins/);
+    assert.match(master.text, /Also in the Admin Area/);
     for (const href of [
       "/master_admin/admin_histories",
       "/master_admin/settings",
@@ -103,14 +105,10 @@ test("the Master Admin Area has its own page, menu and Admin History", async () 
     ]) {
       assert.ok(master.text.includes(`href="${href}"`), href);
     }
-    assert.match(master.text, /<h1>Users<\/h1>/);
-    assert.match(master.text, /cy@example\.org/);
 
-    // Each menu link opens a page.
-    const links =
-      [...master.text.matchAll(/<nav class="row admin-menu"[\s\S]*?<\/nav>/g)][0]?.[0] ?? "";
-    const hrefs = [...links.matchAll(/href="([^"]+)"/g)].map((m) => m[1] ?? "");
-    assert.ok(hrefs.length > 30);
+    // Each link opens a page.
+    const hrefs = [...master.text.matchAll(/<li>\s*<a href="([^"]+)"/g)].map((m) => m[1] ?? "");
+    assert.ok(hrefs.length > 30, String(hrefs.length));
     for (const href of hrefs) {
       assert.equal((await open(base, ada, href)).status, 200, href);
     }

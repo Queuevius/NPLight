@@ -306,52 +306,107 @@ function SmallTable(props: { rows: { personId: string; text: string }[]; head: s
   );
 }
 
-// The Master Admin Area's own menu, in the old one's order: AI Conversations, then each master
-// admin list as the old menu named it, then Webhooks. Links use the old addresses.
-const MASTER_MENU: [string, string][] = [
-  ["AI Conversations", "/master_admin/chat_threads"],
-  ["Ai Prompts", "/master_admin/ai_prompts"],
-  ["Admin Histories", "/master_admin/admin_histories"],
-  ["Preformatted Messages", "/master_admin/preformatted_messages"],
-  ["How Tos", "/master_admin/how_tos"],
-  ["Impacts", "/master_admin/impacts"],
-  ["Questions", "/master_admin/questions"],
-  ["Questionnaires", "/master_admin/questionnaires"],
-  ["Faqs", "/master_admin/faqs"],
-  ["Home Videos", "/master_admin/home_videos"],
-  ["Admin Notifications", "/master_admin/admin_notifications"],
-  ["Admin Notices", "/master_admin/admin_notices"],
-  ["Announcements", "/master_admin/announcements"],
-  ["Answers", "/master_admin/answers"],
-  ["Comments", "/master_admin/comments"],
-  ["Connections", "/master_admin/connections"],
-  ["Deletions", "/master_admin/deletions"],
-  ["Feedbacks", "/master_admin/feedbacks"],
-  ["Flags", "/master_admin/flags"],
-  ["Gigs", "/master_admin/gigs"],
-  ["Guests", "/master_admin/guests"],
-  ["Notifications", "/master_admin/notifications"],
-  ["Posts", "/master_admin/posts"],
-  ["Post Tokens", "/master_admin/post_tokens"],
-  ["Settings", "/master_admin/settings"],
-  ["Token Ans Debates", "/admin/token_ans_debates"],
-  ["Tutorials", "/master_admin/tutorials"],
-  ["AI Tutorials", "/admin/tutorials"],
-  ["User Assistant Documents", "/master_admin/user_assistant_documents"],
-  ["User Gigs", "/admin/user_gigs"],
-  ["Users", "/master_admin/users"],
-  ["Webhook Configurations", "/master_admin/webhook_configurations"],
-  ["Webhooks", "/master_admin/webhooks"],
+// The Master Admin Area's links: first what only master admins have (on needpedia.org, the
+// master_admin section: the AI helper, the record of what admins did, the site's settings and
+// front page words), then the lists the Admin Area has too. Links use the old addresses.
+const MASTER_ONLY: [string, string, string][] = [
+  ["Admin Histories", "/master_admin/admin_histories", "What every admin did, old site and new."],
+  ["AI Conversations", "/master_admin/chat_threads", "Every chat with the AI helper."],
+  [
+    "AI Histories",
+    "/master_admin/user_ai_histories/show",
+    "One person's chats with the AI helper.",
+  ],
+  [
+    "AI Prompts",
+    "/master_admin/ai_prompts",
+    "The instructions each AI helper is given, every version kept.",
+  ],
+  [
+    "User Assistant Documents",
+    "/master_admin/user_assistant_documents",
+    "The documents the AI helper writes for people.",
+  ],
+  ["Guests", "/master_admin/guests", "The visitors the AI helper saw, and their credits."],
+  [
+    "Settings",
+    "/master_admin/settings",
+    "The site-wide settings: freeze accounts or posts, and the nuclear note.",
+  ],
+  [
+    "Announcements",
+    "/master_admin/announcements",
+    "What is new on the site, shown on the What's New page.",
+  ],
+  ["Admin Notices", "/master_admin/admin_notices", "The notices master admins write."],
+  [
+    "Admin Notifications",
+    "/master_admin/admin_notifications",
+    "Notifications master admins send to everyone.",
+  ],
+  ["Home Videos", "/master_admin/home_videos", "Videos on the front page."],
+  ["FAQs", "/master_admin/faqs", "The questions and answers on the FAQs page."],
+  ["How Tos", "/master_admin/how_tos", "The How to Section entries on the front page."],
+  [
+    "Tutorials",
+    "/admin/tutorials",
+    "Guided tours on /tutorials, written by you or drafted by the AI.",
+  ],
+  [
+    "Pop-ups",
+    "/master_admin/tutorials",
+    "The old site's tutorials: a message that pops up once on one page.",
+  ],
+  [
+    "Preformatted Messages",
+    "/master_admin/preformatted_messages",
+    "Short ready-made messages master admins can reuse.",
+  ],
+  ["Impacts", "/master_admin/impacts", "People's achievements and badges."],
+  ["Questionnaires", "/master_admin/questionnaires", "Sets of survey questions."],
+  ["Questions", "/master_admin/questions", "The survey questions."],
+  ["Deletions", "/master_admin/deletions", "Every deleted post version kept for checking."],
+  ["Webhooks", "/master_admin/webhooks", "Whether this copy takes in posts sent by other copies."],
+  [
+    "Webhook Configurations",
+    "/master_admin/webhook_configurations",
+    "Where this copy sends posts.",
+  ],
 ];
 
-function MasterMenu() {
+const MASTER_SHARED: [string, string, string][] = [
+  [
+    "Users",
+    "/master_admin/users",
+    "Everyone with an account: look, edit, add a new one, or remove.",
+  ],
+  ["Posts", "/master_admin/posts", "Every post, private ones included."],
+  ["Flags", "/master_admin/flags", "What people flagged, with a look at it and a Destroy button."],
+  ["Answers", "/master_admin/answers", "People's answers to the survey questions."],
+  ["Feedbacks", "/master_admin/feedbacks", "What people sent with the Feedback form."],
+  ["Comments", "/master_admin/comments", "Every comment on a post."],
+  ["Connections", "/master_admin/connections", "Who is friends with whom."],
+  ["Gigs", "/master_admin/gigs", "Every Time Bank gig."],
+  ["User Gigs", "/admin/user_gigs", "Who took which gig."],
+  ["Notifications", "/master_admin/notifications", "Every notification people were sent."],
+  ["Post Tokens", "/master_admin/post_tokens", "Notes, questions and debates on posts."],
+  [
+    "Token Ans Debates",
+    "/admin/token_ans_debates",
+    "Answers to questions and arguments in debates.",
+  ],
+];
+
+function MasterList(props: { links: [string, string, string][] }) {
   return (
-    <nav class="row admin-menu" aria-label="Master Admin Area">
-      <a href="/">&larr; Back to App</a>
-      {MASTER_MENU.map(([label, href]) => (
-        <a href={href}>{label}</a>
+    <ul class="post-list">
+      {props.links.map(([label, href, meta]) => (
+        <li>
+          <a href={href}>{label}</a>
+          <div class="meta">{meta}</div>
+        </li>
       ))}
-    </nav>
+    </ul>
   );
 }
 
@@ -2724,15 +2779,21 @@ export const room: Room = {
       return screen(c, kit, "Users", body);
     });
 
-    // The Master Admin Area (the old master_admin root): its own menu, then the Users list, as
-    // the old one opened on Users.
+    // The Master Admin Area (the old master_admin root, Tony's way: like the Admin Area, a list
+    // of what master admins can see and do, the master-admin-only part first).
     router.get("/master", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "admin.master-open")) return c.notFound();
       const body = (
         <>
-          <MasterMenu />
-          {await usersTable(c, actor, "/master_admin")}
+          <p>
+            <a href="/admin">Admin Area</a>
+          </p>
+          <h1>Master Admin Area</h1>
+          <h2>Only master admins</h2>
+          <MasterList links={MASTER_ONLY} />
+          <h2>Also in the Admin Area</h2>
+          <MasterList links={MASTER_SHARED} />
         </>
       );
       return screen(c, kit, "Master Admin Area", body);

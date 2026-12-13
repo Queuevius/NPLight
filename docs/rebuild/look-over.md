@@ -659,14 +659,21 @@ Tony: "when I clicked on master admin, it took me to admin. Did we only build ad
 There's supposed to be a higher master_admin account that lets me see what admins have been
 doing and other high profile stuff for the site."
 
-- /master_admin (the old master_admin_root_path) is its own page again: the old menu (Back to
-  App, AI Conversations, every master admin list in the old order, Webhooks) above the Users
-  list, as the old one opened on Users. One extra menu entry, AI Tutorials, reaches the new
-  tours list (Tony's tutorials exception); the old Tutorials entry opens the pop-ups as before.
+- /master_admin (the old master_admin_root_path) is its own page again. The old one opened on
+  the Users list under a menu; Tony, on seeing that: "https://l.needpedia.org/master_admin shows
+  me users, which I can already see in https://l.needpedia.org/admin/users" "Master admin is
+  supposed to have a bunch of stuff kinda like the admin section." So it is laid out like the
+  Admin Area: "Only master admins" (what needpedia.org kept in its master_admin section: the AI
+  helper's chats, prompts, histories, documents and guests, Admin Histories, Settings, the front
+  page and FAQ words, announcements, notices, survey questions, tutorials, webhooks), then "Also
+  in the Admin Area" (Users, Posts with private ones, Flags and the other shared lists).
+  needpedia.org's split: admins (needpedia.org/admin) moderate: posts, flags, deletion requests,
+  users, comments, banned terms, blocked addresses, email wording, groups, gigs, invitations.
+  Master admins run the site: everything above, and an admin record of what admins did.
 - The account menu shows Master Admin Area (to /master_admin) for master admins, and Admin Area
   (to /admin) for admins and master admins: on the old site a master admin who was also an admin
   saw both, and here a master admin can do everything an admin can.
-- The Admin Area keeps the admin links only; the master admin block moved to the new menu.
+- The Admin Area keeps the admin links only; the master admin block moved to the new page.
   Every master-only page's back-link now says Master Admin Area and goes to /master_admin.
 - Admin History: a master admin opening a person's page (/admin/users/ID, or the old
   /master_admin/users/NUMBER) sees that person's Admin History under it, as the old master admin

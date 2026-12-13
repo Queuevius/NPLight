@@ -62,7 +62,7 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     )[0]?.person_id;
     assert.ok(await setLevel(db, adaId ?? "", "master_admin"));
     assert.ok(
-      (await open(base, ada, "/master_admin")).includes('href="/admin/tutorials">AI Tutorials<'),
+      (await open(base, ada, "/master_admin")).includes('href="/admin/tutorials">Tutorials<'),
     );
     assert.ok(
       (await open(base, ada, "/admin/tutorials")).includes("Make one with AI"),
@@ -227,9 +227,7 @@ test("tutorials pop up once on their page, as on the old site", async () => {
       404,
     );
     assert.ok(
-      (await open(base, ada, "/master_admin")).includes(
-        'href="/master_admin/tutorials">Tutorials<',
-      ),
+      (await open(base, ada, "/master_admin")).includes('href="/master_admin/tutorials">Pop-ups<'),
     );
     assert.ok((await open(base, ada, "/master_admin/tutorials/new")).includes("Create Pop-up"));
 
