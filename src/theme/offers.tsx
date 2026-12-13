@@ -78,6 +78,9 @@ export function Page(props: {
               <a href="/contact_us">Contact Us</a>
             </li>
             <li>
+              <a href="/faq">FAQs</a>
+            </li>
+            <li>
               <a href="/about_us">About Us</a>
             </li>
             <li>

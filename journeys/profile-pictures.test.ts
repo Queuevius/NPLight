@@ -134,7 +134,10 @@ test("profile pictures work like the old site's", async () => {
 
     // Signed out, nothing is kept.
     const nobody: Person = { jar: new Map() };
-    assert.equal(await upload(base, nobody, DOT, "image/png"), "/accounts/sign-in");
+    assert.match(
+      (await upload(base, nobody, DOT, "image/png")) ?? "",
+      /^\/accounts\/sign-in(\?|$)/,
+    );
 
     // Her picture on the friend pages and in a conversation with Ben.
     await send(base, ben, "/messages/add", { to: adaId, message: "hi" });

@@ -608,3 +608,17 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   text itself. From whatever section it's inside of." So each line now shows its words with the
   part they belong to: Comment, Reply, Objective, Related Content, the new post's text (Subject
   text, Problem text...), and for an edit, Added (the new words), Took out, or New title.
+
+## LNP18 (12 Dec 2026, Claude Opus 5.5): the final check, first round
+
+A program on Tony's computer (lnp18-check.py) opened every finished page that is not an admin
+page at its needpedia.org address on both sites, signed out, and compared the words and buttons.
+Fixed:
+- A page that needs an account now says "You need to sign in or sign up before continuing." on
+  the Log in page, as the old site's sign-in check did (one rule in src/app.ts for every page).
+- The Search icon shows only for people signed in, as on the old bar.
+- The footer has FAQs again, between Contact Us and About Us.
+- The Fediverse feed sends visitors to Log in, as the old site's sign-in check did first.
+Left as they are: Log in's Remember me, Google and Facebook buttons and the confirmation link,
+the footer's API Docs link (NP Light has no API docs page yet), group pages (redone on purpose,
+LNP9), /ai (LNP's own helper, NP48), Activities and the survey (the old pages show an error).

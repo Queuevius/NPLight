@@ -110,7 +110,7 @@ test("the About page works like the old site's", async () => {
     // Signed out: sign in first.
     const nobody: Person = { jar: new Map() };
     to = await send(base, nobody, "/accounts/about", { about: "x", location: "y" });
-    assert.equal(to, "/accounts/sign-in");
+    assert.match(to ?? "", /^\/accounts\/sign-in(\?|$)/);
     assert.equal((await fetch(`${base}/accounts/about?uuid=nobody`)).status, 404);
   } finally {
     await db.close();

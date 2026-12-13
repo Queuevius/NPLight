@@ -41,8 +41,16 @@ function knownRooms(): string[] {
   return list.rooms.map((room) => room.key);
 }
 
+const NEED_ACCOUNT = "You need to sign in or sign up before continuing.";
+
 export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOMS): Hono {
   const app = new Hono();
+  // As on needpedia.org: a page that needs an account says so when it sends a visitor to log in.
+  app.use("*", async (c, next) => {
+    await next();
+    if (c.res.headers.get("location") !== "/accounts/sign-in") return;
+    c.res.headers.set("location", `/accounts/sign-in?note=${encodeURIComponent(NEED_ACCOUNT)}`);
+  });
   const secure = new URL(settings.publicUrl).protocol === "https:";
   const auth = createAuth(db, { secure });
   answerOldAddresses(app, db);

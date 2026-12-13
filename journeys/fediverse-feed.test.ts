@@ -97,7 +97,7 @@ test("the Fediverse Feed works like the old site's", async () => {
   const bHost = new URL(b).host;
   try {
     const visitor = await fetch(`${a}/fediverse/feed`, { redirect: "manual" });
-    assert.match(visitor.headers.get("location") ?? "", /sign%20in%20to%20view%20the%20Fediverse/);
+    assert.match(visitor.headers.get("location") ?? "", /^\/accounts\/sign-in\?note=/);
 
     const anna = await join(a, "anna");
     await join(b, "bob");

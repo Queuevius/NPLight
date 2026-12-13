@@ -188,7 +188,7 @@ test("friends, Block and messages work like the old site's", async () => {
 
     // Visitors are sent to sign in.
     const visitor = await fetch(`${base}/messages`, { redirect: "manual" });
-    assert.equal(visitor.headers.get("location"), "/accounts/sign-in");
+    assert.match(visitor.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
   } finally {
     await db.close();
     await rig.stop();

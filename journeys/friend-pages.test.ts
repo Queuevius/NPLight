@@ -84,7 +84,7 @@ test("Find a friend, Search results, Your Connections and Connection Requests wo
     assert.match(page, />cat</);
     assert.doesNotMatch(page, /href="\/posts\/wall\?uuid=[^"]+">ada</);
     let r = await fetch(`${base}/search_results`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
 
     // Your Connections: everyone, with Add Friend for a visitor; its box posts to an address
     // the old site never answered.

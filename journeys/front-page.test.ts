@@ -95,9 +95,22 @@ test("the front page and the New task page work like the old site's", async () =
     assert.match(page, new RegExp(`action="/task-cards/new/${gid}"`));
     assert.match(page, /Task Title/);
     const r = await fetch(`${base}/tasks/new?group=${gid}`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
     const none = await fetch(`${base}/tasks/new?group=999`, { headers: { cookie: cookie(ada) } });
     assert.equal(none.status, 404);
+    // LNP18 final check: as on needpedia.org, visitors get no search in the bar, the footer
+    // has FAQs, and a page that needs an account says so on the way to Log in.
+    const out = await (await fetch(`${base}/about_us`)).text();
+    assert.doesNotMatch(out, /<summary title="Search">/);
+    assert.match(out, /<a href="\/faq">FAQs<\/a>/);
+    assert.match(await open(base, ada, "/about_us"), /<summary title="Search">/);
+    const feed = await fetch(`${base}/fediverse/feed`, { redirect: "manual" });
+    const to = feed.headers.get("location") ?? "";
+    assert.match(to, /^\/accounts\/sign-in\?note=You%20need%20to%20sign%20in/);
+    assert.match(
+      await (await fetch(base + to)).text(),
+      /You need to sign in or sign up before continuing/,
+    );
   } finally {
     await db.close();
     await rig.stop();

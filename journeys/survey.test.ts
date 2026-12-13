@@ -57,7 +57,11 @@ test("the User Survey works like the old site's", async () => {
       ('p0000000000000000000000001', 'q0000000000000000000000001', 'Easy'),
       ('p0000000000000000000000002', 'q0000000000000000000000001', 'Hard')`;
     const visitor = await fetch(`${base}/survey`, { redirect: "manual" });
-    assert.equal(visitor.headers.get("location"), "/accounts/sign-in", "signed-in people only");
+    assert.match(
+      visitor.headers.get("location") ?? "",
+      /^\/accounts\/sign-in(\?|$)/,
+      "signed-in people only",
+    );
     const ada = await join(base, "ada");
     const page = await open(base, ada, "/survey");
     assert.ok(page.includes("User Survey"), "heading");

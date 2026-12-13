@@ -82,7 +82,7 @@ test("Nuclear Note, What's New and the Fediverse Inbox work like the old site's"
 
     // Fediverse Inbox: sign in first, then the empty inbox and Follow Someone New.
     let r = await fetch(`${base}/federated_inbox`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
     page = await open(base, ada, "/federated_inbox");
     assert.match(page, /Fediverse Inbox/);
     assert.match(page, /Posts from people you follow across the Fediverse/);
@@ -93,7 +93,7 @@ test("Nuclear Note, What's New and the Fediverse Inbox work like the old site's"
 
     // Award Time Gig at its old address (a gig that is not there), and the feedback form.
     r = await fetch(`${base}/transactions/award?gig_id=12`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
     r = await fetch(`${base}/transactions/award?gig_id=12`, {
       redirect: "manual",
       headers: { cookie: cookie(ada) },

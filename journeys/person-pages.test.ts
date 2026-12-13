@@ -189,7 +189,7 @@ test("the old profile list pages work like the old site's", async () => {
 
     // Signed out: sign in first.
     const r = await fetch(`${base}/tracking`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
   } finally {
     await db.close();
     await rig.stop();

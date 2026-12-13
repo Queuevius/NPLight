@@ -56,7 +56,11 @@ test("the Time Bank and Time Gigs work like the old site's", async () => {
   const db = openDatabase(rig.a.databaseUrl);
   try {
     const visitor = await fetch(`${base}/bartering`, { redirect: "manual" });
-    assert.equal(visitor.headers.get("location"), "/accounts/sign-in", "signed-in people only");
+    assert.match(
+      visitor.headers.get("location") ?? "",
+      /^\/accounts\/sign-in(\?|$)/,
+      "signed-in people only",
+    );
 
     const ann = await join(base, "ann");
     const ben = await join(base, "ben");

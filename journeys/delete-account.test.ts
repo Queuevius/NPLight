@@ -100,7 +100,7 @@ test("Delete account keeps wiki posts and removes the rest", async () => {
     assert.match(page, /class="button button-main" href="\/users\/edit"/);
 
     to = await send(base, ada, "/accounts/delete", {});
-    assert.equal(to, "/accounts/sign-in");
+    assert.match(to ?? "", /^\/accounts\/sign-in(\?|$)/);
 
     // The Subject stays, by "Deleted account"; the Have post is gone.
     page = await open(base, ben, `/posts/${subject}`);

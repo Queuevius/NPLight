@@ -53,7 +53,11 @@ test("following someone on another server works like the old site's", async () =
   const bHost = new URL(b).host;
   try {
     const visitor = await fetch(`${a}/fediverse`, { redirect: "manual" });
-    assert.equal(visitor.headers.get("location"), "/accounts/sign-in", "signed-in people only");
+    assert.match(
+      visitor.headers.get("location") ?? "",
+      /^\/accounts\/sign-in(\?|$)/,
+      "signed-in people only",
+    );
 
     const anna = await join(a, "anna");
     await join(b, "bob");

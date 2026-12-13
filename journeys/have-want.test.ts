@@ -141,7 +141,7 @@ test("Have and Want pages work like the old site's", async () => {
 
     // Signed out with no person named: sign in first.
     const out = await fetch(`${base}/posts/want`, { redirect: "manual" });
-    assert.equal(out.headers.get("location"), "/accounts/sign-in");
+    assert.match(out.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
   } finally {
     await db.close();
     await rig.stop();

@@ -154,7 +154,7 @@ test("the Settings page keeps each person's notice choices", async () => {
 
     // Signed out: sign in first.
     const r = await fetch(`${base}/users/edit`, { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
   } finally {
     await db.close();
     await rig.stop();

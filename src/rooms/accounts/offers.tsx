@@ -301,9 +301,9 @@ function MapLink() {
   );
 }
 
-// The white bar of icons along the top of every page, as on needpedia.org: home, search,
-// notifications, groups, and a menu for the account. People in groups pick who they speak
-// for at the end of the bar.
+// The white bar of icons along the top of every page, as on needpedia.org: home, search (for
+// people signed in, as there), notifications, groups, and a menu for the account. People in
+// groups pick who they speak for at the end of the bar.
 export function Bar(props: BarInfo) {
   const groups = props.groups ?? [];
   return (
@@ -313,21 +313,23 @@ export function Bar(props: BarInfo) {
           <Icon name="home" label="Home" size="big" />
         </a>
       </li>
-      <li>
-        <details class="drop">
-          <summary title="Search">
-            <Icon name="search" label="Search" size="big" />
-          </summary>
-          <div class="drop-menu">
-            <form class="search" method="get" action="/posts">
-              <input name="q" type="search" placeholder="Search or #tag" aria-label="Search" />
-              <button class="button button-plain small" type="submit" title="Search">
-                Go
-              </button>
-            </form>
-          </div>
-        </details>
-      </li>
+      {props.name === null ? null : (
+        <li>
+          <details class="drop">
+            <summary title="Search">
+              <Icon name="search" label="Search" size="big" />
+            </summary>
+            <div class="drop-menu">
+              <form class="search" method="get" action="/posts">
+                <input name="q" type="search" placeholder="Search or #tag" aria-label="Search" />
+                <button class="button button-plain small" type="submit" title="Search">
+                  Go
+                </button>
+              </form>
+            </div>
+          </details>
+        </li>
+      )}
       {props.name === null ? (
         <>
           <li>

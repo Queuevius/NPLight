@@ -101,10 +101,7 @@ export const room: Room = {
 
     router.get("/feed", async (c) => {
       const name = await me(c);
-      if (name === null) {
-        const note = "You need to sign in to view the Fediverse feed";
-        return c.redirect(`/posts?note=${encodeURIComponent(note)}`, 303);
-      }
+      if (name === null) return c.redirect("/accounts/sign-in", 303);
       const search = (c.req.query("search") ?? "").trim().slice(0, 200);
       const page = Math.max(1, Math.min(10000, Number(c.req.query("page")) || 1));
       const { posts, total } = await kit.fediverse.feed(name, search, page);

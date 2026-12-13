@@ -61,7 +61,7 @@ test("Activities and My Gigs (accepted) work as their old code meant", async () 
 
     // Activities: sign in first.
     let r = await fetch(base + "/activities", { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
 
     // Ada writes a post; Ben comments on it and shares it.
     const to = await send(base, ada, "/posts/new", {
@@ -128,7 +128,7 @@ test("Activities and My Gigs (accepted) work as their old code meant", async () 
     assert.match(page, /href="\/bartering\/gigs\/gigone"[^>]*>\s*Fix a bike/);
     assert.match(page, /Author: ben/);
     r = await fetch(base + "/gigs/my_accepted", { redirect: "manual" });
-    assert.equal(r.headers.get("location"), "/accounts/sign-in");
+    assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
   } finally {
     await db.close();
     await rig.stop();
