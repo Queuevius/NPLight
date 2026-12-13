@@ -643,3 +643,12 @@ Fixed:
   not save that one." The helper is shown the saved tours' titles and answers [[USE TOUR id]] to
   reuse one; a new tour is kept for everyone (unlisted, not on /tutorials); [[TOUR-ONLY-ME ...]]
   keeps it for the one person.
+
+## LNP18c (12 Dec 2026): How to Section in Tony's words
+
+Tony gave the first entry's words himself, and on the others: "The layer system doesn't even
+mention that it can be used by women, POC, and others to give their input on ideas people have
+for their cities and stuff yet. It was initially made for traditional forms of experts, but then
+we realized if someone has an idea for a homeless shelter, women and others SHOULD be able to
+make their own layers to discuss the idea." "A 4th How to should be made "How can this tech give
+marginalized people a voice"." tools/how-tos.ts now holds all four and sets their words when run.
