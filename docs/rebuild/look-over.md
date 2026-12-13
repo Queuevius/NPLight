@@ -590,3 +590,16 @@ adding. File: src/rooms/admin/offers.tsx, src/rooms/site-pages/offers.tsx, src/o
   this copy's ?type=, so the old buttons and the roadmap's links open the right form.
 - New task (tasks/new) has a page of its own at /tasks/new?group= (the old number or this copy's
   ID), with the same boxes as the group page's Create New Task pop-up.
+
+## LNP17d: Recent shows only the new part
+
+- Tony, 12 Dec 2026, on Recent showing the same post again and again: "we could make this
+  section just show what someone added, any context like them replying to something or writing
+  on an objective, and link to the post. -Ideally one that takes them to that part of the page,
+  the new comment or other activity. Then you don't have to see each post's entire thing, just
+  the new part."
+- So Recent lists the 40 newest things done on the site, one line each: who, what (wrote a new
+  Subject, added a problem or an idea to, commented on, replied to a comment on, wrote or replied
+  to an objective on, added related content to, is interested in, edited, shared), the post's
+  title as a link (to the comment or entry itself where there is one, or to the new post), when,
+  and the new words (up to 300 letters). No post words, pictures or buttons.

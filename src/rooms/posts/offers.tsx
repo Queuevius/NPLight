@@ -56,6 +56,7 @@ import {
   Thread,
   AddForm,
   blockedAt,
+  recentEntries,
   sectionsOf,
   type Entry,
 } from "../sections/offers.tsx";
@@ -2899,114 +2900,124 @@ export const room: Room = {
       return c.redirect(`/posts/${number}${note}`, 303);
     });
 
-    // The old Activities page (activities/index, at /activities), as its code was written to show it
-    // (the old page itself showed an error): the profile sidebar, then (under the heading Recent,
-    // Tony's name for it) the 20 newest things anyone did to a post: created, updated, commented on or
-    // shared it. Each shows who, what and when, the post's words and pictures, Flag, Like and Share
-    // with their counts, and how many comments. This copy keeps no time for likes, so liking is not
-    // listed.
+    // The old Activities page (activities/index, at /activities), headed Recent (Tony's name for
+    // it; the old page itself showed an error). Tony, 12 Dec 2026: "just show what someone added,
+    // any context like them replying to something or writing on an objective, and link to the
+    // post", ideally to "that part of the page". So each of the 40 newest things done on the site
+    // is one line: who, what, which post (a link to the new part), when, and the new words.
     router.get("/activities", async (c) => {
       const actor = await actorOf(kit.db, c);
       const me = actor.personId;
       if (me === null) return c.redirect("/accounts/sign-in", 303);
       const v = viewerOf(actor);
-      const made = await kit.db.sql<{ id: string; owner_id: string; created_at: Date }[]>`
-        select id, owner_id, created_at from posts_posts p
+      type Item = {
+        postId: string;
+        personId: string;
+        at: Date;
+        what: string;
+        words: string;
+        to: string;
+      };
+      const made = await kit.db.sql<
+        {
+          id: string;
+          owner_id: string;
+          created_at: Date;
+          post_type: string;
+          parent_id: string | null;
+        }[]
+      >`
+        select id, owner_id, created_at, post_type, parent_id from posts_posts p
         where deleted_at is null and ${seeable(kit.db, v)}
-        order by created_at desc limit 20
+        order by created_at desc limit 40
       `;
-      const said = await kit.db.sql<{ post_id: string; person_id: string; at: Date }[]>`
-        select post_id, person_id, at from posts_comments
-        where deleted_at is null order by at desc limit 20
+      const said = await kit.db.sql<
+        {
+          id: string;
+          post_id: string;
+          person_id: string;
+          at: Date;
+          body: string;
+          parent_id: string | null;
+        }[]
+      >`
+        select id, post_id, person_id, at, body, parent_id from posts_comments
+        where deleted_at is null order by at desc limit 40
       `;
-      const all = [
-        ...made.map((r) => ({
-          postId: r.id,
-          personId: r.owner_id,
-          at: r.created_at,
-          what: "created",
-        })),
+      const items: Item[] = [
+        ...made.map((r) => {
+          const t = asType(r.post_type);
+          const child = r.parent_id !== null && (t === "idea" || t === "problem" || t === "layer");
+          return {
+            postId: child ? (r.parent_id ?? r.id) : r.id,
+            personId: r.owner_id,
+            at: r.created_at,
+            what: child
+              ? `added ${t === "idea" ? "an idea" : `a ${t}`} to`
+              : `wrote a new ${TYPE_NAMES[t]}:`,
+            words: "",
+            to: r.id,
+          };
+        }),
         ...said.map((r) => ({
           postId: r.post_id,
           personId: r.person_id,
           at: r.at,
-          what: "commented on",
+          what: r.parent_id === null ? "commented on" : "replied to a comment on",
+          words: r.body,
+          to: `#entry-${r.id}`,
         })),
-        ...(await recentEdits(kit.db, 20)).map((r) => ({ ...r, what: "updated" })),
-        ...(await recentShares(kit.db, 20)).map((r) => ({ ...r, what: "shared" })),
-      ].sort((a, b) => b.at.getTime() - a.at.getTime());
-      const here = "/activities";
-      const cards: Child[] = [];
-      for (const a of all) {
-        if (cards.length >= 20) break;
-        const [post] = await postsByIds(kit.db, v, [a.postId]);
+        ...(await recentEntries(kit.db, 40)).map((r) => ({
+          postId: r.postId,
+          personId: r.personId,
+          at: r.at,
+          what:
+            r.kind === "objective"
+              ? r.reply
+                ? "replied to an objective on"
+                : "wrote an objective on"
+              : r.kind === "related"
+                ? "added related content to"
+                : "is interested in",
+          words: r.body,
+          to: `#entry-${r.id}`,
+        })),
+        ...(await recentEdits(kit.db, 40)).map((r) => ({
+          ...r,
+          what: "edited",
+          words: "",
+          to: "",
+        })),
+        ...(await recentShares(kit.db, 40)).map((r) => ({
+          ...r,
+          what: "shared",
+          words: "",
+          to: "",
+        })),
+      ].sort((x, y) => y.at.getTime() - x.at.getTime());
+      const lines: Child[] = [];
+      for (const it of items) {
+        if (lines.length >= 40) break;
+        const [post] = await postsByIds(kit.db, v, [it.postId]);
         if (post === undefined) continue;
-        const summary = await summaryOf(kit.db, post.id, me);
-        const shares = await sharesOf(kit.db, post.id, me);
-        const comments = await kit.db.sql<{ n: number }[]>`
-          select count(*)::int as n from posts_comments where post_id = ${post.id} and deleted_at is null
-        `;
-        const pictures = await picturesOf(kit.db, post.id);
-        const who = (await nameOf(kit.db, a.personId)) ?? "A user";
-        cards.push(
-          <div class="card activity-card">
+        let href = `/posts/${post.number}${it.to.startsWith("#") ? it.to : ""}`;
+        if (it.to !== "" && !it.to.startsWith("#") && it.to !== post.id) {
+          const [made] = await postsByIds(kit.db, v, [it.to]);
+          if (made !== undefined) href = `/posts/${made.number}`;
+        }
+        const who = (await nameOf(kit.db, it.personId)) ?? "A user";
+        const words = textOf(it.words).trim();
+        lines.push(
+          <div class="card recent-item">
             <div class="activity-head">
-              <h6>
-                {who} {a.what} <a href={`/posts/${post.number}`}>{post.title}</a>
-              </h6>
-              <em>{activityTime(a.at)}</em>
+              <span>
+                <b>{who}</b> {it.what} <a href={href}>{post.title}</a>
+              </span>
+              <em>{activityTime(it.at)}</em>
             </div>
-            <hr />
-            {textOf(post.body).trim() === "" ? "No details provided" : <Body body={post.body} />}
-            <div class="list-post-pictures">
-              {pictures.map((x, i) => (
-                <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
-              ))}
-            </div>
-            <div class="activity-buttons">
-              <form
-                method="post"
-                action={`/reactions/${post.id}/${summary.mine.flagged ? "unflag" : "flag"}`}
-              >
-                <Hidden name="back" value={here} />
-                <button
-                  class={summary.mine.flagged ? "button button-main" : "button button-grey"}
-                  type="submit"
-                  title={summary.mine.flagged ? "Un-Flag this post" : "Flag this post"}
-                >
-                  <Icon name={summary.mine.flagged ? "flag" : "flag-checkered"} label="Flag" />
-                </button>{" "}
-                <span>{summary.flags}</span>
-              </form>
-              <form method="post" action={`/reactions/${post.id}/like`}>
-                <Hidden name="back" value={here} />
-                <button
-                  class={summary.mine.liked ? "button button-main" : "button button-grey"}
-                  type="submit"
-                  title={summary.mine.liked ? "Un-Like this post" : "Like this post"}
-                >
-                  <Icon name="thumbs-up" label="Like" />
-                </button>{" "}
-                <span>{summary.likes}</span>
-              </form>
-              {shares.mine ? (
-                <span>
-                  <span class="button button-main" title="Already Shared by me">
-                    <Icon name="share" label="Shared" />
-                  </span>{" "}
-                  <span>{shares.count}</span>
-                </span>
-              ) : (
-                <form method="post" action={`/reactions/${post.id}/share`}>
-                  <Hidden name="back" value={here} />
-                  <button class="button button-grey" type="submit" title="Share this post">
-                    <Icon name="share" label="Share" />
-                  </button>{" "}
-                  <span>{shares.count}</span>
-                </form>
-              )}
-              <p class="activity-count">{comments[0]?.n ?? 0} comments</p>
-            </div>
+            {words === "" ? null : (
+              <p class="recent-words">{words.length > 300 ? `${words.slice(0, 300)}...` : words}</p>
+            )}
           </div>,
         );
       }
@@ -3020,7 +3031,7 @@ export const room: Room = {
                 <h1 class="center">
                   <b>Recent</b>
                 </h1>
-                {cards}
+                {lines.length === 0 ? <p class="center meta">Nothing yet</p> : lines}
               </div>
             </div>
           </div>

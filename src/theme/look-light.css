@@ -5119,32 +5119,6 @@ body:has(.tour-panel) main {
   font-size: 0.8rem;
 }
 
-/* The old Activities page: who did what and when, the post's words, then Flag, Like, Share. */
-.activity-card {
-  padding: var(--space-4);
-  margin-block-end: var(--space-4);
-}
-
-.activity-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.activity-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-4);
-  padding-block-start: var(--space-3);
-  border-block-start: 1px solid var(--color-line);
-}
-
-.activity-count {
-  margin: 0 0 0 auto;
-}
-
 /* The old front page: search, NEEDPEDIA, the video, the two big buttons, the How to Section. */
 .front-page {
   max-inline-size: var(--width-page);
@@ -5205,4 +5179,15 @@ body:has(.tour-panel) main {
   max-inline-size: var(--width-page);
   margin: var(--space-4) auto;
   padding: var(--space-4);
+}
+
+/* Recent: one line per thing someone did, and the new words under it. */
+.recent-item {
+  padding: var(--space-3) var(--space-4);
+  margin-block-end: var(--space-3);
+}
+
+.recent-words {
+  margin: var(--space-2) 0 0;
+  color: var(--color-muted);
 }

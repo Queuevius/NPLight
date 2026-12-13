@@ -408,3 +408,44 @@ export const room: Room = {
     });
   },
 };
+
+// The newest entries on the whole site (objectives, interested users, related content), newest
+// first, for the Recent page: which post, who, what kind, a reply or not, the words and when.
+export async function recentEntries(
+  db: Database,
+  limit: number,
+): Promise<
+  {
+    id: string;
+    postId: string;
+    personId: string;
+    kind: Kind;
+    reply: boolean;
+    body: string;
+    at: Date;
+  }[]
+> {
+  const rows = await db.sql<
+    {
+      id: string;
+      post_id: string;
+      person_id: string;
+      kind: Kind;
+      parent_id: string | null;
+      body: string;
+      at: Date;
+    }[]
+  >`
+    select id, post_id, person_id, kind, parent_id, body, at from sections_entries
+    where deleted_at is null order by at desc limit ${limit}
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    postId: r.post_id,
+    personId: r.person_id,
+    kind: r.kind,
+    reply: r.parent_id !== null,
+    body: r.body,
+    at: r.at,
+  }));
+}

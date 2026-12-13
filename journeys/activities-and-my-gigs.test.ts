@@ -79,20 +79,28 @@ test("Activities and My Gigs (accepted) work as their old code meant", async () 
     await send(base, ben, `/reactions/${postId}/share`, {});
 
     let page = await open(base, ben, "/activities");
-    assert.match(page, /ben shared <a href="\/posts\/[0-9a-z]+">Community gardens<\/a>/);
-    assert.match(page, /ben commented on <a href="\/posts\/[0-9a-z]+">Community gardens/);
-    assert.match(page, /ada created <a href="\/posts\/[0-9a-z]+">Community gardens/);
+    assert.match(page, /<b>Recent<\/b>/);
+    assert.match(page, /<b>ben<\/b> shared <a href="\/posts\/[0-9a-z]+">Community gardens<\/a>/);
+    assert.match(
+      page,
+      /<b>ben<\/b> commented on <a href="\/posts\/[0-9a-z]+#entry-[0-9a-z]+">Community gardens/,
+    );
+    assert.match(page, /I can help dig/);
+    assert.match(page, /<b>ada<\/b> wrote a new Subject: <a href="\/posts\/[0-9a-z]+">Community/);
     assert.match(page, /\d\d\/\d\d\/\d{4} [ \d]\d:\d\d [AP]M/);
-    assert.match(page, /Land for growing food/);
-    assert.match(page, /1 comments/);
-    assert.match(page, /title="Already Shared by me"/);
-    assert.match(page, /side-face/);
+    // Only the new part shows, not the whole post each time.
+    assert.doesNotMatch(page, /Land for growing food/);
 
-    // Like, from the page: back on Activities, with the count gone up.
-    const back = await send(base, ben, `/reactions/${postId}/like`, { back: "/activities" });
-    assert.equal(back, "/activities");
+    // A problem added to the post says so, and leads to the problem.
+    const idea = await send(base, ada, "/posts/new", {
+      type: "problem",
+      subject_id: postId,
+      title: "No land nearby",
+      body: "Lots are taken",
+    });
     page = await open(base, ben, "/activities");
-    assert.match(page, /title="Un-Like this post"/);
+    assert.match(idea, /^\/posts\//);
+    assert.match(page, /<b>ada<\/b> added a problem to <a href="\/posts\/[0-9a-z]+">Community/);
 
     // My Gigs: none accepted, then the one Ben accepted.
     page = await open(base, ben, "/gigs/my_accepted");
