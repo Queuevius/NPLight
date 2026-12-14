@@ -741,3 +741,20 @@ thread know where to find 'em." The page lives "in master_admin".
   checker's reports do not count as visits.
 - Room phone-alerts (until now an empty shell) owns three tables: samples (one a minute, kept two
   weeks), events (the alerts) and state. Journey: activity.
+
+## LNP22b (14 Dec 2026): checks for trouble, and every threshold for the phone app
+
+Tony: ""For the phone app" should also include stuff like server resource threasholds, and the
+AI that monitors all new activity for illegal stuff (including copywrite infringement) and
+unethical stuff. As well as sus or unusual activity."
+
+- The AI check: each minute the AI reads posts and comments written or changed since its last
+  look (posts room offer writingSince), and answers OK or FLAG with a category: illegal,
+  copyright, unethical or unusual. A flag is an ai-flag alert with the reason, who wrote it and
+  a link. At most 200 checks an hour; unchanged posts are not checked again. It starts with
+  writing after the update, not the old posts. Private messages are not read.
+- Unusual activity: 5 or more sign-ups in 10 minutes, one person writing 15 or more things in
+  10 minutes, 60 or more robots in 5 minutes, 600 or more pages a minute, and every use of the
+  Flag button.
+- The feed now needs a key (it holds who wrote what): the Activity page shows the full address.
+  It lists every threshold (thresholds) and what each kind of alert means (kinds).

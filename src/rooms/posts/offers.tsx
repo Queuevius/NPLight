@@ -2426,6 +2426,56 @@ export async function destroyTree(db: Database, post: Post): Promise<void> {
   `;
 }
 
+// Posts and comments written or changed after a moment, for the phone alerts room's check of
+// new writing. Oldest first, at most 100 of each.
+export type NewWriting = {
+  kind: "post" | "comment";
+  id: string;
+  postNumber: string;
+  personId: string;
+  title: string;
+  body: string;
+  at: Date;
+};
+
+export async function writingSince(db: Database, after: Date): Promise<NewWriting[]> {
+  const posts = await db.sql<
+    { id: string; number: string; owner_id: string; title: string; body: string; at: Date }[]
+  >`
+    select id, coalesce(number, id) as number, owner_id, title, body, updated_at as at
+    from posts_posts
+    where updated_at > ${after} and deleted_at is null order by updated_at limit 100
+  `;
+  const comments = await db.sql<
+    { id: string; number: string; person_id: string; body: string; at: Date }[]
+  >`
+    select c.id, coalesce(p.number, p.id) as number, c.person_id, c.body, c.at
+    from posts_comments c
+    join posts_posts p on p.id = c.post_id
+    where c.at > ${after} and c.deleted_at is null order by c.at limit 100
+  `;
+  return [
+    ...posts.map((r) => ({
+      kind: "post" as const,
+      id: r.id,
+      postNumber: r.number,
+      personId: r.owner_id,
+      title: r.title,
+      body: r.body,
+      at: r.at,
+    })),
+    ...comments.map((r) => ({
+      kind: "comment" as const,
+      id: r.id,
+      postNumber: r.number,
+      personId: r.person_id,
+      title: "",
+      body: r.body,
+      at: r.at,
+    })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+}
+
 // One comment that is still there, for the admins' Flags page, or null.
 export async function commentById(
   db: Database,

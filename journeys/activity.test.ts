@@ -51,6 +51,8 @@ type Feed = {
   now: { people: number; level: number; busy: number; disk: number };
   oldSite: { people: number; at: string | null };
   levels: number[];
+  thresholds: { diskPercent: { on: number } };
+  kinds: Record<string, string>;
   alerts: { n: number; kind: string; said: string }[];
 };
 
@@ -83,8 +85,16 @@ test("the Activity page and the phone alerts feed", async () => {
     assert.match(page, /Its checker has not reported yet\./);
     assert.match(page, /phone-alerts\/feed/);
 
-    // The feed: people seen just now, the level, and the machine's numbers.
-    const feed = (await (await fetch(`${base}/phone-alerts/feed`)).json()) as Feed;
+    // The feed needs its key, shown on the page.
+    assert.equal((await fetch(`${base}/phone-alerts/feed`)).status, 403);
+    const feedAt = /phone-alerts\/feed\?key=([0-9a-z]+)/.exec(page)?.[1] ?? "";
+    assert.ok(feedAt, "the page shows the feed address with its key");
+    assert.match(page, /Checks for trouble/);
+    assert.match(page, /ai-flag: /);
+    // The feed: people seen just now, the level, the machine's numbers, every threshold.
+    const feed = (await (await fetch(`${base}/phone-alerts/feed?key=${feedAt}`)).json()) as Feed;
+    assert.equal(feed.thresholds.diskPercent.on, 85);
+    assert.ok(typeof feed.kinds["people-up"] === "string");
     assert.ok(feed.now.people >= 1, "the people who just opened pages count");
     assert.ok(feed.now.level >= 1);
     assert.deepEqual(feed.levels, [1, 2, 5, 10, 20, 40, 80, 100, 120]);
@@ -107,7 +117,7 @@ test("the Activity page and the phone alerts feed", async () => {
     assert.equal(ok.status, 200);
     page = await open(base, ada, "/master_admin/activity");
     assert.match(page, /3 people and 7 robots in the last 5 minutes/);
-    const after = (await (await fetch(`${base}/phone-alerts/feed`)).json()) as Feed;
+    const after = (await (await fetch(`${base}/phone-alerts/feed?key=${feedAt}`)).json()) as Feed;
     assert.equal(after.oldSite.people, 3);
   } finally {
     await db.close();
