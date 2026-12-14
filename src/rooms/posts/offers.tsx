@@ -2640,6 +2640,119 @@ export async function postTitled(
   return row === undefined ? null : fromRow(row);
 }
 
+// Posts that live on another Needpedia instance (such as the old site at o.needpedia.org),
+// shown here. Their home is that instance's address; their number is the network number they
+// have there, so the same post has the same number everywhere. Changes come from their home.
+export type FarPost = {
+  id: string;
+  home: string;
+  number: string;
+  ownerId: string;
+  type: PostType;
+  parentId: string | null;
+  title: string;
+  html: string;
+  createdAt: Date;
+  updatedAt: Date;
+  // Deleted at home (or made private there): no longer shown here.
+  gone: boolean;
+  private: boolean;
+};
+
+// Keeps one post from another instance. Gives whether it was new, changed or the same.
+export async function keepFarPost(db: Database, p: FarPost): Promise<"new" | "changed" | "same"> {
+  const before = await db.sql<{ updated_at: Date; deleted_at: Date | null; private: boolean }[]>`
+    select updated_at, deleted_at, private from posts_posts where id = ${p.id}`;
+  const was = before[0];
+  const body = toPostHtml(p.html);
+  const title = p.title.slice(0, MAX_TITLE);
+  const parent =
+    p.parentId === null
+      ? null
+      : ((await db.sql<{ id: string }[]>`select id from posts_posts where id = ${p.parentId}`)[0]
+          ?.id ?? null);
+  const old = /^\d+$/.test(p.number) ? Number(p.number) : null;
+  if (was === undefined) {
+    if (p.gone || p.private) return "same";
+    await db.sql`
+      insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, created_at,
+        updated_at, old_number, number)
+      values (${p.id}, ${p.home}, ${p.ownerId}, ${p.type}, ${parent}, ${title}, ${body},
+        ${p.createdAt}, ${p.updatedAt}, ${old}, ${p.number})
+      on conflict (id) do nothing`;
+    return "new";
+  }
+  const gone = p.gone ? (was.deleted_at ?? new Date()) : null;
+  const same =
+    was.updated_at.getTime() === p.updatedAt.getTime() &&
+    (was.deleted_at === null) === !p.gone &&
+    was.private === p.private;
+  if (same) return "same";
+  if (p.private && !p.gone) {
+    await db.sql`update posts_posts set private = true, home = ${p.home} where id = ${p.id}`;
+    return "changed";
+  }
+  await db.sql`
+    update posts_posts set home = ${p.home}, post_type = ${p.type}, parent_id = ${parent},
+      title = ${title}, body = ${body}, updated_at = ${p.updatedAt}, deleted_at = ${gone},
+      private = ${p.private}
+    where id = ${p.id} and purged_at is null`;
+  return "changed";
+}
+
+// A comment on a post from another instance. Gone comments are removed.
+export async function keepFarComment(
+  db: Database,
+  c: {
+    id: string;
+    postId: string;
+    personId: string;
+    parentId: string | null;
+    text: string;
+    at: Date;
+    gone: boolean;
+  },
+): Promise<boolean> {
+  if (c.gone) {
+    await db.sql`delete from posts_comments where id = ${c.id}`;
+    return true;
+  }
+  const post = await db.sql`select 1 from posts_posts where id = ${c.postId}`;
+  if (post.length === 0) return false;
+  await db.sql`
+    insert into posts_comments (id, post_id, person_id, body, at, parent_id)
+    values (${c.id}, ${c.postId}, ${c.personId}, ${c.text.slice(0, 20000)}, ${c.at}, ${c.parentId})
+    on conflict (id) do nothing`;
+  await db.sql`update posts_comments set body = ${c.text.slice(0, 20000)} where id = ${c.id}`;
+  return true;
+}
+
+// Posts copied from another instance before the bridge existed (they have its old numbers):
+// from now on they belong to that instance. Gives how many moved.
+export async function markFarHome(db: Database, home: string): Promise<number> {
+  const moved = await db.sql`
+    update posts_posts set home = ${home}
+    where old_number is not null and home <> ${home} and number ~ '^[0-9]+$'`;
+  return moved.count;
+}
+
+// An instance's newest public posts here, newest first, for the bridge's group account.
+export async function farPosts(
+  db: Database,
+  home: string,
+  limit: number,
+): Promise<(Post & { ownerName: string })[]> {
+  const rows = await db.sql<Row[]>`
+    select * from posts_posts
+    where home = ${home} and deleted_at is null and not private and purged_at is null
+      and post_type <> 'layer'
+    order by updated_at desc limit ${limit}`;
+  const out: (Post & { ownerName: string })[] = [];
+  for (const r of rows)
+    out.push({ ...fromRow(r), ownerName: (await nameOf(db, r.owner_id)) ?? "someone" });
+  return out;
+}
+
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
@@ -3926,6 +4039,12 @@ export const room: Room = {
                 </a>
               </h5>
             ) : null}
+            {post.home === kit.home ? null : (
+              <p class="group-label">
+                From <a href={`${post.home}/posts/${post.number}`}>{new URL(post.home).host}</a>,
+                another Needpedia instance. Changes made there show up here.
+              </p>
+            )}
             {post.groupId === null || !gNames.has(post.groupId) ? null : (
               <p class="group-label">
                 Posted by the group{" "}

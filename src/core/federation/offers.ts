@@ -3,12 +3,19 @@
 // its signing keys, NodeInfo saying this server is Needpedia, and the shared sheet at /ns.
 // Built on @fedify/fedify. Keys live in core_federation_keys and never leave; the library's
 // own cache lives in core_federation_kv. Anything this piece doesn't answer goes on unchanged.
-import { createFederation, exportJwk, generateCryptoKeyPair, importJwk } from "@fedify/fedify";
+import {
+  createFederation,
+  exportJwk,
+  generateCryptoKeyPair,
+  importJwk,
+  type Context,
+} from "@fedify/fedify";
 import {
   Accept,
   Create,
   Delete,
   Follow,
+  Group,
   Note,
   Update,
   isActor,
@@ -39,9 +46,32 @@ export const NAME = /^[a-z0-9_]{1,30}$/;
 
 export type Person = { name: string; displayName: string };
 export type FindPerson = (name: string) => Person | null | Promise<Person | null>;
+// A group account: one fediverse account standing for a whole site that cannot federate by
+// itself (as Bridgy Fed does for web sites), sharing that site's public posts the way Lemmy
+// groups share forum threads: each post a Page with its title. The old Needpedia
+// (o.needpedia.org) is the first, at @o.needpedia.org@ this copy's address.
+export type GroupInfo = { name: string; summary: string; url: string };
+// One post a group shares. ID is its address here; URL is the original on its own site.
+export type GroupItem = {
+  id: string;
+  title: string;
+  html: string;
+  url: string;
+  author: string;
+  published: Date;
+  updated: Date;
+};
+export type Groups = {
+  find(identifier: string): GroupInfo | null | Promise<GroupInfo | null>;
+  // The group's newest posts, newest first.
+  items(identifier: string, limit: number): Promise<GroupItem[]>;
+};
+// How many of a group's newest posts its outbox shows.
+export const GROUP_OUTBOX = 50;
 export type FediverseOptions = {
   origin: string;
   findPerson: FindPerson;
+  groups?: Groups;
   allowPrivateAddress?: boolean;
 };
 // One person someone here follows on another server, newest first.
@@ -72,7 +102,15 @@ export type Fediverse = {
   // One page of posts from the people NAME follows, newest first, as the old Fediverse feed:
   // a search keeps posts with any #tag or word in it, or by an @name.
   feed(name: string, search: string, page: number): Promise<{ posts: FeedPost[]; total: number }>;
+  // Sends a group's new or changed post to everyone following the group. Gives how many
+  // servers it went to (0 when nobody follows it or the sending failed).
+  share(identifier: string, item: GroupItem): Promise<number>;
 };
+
+// Words made safe to put inside a web page.
+export function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+}
 
 // The last part of an address: the name in an account address such as .../users/bob.
 export function nameInUrl(url: string): string {
@@ -118,6 +156,46 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     if (!NAME.test(name)) return null;
     const person = await options.findPerson(name);
     return person !== null && person.name === name ? person : null;
+  };
+
+  // A known group, or null.
+  const group = async (identifier: string): Promise<GroupInfo | null> =>
+    options.groups === undefined ? null : await options.groups.find(identifier);
+  // A person or a group here, by the name in their address.
+  const here = async (name: string): Promise<boolean> =>
+    (await known(name)) !== null || (await group(name)) !== null;
+
+  // A group's post as the fediverse gets it: a Create of a Page with its title.
+  const PUBLIC = "https://www.w3.org/ns/activitystreams#Public";
+  const createOf = async (
+    ctx: Context<void>,
+    identifier: string,
+    item: GroupItem,
+  ): Promise<Create> => {
+    const by = ctx.getActorUri(identifier).href;
+    const html = `<p>By ${escapeHtml(item.author)}</p>${item.html}`;
+    return await Create.fromJsonLd(
+      {
+        "@context": "https://www.w3.org/ns/activitystreams",
+        id: `${item.id}#create-${item.updated.getTime()}`,
+        type: "Create",
+        actor: by,
+        to: [PUBLIC],
+        object: {
+          id: item.id,
+          type: "Page",
+          name: item.title,
+          content: html,
+          url: item.url,
+          attributedTo: by,
+          audience: by,
+          to: [PUBLIC],
+          published: item.published.toISOString(),
+          updated: item.updated.toISOString(),
+        },
+      },
+      { documentLoader: ctx.documentLoader, contextLoader: ctx.contextLoader },
+    );
   };
 
   // The person's two key pairs: RSA for older servers, and the newer kind for proofs.
@@ -184,6 +262,21 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
 
   federation
     .setActorDispatcher("/users/{identifier}", async (ctx, identifier) => {
+      const g = await group(identifier);
+      if (g !== null) {
+        const keys = await ctx.getActorKeyPairs(identifier);
+        return new Group({
+          id: ctx.getActorUri(identifier),
+          preferredUsername: identifier,
+          name: g.name,
+          summary: g.summary,
+          url: new URL(g.url),
+          inbox: ctx.getInboxUri(identifier),
+          outbox: ctx.getOutboxUri(identifier),
+          publicKey: keys[0]?.cryptographicKey ?? null,
+          assertionMethods: keys.map((p) => p.multikey),
+        });
+      }
       const person = await known(identifier);
       if (person === null) return null;
       const pairs = await ctx.getActorKeyPairs(identifier);
@@ -197,9 +290,15 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       });
     })
     .setKeyPairsDispatcher(async (_ctx, identifier) => {
-      if ((await known(identifier)) === null) return [];
+      if (!(await here(identifier))) return [];
       return keyPairs(identifier);
     });
+  // A group's outbox: its newest posts. People here have none yet.
+  federation.setOutboxDispatcher("/users/{identifier}/outbox", async (ctx, identifier) => {
+    if (options.groups === undefined || (await group(identifier)) === null) return { items: [] };
+    const items = await options.groups.items(identifier, GROUP_OUTBOX);
+    return { items: await Promise.all(items.map((i) => createOf(ctx, identifier, i))) };
+  });
   // The inbox. A follow from another server is said yes to at once and remembered, as the old
   // site did; a yes to one of our follow requests turns it from pending to active.
   federation
@@ -209,7 +308,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       const target = ctx.parseUri(follow.objectId);
       if (target?.type !== "actor") return;
       const name = target.identifier;
-      if ((await known(name)) === null) return;
+      if (!(await here(name))) return;
       const follower = await follow.getActor(ctx);
       if (!isActor(follower) || follower.id === null || follower.inboxId === null) return;
       await db.sql`
@@ -418,11 +517,28 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     return { posts: kept.slice(start, start + FEED_PAGE), total: kept.length };
   };
 
+  const share = async (identifier: string, item: GroupItem): Promise<number> => {
+    if ((await group(identifier)) === null) return 0;
+    const rows = await db.sql<{ actor_url: string; inbox: string }[]>`
+      select actor_url, inbox from core_federation_followers where name = ${identifier}`;
+    if (rows.length === 0) return 0;
+    const ctx = federation.createContext(new URL(origin), undefined);
+    try {
+      const activity = await createOf(ctx, identifier, item);
+      const to = rows.map((r) => ({ id: new URL(r.actor_url), inboxId: new URL(r.inbox) }));
+      await ctx.sendActivity({ identifier }, to, activity, { immediate: true });
+    } catch {
+      return 0;
+    }
+    return rows.length;
+  };
+
   return {
     middleware,
     follow,
     following,
     feed,
+    share,
     actorUrl: (name) => `${origin}/users/${name}`,
     handle: (name) => `@${name}@${host}`,
   };

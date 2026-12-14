@@ -772,3 +772,23 @@ stays on AWS.
   and the old-site checker keep working on l.needpedia.org.
 - Cloudflare: needpedia.org and www go to the NPLight tunnel; o.needpedia.org to the old server.
 - Fediverse accounts are now @name@needpedia.org (they were @name@l.needpedia.org).
+
+## LNP23b (14 Dec 2026): the bridge to the old site
+
+Tony: "They're federated, we don't need to copy stuff, we need to make it so users can see stuff
+from all NP instances, remember?" and, on the choice of a bridge (as Bridgy Fed does for web
+sites, with a group account as Lemmy uses) over a private shortcut: "Whatever will work best for
+users in the future, sounds like the first one?"
+
+- The old site (Rails) cannot federate by itself. A program on the old server
+  (/usr/local/bin/np-old-bridge, each minute) reads its public posts and comments that are new
+  or changed (it only reads) and sends them with a key to POST /bridge/old-site.
+- Room bridge keeps them as posts of another instance: home https://o.needpedia.org, the same
+  numbers as there (posts offers keepFarPost, keepFarComment), people by their old uuid with no
+  sign-in here (accounts offer personFromAfar). The posts imported earlier now have that home
+  too (markFarHome). A post page says "From o.needpedia.org, another Needpedia instance".
+- The fediverse sees the old site as one group account, @o.needpedia.org@needpedia.org: a Group
+  actor with keys and an outbox of its newest 50 posts, each a Page with its title. New and
+  changed posts go to its followers (core federation: groups option and share()).
+- Private posts send only their number; group posts, messages, emails and passwords are never
+  read. Journey: old-site-bridge.

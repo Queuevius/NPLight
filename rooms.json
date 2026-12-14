@@ -176,6 +176,11 @@
       "number": 23,
       "key": "site-pages",
       "name": "Site pages (Contact, About, Terms, Privacy, Careers)"
+    },
+    {
+      "number": 24,
+      "key": "bridge",
+      "name": "Bridge to the old Needpedia (o.needpedia.org)"
     }
   ]
 }

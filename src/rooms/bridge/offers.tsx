@@ -1,0 +1,265 @@
+// Room: the bridge to the old Needpedia (o.needpedia.org).
+// The old site (Rails) cannot federate by itself, so it gets a bridge, as Bridgy Fed gives web
+// sites: a small program on the old server reads its public posts and comments (it only
+// reads) and sends the new and changed ones here each minute, with a key. They are shown here
+// as posts of another Needpedia instance (home o.needpedia.org, the same numbers as there), and
+// shared with the fediverse by one group account, @o.needpedia.org@ this copy's address, the way
+// Lemmy groups share forum threads. Private posts, messages, emails and passwords never come.
+import type { Room } from "../../core/room-kit/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
+import type { GroupInfo, GroupItem } from "../../core/federation/offers.ts";
+import { newId, oldSiteId } from "../../core/ids/offers.ts";
+import { OLD_SITE } from "../../core/adapters/offers.ts";
+import {
+  farPosts,
+  keepFarComment,
+  keepFarPost,
+  markFarHome,
+  typeFromOld,
+  type PostType,
+} from "../posts/offers.tsx";
+import { personFromAfar } from "../accounts/offers.tsx";
+
+export const OLD_HOME = OLD_SITE;
+export const OLD_GROUP = "o.needpedia.org";
+// The most posts and comments one report may bring.
+export const MOST = 500;
+
+async function stateOf(db: Database, name: string): Promise<string> {
+  const rows = await db.sql<
+    { value: string }[]
+  >`select value from bridge_state where name = ${name}`;
+  return rows[0]?.value ?? "";
+}
+
+async function setState(db: Database, name: string, value: string): Promise<void> {
+  const changed = await db.sql`update bridge_state set value = ${value} where name = ${name}`;
+  if (changed.count === 0)
+    await db.sql`insert into bridge_state (name, value) values (${name}, ${value}) on conflict do nothing`;
+}
+
+// The key the old server's program sends; made once.
+export async function bridgeKey(db: Database): Promise<string> {
+  const have = await stateOf(db, "key");
+  if (have !== "") return have;
+  await db.sql`insert into bridge_state (name, value) values ('key', ${newId() + newId()})
+    on conflict (name) do nothing`;
+  return stateOf(db, "key");
+}
+
+// The group account the fediverse sees for the old site.
+export const oldSiteGroup = (db: Database, home: string) => ({
+  find(identifier: string): GroupInfo | null {
+    if (identifier !== OLD_GROUP) return null;
+    return {
+      name: "Needpedia (original site)",
+      summary:
+        "The original Needpedia at o.needpedia.org: its public Subjects, Problems and Ideas, " +
+        "shared through a bridge, since that site cannot join the fediverse by itself.",
+      url: OLD_HOME,
+    };
+  },
+  async items(identifier: string, limit: number): Promise<GroupItem[]> {
+    if (identifier !== OLD_GROUP) return [];
+    return (await farPosts(db, OLD_HOME, limit)).map((p) => itemOf(home, p));
+  },
+});
+
+function itemOf(
+  home: string,
+  p: {
+    number: string;
+    title: string;
+    body: string;
+    ownerName: string;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+): GroupItem {
+  return {
+    id: `${home}/posts/${p.number}`,
+    title: p.title,
+    html: p.body,
+    url: `${OLD_HOME}/posts/${p.number}`,
+    author: p.ownerName,
+    published: p.createdAt,
+    updated: p.updatedAt,
+  };
+}
+
+// What the old server's program sends.
+type OldPerson = { id: number; uuid?: string | null; name?: string | null };
+type OldPost = {
+  id: number;
+  post_type: string;
+  title?: string | null;
+  html?: string | null;
+  subject_id?: number | null;
+  problem_id?: number | null;
+  post_id?: number | null;
+  private?: boolean | null;
+  deleted_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  user: OldPerson;
+};
+type OldComment = {
+  id: number;
+  post_id: number;
+  parent_id?: number | null;
+  body?: string | null;
+  created_at: string;
+  gone?: boolean | null;
+  user: OldPerson;
+};
+
+const when = (v: string | null | undefined): Date => {
+  const d = new Date(v ?? "");
+  return Number.isNaN(d.getTime()) ? new Date() : d;
+};
+const oldId = (v: unknown): number | null => {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+};
+// Old tokens were links to the old site's token pages; here they are dropped from the words.
+const withoutOldTokens = (html: string): string =>
+  html.replace(/<a[^>]*href="\/post_tokens\/[^"]*"[^>]*>[\s\S]*?<\/a>/gi, "");
+
+async function personOf(db: Database, u: OldPerson): Promise<string | null> {
+  const id = oldId(u.id);
+  if (id === null) return null;
+  return personFromAfar(db, {
+    uuid: String(u.uuid ?? ""),
+    id: oldSiteId("user", id),
+    name: String(u.name ?? ""),
+  });
+}
+
+function parentOf(type: PostType, p: OldPost): string | null {
+  const pick =
+    type === "problem"
+      ? oldId(p.subject_id)
+      : type === "idea"
+        ? (oldId(p.problem_id) ?? oldId(p.subject_id))
+        : type === "layer"
+          ? oldId(p.post_id)
+          : null;
+  return pick === null ? null : oldSiteId("post", pick);
+}
+
+export type Report = {
+  new: number;
+  changed: number;
+  same: number;
+  comments: number;
+  shared: number;
+};
+
+// Keeps one report from the old site. SHARE sends a new or changed post to the group's
+// followers.
+export async function takeReport(
+  db: Database,
+  body: { posts?: unknown; comments?: unknown },
+  share: (item: GroupItem) => Promise<number>,
+  home: string,
+): Promise<Report> {
+  const out: Report = { new: 0, changed: 0, same: 0, comments: 0, shared: 0 };
+  await markFarHome(db, OLD_HOME);
+  const posts = (Array.isArray(body.posts) ? body.posts : []).slice(0, MOST) as OldPost[];
+  // Parents first, so a Problem finds its Subject even when both come in one report.
+  const order: Record<string, number> = { subject: 0, area: 0, problem: 1, idea: 2, layer: 3 };
+  posts.sort((a, b) => (order[a.post_type] ?? 4) - (order[b.post_type] ?? 4));
+  for (const p of posts) {
+    const n = oldId(p.id);
+    const type = typeFromOld(p.post_type === "area" ? "subject" : String(p.post_type ?? ""));
+    if (n === null || type === null) continue;
+    const owner = await personOf(db, p.user ?? { id: 0 });
+    if (owner === null) continue;
+    const done = await keepFarPost(db, {
+      id: oldSiteId("post", n),
+      home: OLD_HOME,
+      number: String(n),
+      ownerId: owner,
+      type,
+      parentId: parentOf(type, p),
+      title: String(p.title ?? ""),
+      html: withoutOldTokens(String(p.html ?? "")),
+      createdAt: when(p.created_at),
+      updatedAt: when(p.updated_at),
+      gone: p.deleted_at !== null && p.deleted_at !== undefined,
+      private: p.private === true,
+    });
+    out[done] += 1;
+    const shown = p.private !== true && (p.deleted_at ?? null) === null && type !== "layer";
+    if (done !== "same" && shown) {
+      out.shared += await share(
+        itemOf(home, {
+          number: String(n),
+          title: String(p.title ?? ""),
+          body: withoutOldTokens(String(p.html ?? "")),
+          ownerName: String(p.user?.name ?? "someone"),
+          createdAt: when(p.created_at),
+          updatedAt: when(p.updated_at),
+        }),
+      );
+    }
+  }
+  const comments = (Array.isArray(body.comments) ? body.comments : []).slice(
+    0,
+    MOST,
+  ) as OldComment[];
+  for (const c of comments) {
+    const n = oldId(c.id);
+    const post = oldId(c.post_id);
+    if (n === null || post === null) continue;
+    const by = await personOf(db, c.user ?? { id: 0 });
+    if (by === null) continue;
+    const parent = oldId(c.parent_id);
+    const kept = await keepFarComment(db, {
+      id: oldSiteId("comment", n),
+      postId: oldSiteId("post", post),
+      personId: by,
+      parentId: parent === null ? null : oldSiteId("comment", parent),
+      text: String(c.body ?? ""),
+      at: when(c.created_at),
+      gone: c.gone === true,
+    });
+    if (kept) out.comments += 1;
+  }
+  await setState(db, "last-report", new Date().toISOString());
+  return out;
+}
+
+export const room: Room = {
+  key: "bridge",
+  mount(router, kit) {
+    kit.every(60000, async () => {
+      await bridgeKey(kit.db);
+    });
+    // The old server's program reports here: a JSON body with its key, posts and comments.
+    router.post("/old-site", async (c) => {
+      let body: { key?: unknown; posts?: unknown; comments?: unknown };
+      try {
+        body = (await c.req.json()) as typeof body;
+      } catch {
+        return c.json({ ok: false, problem: "not JSON" }, 400);
+      }
+      const key = typeof body.key === "string" ? body.key : "";
+      if (key === "" || key !== (await bridgeKey(kit.db))) return c.json({ ok: false }, 403);
+      const report = await takeReport(
+        kit.db,
+        body,
+        (item) => kit.fediverse.share(OLD_GROUP, item),
+        kit.home,
+      );
+      return c.json({ ok: true, ...report });
+    });
+    // When the old site last reported, for a quick look.
+    router.get("/old-site", async (c) =>
+      c.json({
+        group: `@${OLD_GROUP}@${new URL(kit.home).host}`,
+        lastReport: await stateOf(kit.db, "last-report"),
+      }),
+    );
+  },
+};

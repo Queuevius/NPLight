@@ -132,6 +132,35 @@ export async function personIdFor(db: Database, uuid: string): Promise<string | 
   return rows[0]?.person_id ?? null;
 }
 
+// A person whose posts come from another Needpedia instance (such as the old site): found by
+// the ID they have there (uuid), or added with ID and NAME. They get no sign-in here: their
+// account lives on their own instance. Gives their ID here.
+export async function personFromAfar(
+  db: Database,
+  p: { uuid: string; id: string; name: string },
+): Promise<string> {
+  if (p.uuid !== "") {
+    const found = await personIdFor(db, p.uuid);
+    if (found !== null) return found;
+  }
+  const have = await db.sql<{ person_id: string }[]>`
+    select person_id from accounts_people where person_id = ${p.id}`;
+  if (have[0] !== undefined) return have[0].person_id;
+  const want = p.name.trim().slice(0, 60) || "person";
+  let name = want;
+  for (
+    let n = 2;
+    (await db.sql`select 1 from accounts_people where name = ${name}`).length > 0;
+    n++
+  )
+    name = `${want} ${n}`;
+  await db.sql`
+    insert into accounts_people (person_id, name, old_uuid)
+    values (${p.id}, ${name}, ${p.uuid === "" ? null : p.uuid})
+    on conflict do nothing`;
+  return p.id;
+}
+
 // Every person's ID and name, by name, for the admin pages' User pickers.
 export async function everyone(db: Database): Promise<{ personId: string; name: string }[]> {
   const rows = await db.sql<{ person_id: string; name: string }[]>`

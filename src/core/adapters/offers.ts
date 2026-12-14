@@ -510,3 +510,7 @@ export const HOME_VIDEO = {
   embed: "https://www.youtube.com/embed/",
   fallback: "ac3c5nIkrsc?start=5",
 };
+
+// The original Needpedia (Rails), at its address since NP Light took over needpedia.org on
+// 14 Dec 2026. It cannot federate by itself; the bridge room shows its public posts here.
+export const OLD_SITE = "https://o.needpedia.org";

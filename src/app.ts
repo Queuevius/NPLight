@@ -15,6 +15,7 @@ import { createActivity, every, mountRooms, type Room } from "./core/room-kit/of
 import { ROOMS } from "./rooms.ts";
 import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
+import { oldSiteGroup } from "./rooms/bridge/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 import { forwardTo } from "./forward-hosts.ts";
 
@@ -89,6 +90,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
   const fediverse = createFediverse(db, {
     origin: settings.publicUrl,
     findPerson,
+    groups: oldSiteGroup(db, settings.publicUrl),
     allowPrivateAddress: settings.testRig,
   });
   app.use("*", fediverse.middleware);
