@@ -2,8 +2,9 @@
 
 NP Light is a light, fast copy of Needpedia (needpedia.org), the wiki for ideas: people post
 Subjects, the Problems in them and Ideas for those Problems, and work on them together.
-It runs at https://l.needpedia.org. Put "l." in front of a needpedia.org address and you get
-the same page on NP Light.
+It runs at https://needpedia.org (since 14 Dec 2026). The old Needpedia (Rails) is now at
+https://o.needpedia.org. Old links keep working: www.needpedia.org and l.needpedia.org open the
+same page on needpedia.org.
 
 ## Every page and every post type, at a glance
 

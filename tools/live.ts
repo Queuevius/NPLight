@@ -113,10 +113,29 @@ if (aiKey === "" && existsSync(resolve(folder, "ai-key"))) {
   }
 }
 
+// A setting kept as a file in the data folder, or undefined when there is no such file.
+function fileSetting(name: string): string | undefined {
+  const p = resolve(folder ?? ".", name);
+  if (!existsSync(p)) return undefined;
+  try {
+    const v = readFileSync(p, "utf8").trim();
+    return v === "" ? undefined : v;
+  } catch {
+    return undefined;
+  }
+}
+
 for (const c of COPIES) {
-  // Copy A can have a public address, such as l.needpedia.org, set in NP_A_URL.
-  const fromEnv = c.name === "a" ? process.env["NP_A_URL"] : process.env["NP_B_URL"];
+  // Copy A can have a public address, such as needpedia.org: the file public-url in
+  // the data folder, or NP_A_URL. Its other addresses (such as www.needpedia.org and
+  // l.needpedia.org, comma between) go in the file forward-hosts or NP_A_FORWARD_HOSTS.
+  const fromEnv =
+    c.name === "a"
+      ? (fileSetting("public-url") ?? process.env["NP_A_URL"])
+      : process.env["NP_B_URL"];
   const url = fromEnv !== undefined && fromEnv !== "" ? fromEnv : `http://localhost:${c.port}`;
+  const forward =
+    c.name === "a" ? (fileSetting("forward-hosts") ?? process.env["NP_A_FORWARD_HOSTS"] ?? "") : "";
   const local = `http://localhost:${c.port}`;
   const p = spawn("node", ["dist/main.js"], {
     env: {
@@ -130,6 +149,7 @@ for (const c of COPIES) {
       NP_AI_KEY: aiKey,
       NP_MAIL_KEY: c.name === "a" ? mailKey : "",
       NP_TEXT_KEY: c.name === "a" ? textKey : "",
+      NP_FORWARD_HOSTS: forward,
     },
     stdio: ["ignore", "inherit", "inherit"],
   });

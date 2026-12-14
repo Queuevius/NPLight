@@ -16,6 +16,7 @@ import { ROOMS } from "./rooms.ts";
 import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
+import { forwardTo } from "./forward-hosts.ts";
 
 const THEME_DIR = join(process.cwd(), "src", "theme");
 const ASSET_DIR = join(process.cwd(), "assets");
@@ -45,6 +46,20 @@ const NEED_ACCOUNT = "You need to sign in or sign up before continuing.";
 
 export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOMS): Hono {
   const app = new Hono();
+  // Pages asked for on another address of this copy (www. or l.) open on the public address.
+  app.use("*", async (c, next) => {
+    const url = new URL(c.req.url);
+    const to = forwardTo(
+      settings,
+      c.req.method,
+      c.req.header("host") ?? "",
+      url.pathname,
+      url.search,
+    );
+    if (to !== null) return c.redirect(to, 301);
+    await next();
+    return;
+  });
   // As on needpedia.org: a page that needs an account says so when it sends a visitor to log in.
   app.use("*", async (c, next) => {
     await next();

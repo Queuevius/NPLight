@@ -1,7 +1,7 @@
 # Make your own Needpedia copy
 
 Needpedia is a wiki where people map Subjects, the Problems under them and the Ideas that fix
-them. NP Light (this code, running at l.needpedia.org) is a light copy of needpedia.org, being
+them. NP Light (this code, running at needpedia.org; the old site is o.needpedia.org) is a light copy of the old needpedia.org, being
 rebuilt page by page so that anyone, and their AI, can build their own copy in any programming
 language. This page is where to start.
 

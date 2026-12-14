@@ -758,3 +758,17 @@ unethical stuff. As well as sus or unusual activity."
   Flag button.
 - The feed now needs a key (it holds who wrote what): the Activity page shows the full address.
   It lists every threshold (thresholds) and what each kind of alert means (kinds).
+
+## LNP23 (14 Dec 2026, Claude Opus 5.5): needpedia.org becomes NP Light
+
+Tony: "Needpedia.org should go to the new instance." The old site becomes o.needpedia.org and
+stays on AWS.
+
+- NP Light's public address comes from the file public-url in the data folder (it wins over
+  NP_A_URL), so changing it needs no new container. It is https://needpedia.org.
+- Other addresses: the file forward-hosts (www.needpedia.org,l.needpedia.org). A page asked for
+  there opens at the same place on needpedia.org (301). Forms and programs posting there are
+  answered where they are, and /phone-alerts/ always answers on any address, so the phone app
+  and the old-site checker keep working on l.needpedia.org.
+- Cloudflare: needpedia.org and www go to the NPLight tunnel; o.needpedia.org to the old server.
+- Fediverse accounts are now @name@needpedia.org (they were @name@l.needpedia.org).

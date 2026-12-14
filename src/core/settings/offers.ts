@@ -22,6 +22,9 @@ export type Settings = {
   // people, one for visitors. Empty for this copy's own helper.
   chatbotUrl: string;
   guestChatbotUrl: string;
+  // Other addresses of this copy (such as www.needpedia.org or l.needpedia.org): pages asked
+  // for there open at the same place on the public address. Empty for none.
+  forwardHosts: string[];
 };
 
 export function readSettings(env: Record<string, string | undefined>): Settings {
@@ -48,5 +51,9 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     testRig: env["NP_TEST_RIG"] === "1",
     chatbotUrl: env["NP_CHATBOT_URL"] ?? "",
     guestChatbotUrl: env["NP_GUEST_CHATBOT_URL"] || env["NP_CHATBOT_URL"] || "",
+    forwardHosts: (env["NP_FORWARD_HOSTS"] ?? "")
+      .split(",")
+      .map((h) => h.trim().toLowerCase())
+      .filter((h) => h !== ""),
   };
 }
