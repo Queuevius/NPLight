@@ -310,6 +310,11 @@ function SmallTable(props: { rows: { personId: string; text: string }[]; head: s
 // master_admin section: the AI helper, the record of what admins did, the site's settings and
 // front page words), then the lists the Admin Area has too. Links use the old addresses.
 const MASTER_ONLY: [string, string, string][] = [
+  [
+    "Activity",
+    "/master_admin/activity",
+    "People on the site right now, how busy the server is, the old site's visitors, and alerts.",
+  ],
   ["Admin Histories", "/master_admin/admin_histories", "What every admin did, old site and new."],
   ["AI Conversations", "/master_admin/chat_threads", "Every chat with the AI helper."],
   [

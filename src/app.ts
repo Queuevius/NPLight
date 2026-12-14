@@ -11,7 +11,7 @@ import { createEvents } from "./core/events/offers.ts";
 import { createAdminRecord } from "./core/admin-record/offers.ts";
 import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
-import { every, mountRooms, type Room } from "./core/room-kit/offers.ts";
+import { createActivity, every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
 import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
 import { personNamed } from "./rooms/accounts/offers.tsx";
@@ -51,6 +51,9 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     if (c.res.headers.get("location") !== "/accounts/sign-in") return;
     c.res.headers.set("location", `/accounts/sign-in?note=${encodeURIComponent(NEED_ACCOUNT)}`);
   });
+  // Counts the people on the site, for the Activity page and the phone alerts.
+  const counter = createActivity();
+  app.use("*", counter.middleware);
   const secure = new URL(settings.publicUrl).protocol === "https:";
   const auth = createAuth(db, { secure });
   answerOldAddresses(app, db);
@@ -173,6 +176,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     every,
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
+    activity: counter.activity,
   };
   mountRooms(app, rooms, kit, knownRooms());
   return app;

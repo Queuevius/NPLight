@@ -28,6 +28,7 @@ export const OLD_ADDRESSES: Swap[] = [
     (m) => `/site-pages/admin/${m[1] ?? ""}/edit`,
   ],
   [/^\/master_admin\/?$/, () => "/admin/master"],
+  [/^\/master_admin\/activity$/, () => "/phone-alerts/activity"],
   [/^\/master_admin\/admin_histories$/, () => "/admin/admin-histories"],
   [/^\/master_admin\/how_tos$/, () => "/admin/how-tos"],
   [/^\/master_admin\/how_tos\/new$/, () => "/admin/how-tos/new"],

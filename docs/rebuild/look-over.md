@@ -715,3 +715,29 @@ complete, then start making it better."
 - README.md added, linking the roadmap sheet, pages.md and the feature sheet.
 - tools/examples.ts stops at the first Have post on the test copy, because the stand-in
   texting there turns the one-time check on. Live has no texting key, so live is not affected.
+
+## LNP22 (14 Dec 2026, Claude Opus 5.5): the Activity page and the phone alerts
+
+Tony: "I'd like notifications when servers are active at all, then when they start hitting
+different levels. For now just setup the backend for that and let the phone notification app
+thread know where to find 'em." The page lives "in master_admin".
+
+- New page /master_admin/activity (first link in the Master Admin Area): people on the site in
+  the last 5 minutes, the level, the most people at once today, robots and search engines, pages
+  asked for in the last minute, and the server's load (how busy, memory, spare memory on disk,
+  disk), then the old site's visitors and the latest alerts.
+- Levels are Tony's Nov 2026 list: 1, 2, 5, 10, 20, 40, 80, 100, 120 people at the same moment.
+  A level holds for 30 minutes after the busiest minute, then a quieter level gets its own alert.
+- Server warnings: busy at 80% (calm again under 50%), memory 90% full (fine under 75%), disk
+  85% full (room under 80%). Each says to pick a bigger size in Infomaniak's panel.
+- The old site: a checker on the old server reports its visitors each minute with a key to
+  POST /phone-alerts/old-site. Alerts when it gets visitors, when it is quiet again, and when the
+  checker stops reporting for 15 minutes (the old server may be down).
+- The phone app reads GET /phone-alerts/feed (public: numbers and short sentences only): now,
+  oldSite, levels and alerts, each alert numbered; ?after=NUMBER gives only newer ones.
+- Core change, with Tony's say (he asked for the page): the kit has kit.activity, and src/app.ts
+  counts visitors as requests come in (browsers by address and browser name, kept in memory
+  only, hashed). Programs and search engines count as robots, not people. The phone feed and the
+  checker's reports do not count as visits.
+- Room phone-alerts (until now an empty shell) owns three tables: samples (one a minute, kept two
+  weeks), events (the alerts) and state. Journey: activity.
