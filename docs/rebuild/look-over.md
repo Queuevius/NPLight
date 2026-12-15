@@ -1200,3 +1200,37 @@ no new room.
   Teacher part of the instructions, what they teach, and the Leapfrog knowledge. The LNP30
   starting Yvonne chats are gone (replaced by the BCB's threads). /AI tells a teacher their
   space is their BCB. The meter covers both their BCB and Yvonne.
+
+## LNP32 (15 Dec 2026): the BCB's own moves, Stop, Give Feedback
+
+Toward the Nexus BCB (Tony's BC28-BC35 and NPA4 decisions). Inside the AI assistants room, no
+core change. The moves are told to the BCB in code after its instructions (bcbMoves in
+src/rooms/assistants/bcb.tsx), so a saved version on AI Prompts can't lose them.
+
+- Switching threads by itself: the BCB is shown their other BCB threads that have their
+  messages (pinned first, then the 12 newest), numbered. If the new message clearly belongs in
+  one, it replies only [[switch: N]]; the message (and its pictures) moves there and that thread
+  answers with its own history. A new chat left empty is removed. The page shows "Auto-Switched
+  to [thread]" with Undo (moves both messages back, making a new chat again if needed) and an X.
+  Tony (BC33): don't switch just because a thread is mentioned. Never twice for one message.
+- Grey-text junk marking (BC33-35): each message goes to the BCB as "(message N) ..."; it adds
+  [[grey: 3, 5-7]] for ones not needed anymore (never the one just sent). Greyed messages
+  (assistants_messages.junk) aren't sent to it again, nor carried from Your Interests; on the
+  page they fold into "N messages greyed out (not needed anymore)", which opens to the faded
+  messages, each with Un-grey. A note under the chat links to them when it happens. Copied
+  "(message N)" bits are taken out of answers.
+- Task done (BC31, BC51): [[task-done]] at the end, when the task looks finished without the
+  person saying so; the newest answer then shows "Task done - Start New Session?" (/BCB?new=yes).
+- Stop, for every AI chat, phones included (NPA4: "Give it fucking 3 stop functions in one if
+  that's what it takes"): after Send the arrow's circle becomes a red Stop. Pressing it says
+  "Stopping" and stops three ways: a beacon and a keepalive request to /assistants/stop (naming
+  the message by the ask field the browser fills in), stopping the page's wait, and reopening
+  the chat. The site then makes no further AI call for it (no deep model), saves no answer and
+  charges nothing (credits or a teacher's meter). Limit: an AI call already running isn't cut
+  off midway, since that needs a cancel option in the core AI piece (src/core/adapters).
+- Give Feedback (BC31, BC35): tiny grey "Give Feedback ^" just above the box, opening to "How is
+  this chat going?" (Great, Good, Okay, Not good, Bad) and a box for words. Kept in
+  assistants_feedback; the master admin reads them at /assistants/feedback, linked from the
+  Conversations page, each with Read the chat.
+- Also: the chat page now shows its note (for example "The AI helper did not answer"), which it
+  was sent but never displayed. Journey: journeys/bcb-moves.test.ts.

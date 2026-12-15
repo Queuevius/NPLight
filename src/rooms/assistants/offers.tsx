@@ -34,10 +34,18 @@ import {
   PINS,
   PostOffer,
   SAFETY,
+  SWITCH_MARK,
+  type OtherThread,
   bcbBrief,
+  bcbMoves,
   ensureBcb,
+  greyNumbers,
+  isDone,
+  keptAnswer,
   leapfrogKnowledge,
+  otherThreads,
   piecesOf,
+  withoutMoves,
 } from "./bcb.tsx";
 import {
   TEACHER_DEFAULT,
@@ -215,7 +223,7 @@ type ThreadRow = {
   updated_at: Date;
 };
 
-type MessageRow = { id: string; role: string; body: string; ip: string; at: Date };
+type MessageRow = { id: string; role: string; body: string; ip: string; at: Date; junk: boolean };
 
 // A holder's chats with Yvonne, or (bcb) with their BCB.
 async function threadsOf(db: Database, h: Holder, bcb = false): Promise<ThreadRow[]> {
@@ -239,7 +247,32 @@ async function ownThread(db: Database, h: Holder, id: string): Promise<ThreadRow
 
 async function messagesOf(db: Database, threadId: string): Promise<MessageRow[]> {
   return db.sql<MessageRow[]>`
-    select id, role, body, ip, at from assistants_messages where thread_id = ${threadId} order by at, n`;
+    select id, role, body, ip, at, junk from assistants_messages where thread_id = ${threadId} order by at, n`;
+}
+
+// A chat's side-list line after messages moved in or out of it (LNP32).
+async function refreshLast(db: Database, threadId: string): Promise<void> {
+  const rows = await db.sql<{ role: string; body: string }[]>`
+    select role, body from assistants_messages where thread_id = ${threadId}
+    order by at desc, n desc limit 1`;
+  const last = rows[0];
+  await db.sql`
+    update assistants_threads set last_message = ${short(last === undefined ? "" : withoutMoves(last.body), 250)},
+      updated_at = now()
+    where id = ${threadId}`;
+}
+
+// The chat a message switched away from: a new chat left empty goes (Undo makes it again).
+// Gives back what Undo needs: its ID, or "new".
+async function leftBehind(db: Database, from: ThreadRow): Promise<string> {
+  const rows = await db.sql<{ n: number }[]>`
+    select count(*)::int as n from assistants_messages where thread_id = ${from.id}`;
+  if ((rows[0]?.n ?? 0) === 0 && from.pin === "") {
+    await db.sql`delete from assistants_threads where id = ${from.id}`;
+    return "new";
+  }
+  await refreshLast(db, from.id);
+  return from.id;
 }
 
 // ---- Pictures sent to Yvonne ----
@@ -744,6 +777,11 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
 }
 
 // One chat: its messages, then the box to write in.
+// LNP32 for BCB chats: messages the BCB greyed out fold into a faded part that opens, with
+// Un-grey; a bar says when it switched threads, with Undo; Task done offers a new session.
+// For every chat: Stop while waiting, and Give Feedback under the box.
+type Switched = { from: string; moved: string; title: string };
+
 function Chat(props: {
   thread: ThreadRow | null;
   messages: MessageRow[];
@@ -754,11 +792,13 @@ function Chat(props: {
   note: string;
   blocked: string | undefined;
   empty?: string | undefined;
+  switched?: Switched | null;
+  greyed?: number;
 }) {
   const bcb = props.where.bcb;
   const said = (body: string) => {
     if (bcb)
-      return piecesOf(body).map((p) =>
+      return piecesOf(withoutMoves(body)).map((p) =>
         "text" in p ? p.text : <PostOffer title={p.title} body={p.body} />,
       );
     const m = START_MARK.exec(body);
@@ -774,8 +814,41 @@ function Chat(props: {
       </>
     );
   };
+  const one = (m: MessageRow) => (
+    <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
+      <Pictures list={props.pictures.get(m.id)} label="Your picture" />
+      {m.role === "user" ? m.body : said(shownAnswer(m.body))}
+    </p>
+  );
+  // Greyed messages next to each other fold into one part.
+  const runs: { junk: boolean; list: MessageRow[] }[] = [];
+  for (const m of props.messages) {
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.junk === m.junk) last.list.push(m);
+    else runs.push({ junk: m.junk, list: [m] });
+  }
+  const firstGrey = runs.findIndex((r) => r.junk);
+  const lastSaid = props.messages[props.messages.length - 1];
+  const done = bcb && lastSaid !== undefined && lastSaid.role !== "user" && isDone(lastSaid.body);
+  const back = chatAddress(props.where, props.thread?.id ?? null);
   return (
     <div class="chat">
+      {props.switched === undefined || props.switched === null ? null : (
+        <div class="chat-switched">
+          <span>Auto-Switched to {props.switched.title}</span>
+          <form method="post" action="/assistants/unswitch">
+            <Hidden name="to" value={props.thread?.id ?? ""} />
+            <Hidden name="from" value={props.switched.from} />
+            <Hidden name="moved" value={props.switched.moved} />
+            <button class="button button-plain small" type="submit">
+              Undo
+            </button>
+          </form>
+          <a class="chat-switched-close" href={back} title="Close" aria-label="Close">
+            X
+          </a>
+        </div>
+      )}
       <div class="chat-log">
         {props.messages.length === 0 && bcb ? (
           <p class="chat-message chat-assistant">
@@ -795,41 +868,113 @@ function Chat(props: {
             </p>
           </>
         ) : (
-          props.messages.map((m) => (
-            <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
-              <Pictures list={props.pictures.get(m.id)} label="Your picture" />
-              {m.role === "user" ? m.body : said(shownAnswer(m.body))}
-            </p>
-          ))
+          runs.map((r, i) =>
+            !r.junk ? (
+              r.list.map(one)
+            ) : (
+              <details class="chat-grey" id={i === firstGrey ? "greyed" : undefined}>
+                <summary>
+                  {r.list.length === 1
+                    ? "1 message greyed out (not needed anymore)"
+                    : `${r.list.length} messages greyed out (not needed anymore)`}
+                </summary>
+                {r.list.map((m) => (
+                  <div class="chat-grey-one">
+                    {one(m)}
+                    <form method="post" action={`/assistants/messages/${m.id}/keep`}>
+                      <Hidden name="back" value={back} />
+                      <button class="text-link small" type="submit">
+                        Un-grey
+                      </button>
+                    </form>
+                  </div>
+                ))}
+              </details>
+            ),
+          )
         )}
+        {done ? (
+          <p class="chat-done">
+            <a class="button button-main" href="/BCB?new=yes" target="_top">
+              Task done - Start New Session?
+            </a>
+          </p>
+        ) : null}
         <span id="end"></span>
       </div>
       {props.blocked === undefined ? null : <BlockedWord word={props.blocked} feedback="/survey" />}
+      {props.greyed === undefined || props.greyed <= 0 ? null : (
+        <p class="chat-note">
+          <a href="#greyed">
+            {props.greyed === 1
+              ? "1 message was greyed out as not needed anymore. Show it"
+              : `${props.greyed} messages were greyed out as not needed anymore. Show them`}
+          </a>
+        </p>
+      )}
       {props.note === "" ? null : <p class="chat-note">{props.note}</p>}
       {props.credits <= 0 ? (
         <p class="chat-note">{props.empty ?? "You have run out of AI credits."}</p>
       ) : (
-        <form
-          class="chat-form"
-          method="post"
-          action="/assistants/send"
-          enctype="multipart/form-data"
-        >
-          <Hidden name="thread" value={props.thread?.id ?? ""} />
-          <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
-          <Hidden name="post" value={props.where.post} />
-          <Hidden name="group" value={props.where.group} />
-          <Hidden name="bcb" value={bcb ? "yes" : ""} />
-          <SendBox
-            label={bcb ? "Message your BCB" : "Message Yvonne"}
-            name="body"
-            pictures="pictures"
-          />
-        </form>
+        <>
+          {props.thread === null ? null : <FeedbackRow thread={props.thread.id} back={back} />}
+          <form
+            class="chat-form"
+            method="post"
+            action="/assistants/send"
+            enctype="multipart/form-data"
+            data-stop="/assistants/stop"
+            data-back={back.replace("#end", "")}
+          >
+            <Hidden name="thread" value={props.thread?.id ?? ""} />
+            <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
+            <Hidden name="post" value={props.where.post} />
+            <Hidden name="group" value={props.where.group} />
+            <Hidden name="bcb" value={bcb ? "yes" : ""} />
+            <Hidden name="ask" value="" />
+            <SendBox
+              label={bcb ? "Message your BCB" : "Message Yvonne"}
+              name="body"
+              pictures="pictures"
+            />
+          </form>
+        </>
       )}
     </div>
   );
 }
+
+// Give Feedback (LNP32): tiny folded text just above the box; opened, a rating and a few words.
+// Tony: users rate "whatever they want, I'll handle organizing it".
+function FeedbackRow(props: { thread: string; back: string }) {
+  return (
+    <details class="chat-feedback">
+      <summary>Give Feedback ^</summary>
+      <form method="post" action="/assistants/feedback">
+        <Hidden name="thread" value={props.thread} />
+        <Hidden name="back" value={props.back} />
+        <span class="chat-feedback-ask">How is this chat going?</span>
+        {RATINGS.map((r) => (
+          <label class="chat-feedback-pick">
+            <input type="radio" name="rating" value={r} /> {r}
+          </label>
+        ))}
+        <textarea
+          name="words"
+          rows={2}
+          maxlength={2000}
+          placeholder="Anything to say about it? (optional)"
+          aria-label="Your feedback"
+        ></textarea>
+        <button class="button button-plain small" type="submit">
+          Send feedback
+        </button>
+      </form>
+    </details>
+  );
+}
+
+const RATINGS = ["Great", "Good", "Okay", "Not good", "Bad"];
 
 // The list of a holder's chats beside the full page's chat.
 function ThreadList(props: { threads: ThreadRow[]; current: string | null; where: Where }) {
@@ -941,6 +1086,18 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   const until = await pausedUntil(kit.db, h.key);
   const paused =
     until === null ? "" : `Yvonne is switched off for you for ${hoursLeft(until)} more.`;
+  // After the BCB switched threads (LNP32): the bar names this thread, with Undo.
+  const from = c.req.query("switched") ?? "";
+  const moved = c.req.query("moved") ?? "";
+  const switched =
+    thread !== null &&
+    (from === "new" || isId(from)) &&
+    /^[0-9a-z]{26}(\.[0-9a-z]{26})*$/.test(moved)
+      ? { from, moved, title: thread.title || "this chat" }
+      : null;
+  const told = (c.req.query("note") ?? "").slice(0, 200);
+  const note =
+    kit.ai === null ? "The AI helper is switched off on this copy." : paused !== "" ? paused : told;
   const chat = (
     <Chat
       thread={thread}
@@ -949,9 +1106,11 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       where={where}
       helper={helper}
       credits={credits}
-      note={kit.ai === null ? "The AI helper is switched off on this copy." : paused}
+      note={note}
       blocked={c.req.query("blocked")}
       empty={teacher === null ? undefined : emptyWords(teacher)}
+      switched={switched}
+      greyed={Math.min(200, Number(c.req.query("greyed") ?? "0") || 0)}
     />
   );
   return { h, threads, thread, chat, teacher };
@@ -1015,6 +1174,7 @@ export const room: Room = {
         where thread_id in (select id from assistants_threads where person_id = ${p})
       `;
       await kit.db.sql`delete from assistants_threads where person_id = ${p}`;
+      await kit.db.sql`delete from assistants_feedback where person_id = ${p}`;
       await kit.db.sql`delete from assistants_credits where holder = ${`p${p}`}`;
     });
 
@@ -1172,84 +1332,158 @@ export const room: Room = {
           insert into assistants_pictures (id, message_id, thread_id, type, size, file_key)
           values (${pictureId}, ${messageId}, ${thread.id}, ${u.type}, ${u.bytes.length}, ${key})`;
       }
-      const past = (await messagesOf(kit.db, thread.id)).slice(-KEEP_MESSAGES);
-      const pictures = await picturesIn(kit.db, thread.id);
-      const seen = new Set(past.slice(-PICTURE_MESSAGES).map((m) => m.id));
-      const hasPictures = [...pictures.keys()].some((id) => seen.has(id));
+      // Stop (LNP32): the browser names the message; once Stop is pressed for that name, no
+      // more AI calls are made for it, and an answer that still comes is thrown away, unpaid.
+      const ask = /^[0-9a-z-]{6,40}$/.test(text(form, "ask")) ? text(form, "ask") : "";
+      const stopped = async (): Promise<boolean> => {
+        if (ask === "") return false;
+        const rows = await kit.db.sql<{ ask: string }[]>`
+          select ask from assistants_stops where ask = ${ask} and holder = ${h.key}`;
+        return rows.length > 0;
+      };
+      if (await stopped()) return back();
       const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
       const part = await instructionsFor(kit.db, kind.helper);
       // The BCB: its own instructions (teachers' added), what this chat is for, what it knows
-      // about them from Your Interests, and Needpedia's notes. No site tours or post context.
-      const bcbSystem = async (): Promise<string> =>
+      // about them from Your Interests, Needpedia's notes, and its own moves (LNP32). No site
+      // tours or post context.
+      const bcbSystem = async (t: ThreadRow, others: OtherThread[]): Promise<string> =>
         part +
         (teacher === null
           ? ""
           : `\n\n${await instructionsFor(kit.db, "Teacher")}` +
             teacherBrief(teacher) +
             (await leapfrogKnowledge(kit.db))) +
-        (thread === null || h.personId === null
-          ? ""
-          : await bcbBrief(kit.db, h.personId, thread.id, thread.pin)) +
+        (h.personId === null ? "" : await bcbBrief(kit.db, h.personId, t.id, t.pin)) +
         (await knowledgeFor(kit, c, kind.part, checked.text)) +
         (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+        (uploads.length > 0 ? PICTURE_NOTE : "") +
+        bcbMoves(others, others.length > 0);
+      const yvonneSystem = async (): Promise<string> =>
+        (await instructionsFor(kit.db, "Yvonne")) +
+        (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
+        (teacher === null ? "" : teacherBrief(teacher)) +
+        (await knowledgeFor(kit, c, kind.part, checked.text)) +
+        (await postContext(kit, c, where.post)) +
+        (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
+        (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
+        (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
         (uploads.length > 0 ? PICTURE_NOTE : "");
-      const system = where.bcb
-        ? await bcbSystem()
-        : (await instructionsFor(kit.db, "Yvonne")) +
-          (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
-          (teacher === null ? "" : teacherBrief(teacher)) +
-          (await knowledgeFor(kit, c, kind.part, checked.text)) +
-          (await postContext(kit, c, where.post)) +
-          (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
-          (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
-          (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
-          (uploads.length > 0 ? PICTURE_NOTE : "");
+      // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
+      // number), the quick model first, and a question it hands on to the deep one.
+      type Answered = { answer: string; written: number; cost: number; all: MessageRow[] };
+      const answerIn = async (t: ThreadRow, others: OtherThread[]): Promise<Answered> => {
+        const all = await messagesOf(kit.db, t.id);
+        const past = (where.bcb ? all.filter((m) => !m.junk) : all).slice(-KEEP_MESSAGES);
+        const numberOf = new Map(all.map((m, i) => [m.id, i + 1]));
+        const pictures = await picturesIn(kit.db, t.id);
+        const seen = new Set(past.slice(-PICTURE_MESSAGES).map((m) => m.id));
+        const hasPictures = [...pictures.keys()].some((id) => seen.has(id));
+        const system = where.bcb ? await bcbSystem(t, others) : await yvonneSystem();
+        const messages: AiMessage[] = [];
+        for (const m of past) {
+          const role = m.role === "user" ? ("user" as const) : ("assistant" as const);
+          const shared: AiPicture[] = [];
+          if (seen.has(m.id))
+            for (const p of pictures.get(m.id) ?? []) {
+              const file = await kit.files.get(p.file_key);
+              const type = file === null ? null : pictureType(file.bytes);
+              if (file !== null && type !== null) shared.push({ type, bytes: file.bytes });
+            }
+          const words = where.bcb ? `(message ${numberOf.get(m.id) ?? 0}) ${m.body}` : m.body;
+          messages.push(
+            shared.length === 0 ? { role, text: words } : { role, text: words, pictures: shared },
+          );
+        }
+        const ai = kit.ai;
+        if (ai === null) return { answer: "", written: 0, cost: 0, all };
+        const r = await ai.reply({ system, messages, level: "quick" });
+        let out = { answer: r.text.trim(), written: r.written, cost: r.cost, all };
+        if (marksOf(out.answer).has("deeper") && !(await stopped())) {
+          const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
+          const d = await ai.reply({ system: deepSystem, messages, level: "deep" });
+          out = {
+            answer: d.text.trim(),
+            written: out.written + d.written * DEEP_COST,
+            cost: out.cost + d.cost,
+            all,
+          };
+        }
+        return out;
+      };
       let answer = "";
       let written = 0;
       let cost = 0;
+      let all: MessageRow[] = [];
       let marks = new Set<string>();
       let changed = false;
-      const messages: AiMessage[] = [];
-      for (const m of past) {
-        const role = m.role === "user" ? ("user" as const) : ("assistant" as const);
-        const shared: AiPicture[] = [];
-        if (seen.has(m.id))
-          for (const p of pictures.get(m.id) ?? []) {
-            const file = await kit.files.get(p.file_key);
-            const type = file === null ? null : pictureType(file.bytes);
-            if (file !== null && type !== null) shared.push({ type, bytes: file.bytes });
-          }
-        messages.push(
-          shared.length === 0 ? { role, text: m.body } : { role, text: m.body, pictures: shared },
-        );
-      }
+      let switchedTo = "";
       try {
-        // The quick model first; a question it hands on goes to the deep one.
-        const r = await kit.ai.reply({ system, messages, level: "quick" });
-        answer = r.text.trim();
+        const others =
+          where.bcb && h.personId !== null ? await otherThreads(kit.db, h.personId, thread.id) : [];
+        let r = await answerIn(thread, others);
+        // The BCB switched threads (LNP32): the message moves there and that thread answers.
+        const pick = where.bcb ? SWITCH_MARK.exec(r.answer) : null;
+        if (pick !== null) {
+          const target = others[Number(pick[1]) - 1];
+          const moved = target === undefined ? null : await ownThread(kit.db, h, target.id);
+          if (moved !== null && !(await stopped())) {
+            const from = thread;
+            await kit.db.sql`
+              update assistants_messages set thread_id = ${moved.id} where id = ${messageId}`;
+            await kit.db.sql`
+              update assistants_pictures set thread_id = ${moved.id} where message_id = ${messageId}`;
+            switchedTo = await leftBehind(kit.db, from);
+            thread = moved;
+          }
+          if (!(await stopped())) {
+            const again = await answerIn(thread, []);
+            r = {
+              ...again,
+              written: r.written + again.written,
+              cost: r.cost + again.cost,
+            };
+          }
+        }
+        answer = r.answer;
         written = r.written;
         cost = r.cost;
+        all = r.all;
         marks = marksOf(answer);
-        if (marks.has("deeper")) {
-          const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
-          const d = await kit.ai.reply({ system: deepSystem, messages, level: "deep" });
-          answer = d.text.trim();
-          written += d.written * DEEP_COST;
-          cost += d.cost;
-          marks = marksOf(answer);
-        }
-        if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
+        if (await stopped()) answer = "";
+        else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
         else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "");
         answer = answer.replace(MARKS, "").trim();
-        if (answer === "" && marks.size > 0) answer = "I can't help with that one.";
+        if (where.bcb) answer = answer.replace(SWITCH_MARK, "").trim();
+        if (answer === "" && marks.size > 0 && !(await stopped()))
+          answer = "I can't help with that one.";
       } catch {
         answer = "";
+      }
+      // Stopped: nothing saved, nothing charged.
+      if (await stopped()) {
+        await kit.db.sql`update assistants_threads set updated_at = now() where id = ${thread.id}`;
+        return back();
       }
       if (answer === "") {
         await kit.db.sql`update assistants_threads set updated_at = now() where id = ${thread.id}`;
         return back(
           `note=${encodeURIComponent("The AI helper did not answer. Please try again.")}`,
         );
+      }
+      // Messages the BCB greyed out: never the one just sent.
+      let greyed = 0;
+      if (where.bcb) {
+        const wanted = new Set(greyNumbers(answer));
+        const ids = all
+          .filter((m, i) => wanted.has(i + 1) && m.id !== messageId && !m.junk)
+          .map((m) => m.id);
+        for (const id of ids)
+          await kit.db.sql`
+            update assistants_messages set junk = true where id = ${id} and thread_id = ${thread.id}`;
+        greyed = ids.length;
+        answer = keptAnswer(answer);
+        if (answer === "") answer = "OK.";
       }
       // A saved tour the helper picked again costs nothing; a new one is kept for others too,
       // unless the helper marked it only for this person. Either shows a Start tour button.
@@ -1270,11 +1504,13 @@ export const room: Room = {
       answer += await actOnMarks(kit, h, thread.id, marks, checked.text);
       // A teacher's space pays in dollars from its meter, not in credits (LNP30).
       if (teacher !== null && !free) answer += await chargeTeacher(kit, teacher, cost);
+      const answerId = newId();
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
-        values (${newId()}, ${thread.id}, 'assistant', ${answer})`;
+        values (${answerId}, ${thread.id}, 'assistant', ${answer})`;
+      const shown = where.bcb ? withoutMoves(shownAnswer(answer)) : shownAnswer(answer);
       await kit.db.sql`
-        update assistants_threads set last_message = ${short(shownAnswer(answer), 250)},
+        update assistants_threads set last_message = ${short(shown, 250)},
           updated_at = now()
         where id = ${thread.id}`;
       await kit.db.sql`
@@ -1282,7 +1518,139 @@ export const room: Room = {
         set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS},
           updated_at = now()
         where holder = ${h.key}`;
-      return back(changed ? "changed=yes" : "");
+      const extras = [
+        changed ? "changed=yes" : "",
+        greyed > 0 ? `greyed=${greyed}` : "",
+        switchedTo === "" ? "" : `switched=${switchedTo}&moved=${messageId}.${answerId}`,
+      ].filter((x) => x !== "");
+      return back(extras.join("&"));
+    });
+
+    // Stop (LNP32): records that the person pressed Stop for the message their browser named.
+    router.post("/stop", async (c) => {
+      const form = await c.req.parseBody();
+      const ask = text(form, "ask");
+      if (/^[0-9a-z-]{6,40}$/.test(ask)) {
+        const h = holderOf(c);
+        await kit.db.sql`
+          insert into assistants_stops (ask, holder) values (${ask}, ${h.key})
+          on conflict (ask) do nothing`;
+        await kit.db.sql`delete from assistants_stops where at < now() - interval '2 days'`;
+      }
+      return c.body(null, 204);
+    });
+
+    // Undo a switch (LNP32): the message and its answer go back where they were sent (a new
+    // chat again when they were sent in a new one).
+    router.post("/unswitch", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const to = await ownThread(kit.db, h, text(form, "to"));
+      const ids = text(form, "moved").split(".").filter(isId).slice(0, 4);
+      if (to === null || ids.length === 0) return c.redirect("/BCB", 303);
+      let from = await ownThread(kit.db, h, text(form, "from"));
+      if (from === null || from.assistant !== to.assistant) {
+        const first = await kit.db.sql<{ body: string }[]>`
+          select body from assistants_messages where id = ${ids[0] ?? ""} and thread_id = ${to.id}`;
+        const id = newId();
+        await kit.db.sql`
+          insert into assistants_threads (id, person_id, visitor_id, assistant, title)
+          values (${id}, ${h.personId}, ${h.visitorId}, ${to.assistant},
+            ${short(first[0]?.body ?? "", 80) || "A picture"})`;
+        from = await ownThread(kit.db, h, id);
+        if (from === null) return c.redirect("/BCB", 303);
+      }
+      for (const id of ids) {
+        await kit.db.sql`
+          update assistants_messages set thread_id = ${from.id}, at = now()
+          where id = ${id} and thread_id = ${to.id}`;
+        await kit.db.sql`
+          update assistants_pictures set thread_id = ${from.id} where message_id = ${id}
+            and thread_id = ${to.id}`;
+      }
+      await refreshLast(kit.db, to.id);
+      await refreshLast(kit.db, from.id);
+      const where = { inBar: false, post: "", group: "", bcb: from.assistant === BCB };
+      return c.redirect(chatAddress(where, from.id), 303);
+    });
+
+    // Un-grey (LNP32): a message the BCB greyed out is sent to it again.
+    router.post("/messages/:id/keep", async (c) => {
+      const form = await c.req.parseBody();
+      const rows = await kit.db.sql<{ thread_id: string }[]>`
+        select thread_id from assistants_messages where id = ${c.req.param("id")}`;
+      const t = await ownThread(kit.db, holderOf(c), rows[0]?.thread_id ?? "");
+      if (t !== null)
+        await kit.db
+          .sql`update assistants_messages set junk = false where id = ${c.req.param("id")}`;
+      const back = text(form, "back");
+      return c.redirect(/^\/(BCB|AI|assistants)[^\s]*$/.test(back) ? back : "/BCB", 303);
+    });
+
+    // Give Feedback (LNP32): kept for the master admin, who reads them on the AI feedback page.
+    router.post("/feedback", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const t = await ownThread(kit.db, h, text(form, "thread"));
+      const back = text(form, "back");
+      const to = /^\/(BCB|AI|assistants)[^\s]*$/.test(back) ? back.replace("#end", "") : "/BCB";
+      const rating = RATINGS.includes(text(form, "rating")) ? text(form, "rating") : "";
+      const words = text(form, "words").trim().slice(0, 2000);
+      if (t === null || (rating === "" && words === "")) return c.redirect(to, 303);
+      const checked =
+        words === "" ? { ok: true as const, text: "" } : await kit.doorIn.takeIn(words, "site");
+      if (!checked.ok) return c.redirect(to, 303);
+      await kit.db.sql`
+        insert into assistants_feedback (id, thread_id, holder, person_id, assistant, rating, words)
+        values (${newId()}, ${t.id}, ${h.key}, ${h.personId}, ${t.assistant}, ${rating},
+          ${checked.text})`;
+      const said = encodeURIComponent("Thanks for the feedback! Tony reads every one.");
+      return c.redirect(`${to}${to.includes("?") ? "&" : "?"}note=${said}#end`, 303);
+    });
+
+    // The AI feedback page (LNP32): every rating and comment, newest first, for the master admin.
+    router.get("/feedback", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.read-all-chats")) return c.notFound();
+      const rows = await kit.db.sql<
+        {
+          id: string;
+          thread_id: string | null;
+          assistant: string;
+          rating: string;
+          words: string;
+          at: Date;
+          name: string | null;
+        }[]
+      >`
+        select f.id, f.thread_id, f.assistant, f.rating, f.words, f.at, p.name
+        from assistants_feedback f left join accounts_people p on p.person_id = f.person_id
+        order by f.at desc limit 300`;
+      const body = (
+        <div class="admin-page">
+          <h1>AI feedback</h1>
+          <p class="meta">
+            What people said with Give Feedback under their chats, newest first.{" "}
+            <a href="/assistants/admin">All chats</a>
+          </p>
+          {rows.length === 0 ? <p>No feedback yet.</p> : null}
+          <ul class="ai-feedback">
+            {rows.map((r) => (
+              <li>
+                <strong>{r.rating || "No rating"}</strong> {r.assistant === BCB ? "BCB" : "Yvonne"}{" "}
+                {NONE} {r.name ?? "a visitor"} {NONE} {when(r.at)}
+                {r.words === "" ? null : <div>{r.words}</div>}
+                {r.thread_id === null ? null : (
+                  <div>
+                    <a href={`/assistants/admin/${r.thread_id}`}>Read the chat</a>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      );
+      return screen(c, kit, "AI feedback", body);
     });
 
     // Deletes one of the person's own chats.
@@ -1352,7 +1720,8 @@ export const room: Room = {
       const body = (
         <>
           <p>
-            <a href="/master_admin">Master Admin Area</a>
+            <a href="/master_admin">Master Admin Area</a> {NONE}{" "}
+            <a href="/assistants/feedback">AI feedback</a>
           </p>
           <h1>Conversations</h1>
           <form class="row" method="get" action="/assistants/admin">

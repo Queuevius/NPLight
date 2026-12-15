@@ -5701,3 +5701,90 @@ body:has(.tour-panel) main {
   white-space: pre-wrap;
   margin: var(--space-2) 0;
 }
+
+/* LNP32: the BCB's moves, and Stop and Give Feedback in every AI chat. */
+.send-arrow.send-stop {
+  inline-size: 2.4rem;
+  block-size: 2.4rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #c62828;
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 600;
+}
+
+.chat-switched {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  margin-block-end: var(--space-2);
+  border-radius: 0.5rem;
+  background: var(--color-info-soft);
+}
+
+.chat-switched span {
+  flex: 1;
+}
+
+.chat-switched form {
+  margin: 0;
+}
+
+.chat-switched-close {
+  padding-inline: var(--space-1);
+  color: var(--color-muted);
+  text-decoration: none;
+}
+
+.chat-grey {
+  margin-block: 0 var(--space-2);
+  color: var(--color-muted);
+}
+
+.chat-grey summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.chat-grey .chat-message {
+  opacity: 0.5;
+}
+
+.chat-grey-one form {
+  margin: 0 0 var(--space-2);
+}
+
+.chat-done {
+  margin-block: var(--space-2);
+}
+
+.chat-feedback {
+  margin-block: 0 var(--space-1);
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.chat-feedback summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.chat-feedback summary::-webkit-details-marker {
+  display: none;
+}
+
+.chat-feedback form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin-block-start: var(--space-1);
+}
+
+.chat-feedback textarea {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}

@@ -35,3 +35,72 @@ function picked(box: HTMLTextAreaElement): number {
   const button = box.form?.querySelector<HTMLInputElement>("input[data-send-pictures]");
   return button?.files?.length ?? 0;
 }
+
+// Stop (LNP32): a chat form with an ask field names each message it sends. Once sent, the
+// arrow's circle turns into a red Stop button until the answer comes. Pressing it says it's
+// stopping and stops three ways, so it works on phones too: it tells the site (a beacon, and a
+// request that outlives the page as a second try), stops the page waiting for the answer, and
+// opens the chat again without it. The site throws that answer away and doesn't charge for it.
+(() => {
+  for (const form of Array.from(document.querySelectorAll<HTMLFormElement>("form[data-stop]"))) {
+    if (form.dataset["stopReady"] === "yes") continue;
+    form.dataset["stopReady"] = "yes";
+    const ask = form.querySelector<HTMLInputElement>("input[name=ask]");
+    const arrow = form.querySelector<HTMLButtonElement>(".send-arrow");
+    const stopAt = form.dataset["stop"] ?? "";
+    if (ask === null || arrow === null || stopAt === "") continue;
+    let sent = false;
+    form.addEventListener("submit", (e) => {
+      if (sent) {
+        e.preventDefault();
+        return;
+      }
+      sent = true;
+      ask.value = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      arrow.type = "button";
+      arrow.classList.add("send-stop");
+      arrow.title = "Stop";
+      arrow.textContent = "Stop";
+      arrow.setAttribute("aria-label", "Stop the AI");
+    });
+    arrow.addEventListener("click", (e) => {
+      if (!sent) return;
+      e.preventDefault();
+      arrow.textContent = "Stopping";
+      arrow.disabled = true;
+      const body = new FormData();
+      body.set("ask", ask.value);
+      const thread = form.querySelector<HTMLInputElement>("input[name=thread]");
+      body.set("thread", thread?.value ?? "");
+      let told = false;
+      try {
+        told = navigator.sendBeacon(stopAt, body);
+      } catch {
+        told = false;
+      }
+      const again = fetch(stopAt, {
+        method: "POST",
+        body,
+        keepalive: true,
+        credentials: "same-origin",
+      });
+      const reopen = () => {
+        try {
+          window.stop();
+        } catch {
+          // Some browsers can't stop a page; opening it again still drops the wait.
+        }
+        window.location.replace(form.dataset["back"] ?? window.location.href);
+      };
+      // The beacon is on its way: go now. Otherwise wait for the second try (briefly).
+      if (told) reopen();
+      else void again.finally(reopen);
+    });
+  }
+})();
+
+// Coming back to a page the browser kept (the Back button) shows it as it was left, Stop
+// included: open it fresh instead.
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && document.querySelector(".send-stop") !== null) window.location.reload();
+});

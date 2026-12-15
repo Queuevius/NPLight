@@ -173,7 +173,7 @@ export async function bcbBrief(
       select m.role, m.body from assistants_messages m
         inner join assistants_threads t on t.id = m.thread_id
       where t.person_id = ${personId} and t.assistant = ${BCB} and t.pin = 'interests'
-        and t.id <> ${threadId}
+        and t.id <> ${threadId} and not m.junk
       order by m.at desc, m.n desc limit 16`;
     const lines = rows
       .reverse()
@@ -229,4 +229,104 @@ export function PostOffer(props: { title: string; body: string }) {
       </form>
     </div>
   );
+}
+
+// ---- LNP32: the BCB's own moves, toward the Nexus BCB ----
+// Told to the BCB after everything else, in code rather than in the editable instructions, so a
+// saved version on the AI Prompts page can't lose them.
+
+// Its marks. Switching: the whole reply is [[switch: N]], N from the list of their other
+// threads. Greying: a last line [[grey: 3, 5-7]] naming earlier messages by number. Task done:
+// a last line [[task-done]]. Spaces, dashes and capitals vary between models.
+export const SWITCH_MARK = /\[\[\s*switch\s*:\s*(\d{1,3})\s*\]\]/i;
+export const GREY_MARK = /\[\[\s*gr[ae]y(?:[\s_-]?out)?\s*:([^\]]*)\]\]/gi;
+export const DONE_MARK = /\[\[\s*task[\s_-]?done\s*\]\]/gi;
+// The numbers put in front of each message sent to the BCB, which models sometimes copy.
+export const NUMBER_LEAD = /\(message \d{1,4}\)[ \t]*/gi;
+
+export type OtherThread = { id: string; title: string; last_message: string };
+
+// Their other BCB threads, numbered for the switch mark: pinned ones first, then the newest.
+export async function otherThreads(
+  db: Database,
+  personId: string,
+  threadId: string,
+): Promise<OtherThread[]> {
+  return db.sql<OtherThread[]>`
+    select id, title, last_message from assistants_threads
+    where person_id = ${personId} and assistant = ${BCB} and id <> ${threadId}
+      and exists (select 1 from assistants_messages m where m.thread_id = assistants_threads.id
+        and m.role = 'user')
+    order by (pin = '') , updated_at desc limit 15`;
+}
+
+function oneLine(s: string, n: number): string {
+  const one = s.replace(/\s+/g, " ").trim();
+  return one.length > n ? `${one.slice(0, n - 3)}---` : one;
+}
+
+export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
+  const list = others
+    .map((t, i) => `${i + 1}. ${oneLine(t.title, 80)}: ${oneLine(t.last_message, 140)}`)
+    .join("\n");
+  return [
+    "",
+    "",
+    "Moves only you can make (people never see these marks, so never mention them):",
+    ...(canSwitch && others.length > 0
+      ? [
+          "- Switching threads. Their other threads with you are listed below. If their newest",
+          "  message is clearly about what one of those threads is about, and not this chat's",
+          "  subject, reply with only [[switch: N]] (N is its number) and nothing else: the",
+          "  message moves there and is answered with that thread's history. Their screen says",
+          "  it switched, with Undo. Don't switch just because a thread is mentioned, and stay",
+          "  when this chat fits.",
+          list,
+        ]
+      : []),
+    "- Greying out. Every earlier message starts with its number, like (message 4); don't",
+    "  write those numbers yourself. When earlier messages (theirs or yours) won't be needed",
+    "  anymore going forward, such as a finished question, an answer already used, an aside,",
+    "  or long text you already took what you need from, add a last line like",
+    "  [[grey: 3, 5-7]]. Greyed messages fade on their screen and stop being sent to you, so",
+    "  chats stay fast and cheap; they can un-grey them. Keep what stays useful: their goals,",
+    "  decisions, likes, facts about them, and anything an open task still needs.",
+    "- Task done. When the task they came for looks finished (they got what they needed, even",
+    "  if they didn't say so), add a last line [[task-done]]: they see a button to start a",
+    "  new session.",
+  ].join("\n");
+}
+
+// The message numbers a grey mark names (3, 5-7), at most 200.
+export function greyNumbers(answer: string): number[] {
+  const out = new Set<number>();
+  for (const m of answer.matchAll(GREY_MARK))
+    for (const part of (m[1] ?? "").split(/[,;\s]+/)) {
+      const range = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(part.trim());
+      if (range === null) continue;
+      const a = Number(range[1]);
+      const b = range[2] === undefined ? a : Number(range[2]);
+      for (let n = Math.min(a, b); n <= Math.max(a, b) && out.size < 200; n++) out.add(n);
+    }
+  return [...out];
+}
+
+// A BCB answer as people see it: no moves, no copied numbers.
+export function withoutMoves(answer: string): string {
+  return answer
+    .replace(GREY_MARK, "")
+    .replace(DONE_MARK, "")
+    .replace(NUMBER_LEAD, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function isDone(answer: string): boolean {
+  return answer.search(DONE_MARK) >= 0;
+}
+
+// A BCB answer as it's saved: the task-done mark stays (so it sees it did it before), the
+// grey and switch marks and any copied message numbers go.
+export function keptAnswer(answer: string): string {
+  return answer.replace(GREY_MARK, "").replace(SWITCH_MARK, "").replace(NUMBER_LEAD, "").trim();
 }
