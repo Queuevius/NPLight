@@ -14,8 +14,9 @@ import { createFediverse } from "./core/federation/offers.ts";
 import { createActivity, every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
 import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
-import { personNamed } from "./rooms/accounts/offers.tsx";
-import { oldSiteGroup } from "./rooms/bridge/offers.tsx";
+import { fediverseName, personByFediverseName } from "./rooms/accounts/offers.tsx";
+import { OLD_GROUP, OLD_HOME, oldSiteGroup } from "./rooms/bridge/offers.tsx";
+import { postForFediverse, postsForFediverse } from "./rooms/posts/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 import { forwardTo } from "./forward-hosts.ts";
 
@@ -83,13 +84,33 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
       return c.json({ error: "database unavailable" }, 503);
     }
   });
+  // A person's fediverse account is their account name (@name@ this copy's address), shown with
+  // their name here.
   const findPerson = async (name: string) => {
-    const person = await personNamed(db, name);
-    return person === null ? null : { name: person.name, displayName: person.name };
+    const person = await personByFediverseName(db, name);
+    return person === null ? null : { name, displayName: person.name };
+  };
+  // The public posts made here, and the old site's posts kept here, for other servers.
+  const posts = {
+    async newest(name: string | null, limit: number) {
+      if (name === null) return postsForFediverse(db, settings.publicUrl, null, limit);
+      const person = await personByFediverseName(db, name);
+      if (person === null) return [];
+      return postsForFediverse(db, settings.publicUrl, person.personId, limit);
+    },
+    async one(number: string) {
+      const found = await postForFediverse(db, settings.publicUrl, number);
+      if (found === null) return null;
+      if (found.home === OLD_HOME) return { by: OLD_GROUP, group: true, item: found.item };
+      if (found.home !== settings.publicUrl) return null;
+      const by = await fediverseName(db, found.ownerId);
+      return by === null ? null : { by, group: false, item: found.item };
+    },
   };
   const fediverse = createFediverse(db, {
     origin: settings.publicUrl,
     findPerson,
+    posts,
     groups: oldSiteGroup(db, settings.publicUrl),
     allowPrivateAddress: settings.testRig,
   });

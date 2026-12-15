@@ -243,6 +243,77 @@ export async function peopleMatching(
 
 // The person who goes by this name, or null. Names copied over from the old site can have
 // capitals and spaces, such as "Tony B", so any name is looked up as it is.
+// A name made fit for a fediverse account: small letters, digits and _, at most 24 long, so a
+// number can be added when the name is taken.
+export function fediverseBase(name: string): string {
+  const b = name
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24)
+    .replace(/_+$/, "");
+  return b === "" ? "person" : b;
+}
+
+// The person's fediverse account name, made the first time it is needed. Null for a deleted
+// account or nobody.
+export async function fediverseName(db: Database, personId: string): Promise<string | null> {
+  const read = async () =>
+    (
+      await db.sql<{ name: string; fedi_name: string | null; gone: boolean }[]>`
+        select name, fedi_name, deleted_at is not null as gone
+        from accounts_people where person_id = ${personId}`
+    )[0];
+  const row = await read();
+  if (row === undefined || row.gone) return null;
+  if (row.fedi_name !== null) return row.fedi_name;
+  const base = fediverseBase(row.name);
+  for (let n = 1; n <= 200; n++) {
+    const pick = n === 1 ? base : `${base}_${n}`;
+    try {
+      const done = await db.sql`
+        update accounts_people set fedi_name = ${pick}
+        where person_id = ${personId} and fedi_name is null
+          and not exists (select 1 from accounts_people o where o.fedi_name = ${pick})`;
+      if (done.count > 0) return pick;
+    } catch {
+      // Someone else took it at the same moment: try the next.
+    }
+    const now = await read();
+    if (now?.fedi_name !== null && now?.fedi_name !== undefined) return now.fedi_name;
+  }
+  return null;
+}
+
+// The person with this fediverse account name. A person who has not needed one yet but whose
+// name would make it gets it now, so they can be found before they ever post.
+export async function personByFediverseName(
+  db: Database,
+  fediName: string,
+): Promise<{ personId: string; name: string } | null> {
+  if (!/^[a-z0-9_]{1,30}$/.test(fediName)) return null;
+  const rows = await db.sql<{ person_id: string; name: string }[]>`
+    select person_id, name from accounts_people
+    where fedi_name = ${fediName} and deleted_at is null`;
+  const row = rows[0];
+  if (row !== undefined) return { personId: row.person_id, name: row.name };
+  // Names that could make it: the same words with anything else between and around them (a
+  // name cut short to 24 letters may go on).
+  const words = fediName.split("_").join("[^a-z0-9]+");
+  const namePattern = `^[^a-z0-9_]*${words}${fediName.length >= 24 ? "" : "[^a-z0-9_]*$"}`;
+  const waiting = await db.sql<{ person_id: string; name: string }[]>`
+    select person_id, name from accounts_people
+    where fedi_name is null and deleted_at is null
+      and lower(name) ~ ${namePattern}
+    order by person_id limit 20`;
+  for (const w of waiting) {
+    if (fediverseBase(w.name) !== fediName) continue;
+    if ((await fediverseName(db, w.person_id)) === fediName)
+      return { personId: w.person_id, name: w.name };
+  }
+  return null;
+}
+
 export async function personNamed(
   db: Database,
   name: string,

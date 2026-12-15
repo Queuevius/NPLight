@@ -6,7 +6,7 @@
 import type { Room } from "../../core/room-kit/offers.ts";
 import { FEED_PAGE } from "../../core/federation/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { nameOf, screen } from "../accounts/offers.tsx";
+import { fediverseName, screen } from "../accounts/offers.tsx";
 import { ago } from "../sections/offers.tsx";
 
 // A date as the old feed wrote it: 05-12-2026.
@@ -23,11 +23,12 @@ function text(form: Record<string, unknown>, key: string): string {
 export const room: Room = {
   key: "fediverse",
   mount(router, kit) {
-    // The signed-in person's name, or null for a visitor (sent to Log in, as the old site did).
+    // The signed-in person's fediverse account name, or null for a visitor (sent to Log in, as
+    // the old site did).
     const me = async (c: Parameters<typeof actorOf>[1]): Promise<string | null> => {
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null || !allowed(actor, "fediverse.follow")) return null;
-      return nameOf(kit.db, actor.personId);
+      return fediverseName(kit.db, actor.personId);
     };
 
     router.get("/", async (c) => {
@@ -46,6 +47,11 @@ export const room: Room = {
             <div class="split-head">
               <h2>Follow Someone from Another Server</h2>
             </div>
+            <p class="meta fedi-address">
+              Your Fediverse address is <strong>{kit.fediverse.handle(name)}</strong>. People on
+              other servers can follow it to see your public posts. To follow everything on this
+              site at once, follow <strong>{kit.fediverse.handle(kit.fediverse.site)}</strong>.
+            </p>
             <div class="split-body">
               <form method="post" action="/fediverse">
                 <div class="field">

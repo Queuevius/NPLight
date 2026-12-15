@@ -52,3 +52,19 @@ docs/automate-your-rebuild.md shows how to have an AI coding helper copy the pag
 at a time with a look after each or many overnight, and how to look over what it made. Its page
 list, docs/rebuild/pages.md, says which needpedia.org pages are done here and which test proves
 each one.
+
+## How posts reach other copies
+
+Copies talk ActivityPub, the language of Mastodon and the rest of the fediverse, so a copy
+written in any language can join.
+
+- Each person is an account, @name@your.address (WebFinger, then a Person with an inbox and an
+  outbox). The name is small letters, digits and _, made once from their name and kept.
+- Public posts go to the person's followers as they happen: Create when new, Update when
+  changed, Delete when deleted or no longer public. Wiki posts are a Page with a name (the
+  title); Wall, Have and Want posts are a Note. A post's ID is its address, /posts/NUMBER, and
+  asking that address for application/activity+json gives the post.
+- One Group account named after the copy's address (@your.address@your.address) passes every
+  public post on to its followers with an Announce. Follow it to get a whole copy at once.
+- A site that can't do this itself can be shown by a bridge with its own Group account, as
+  needpedia.org does for the old site (@o.needpedia.org@needpedia.org).

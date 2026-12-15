@@ -792,3 +792,43 @@ users in the future, sounds like the first one?"
   changed posts go to its followers (core federation: groups option and share()).
 - Private posts send only their number; group posts, messages, emails and passwords are never
   read. Journey: old-site-bridge.
+
+## LNP24 (14 Dec 2026): every post federates
+
+Tony: "I want all posts to federate."
+
+- Every public post made here goes out. Each person's account has an outbox of their newest 50
+  public posts. A new post goes to their followers as a Create, a change as an Update, and a
+  post that is deleted, made private or switched off as a Delete. Wiki posts (Subjects,
+  Problems, Ideas, Quick shares, Geomaxing, layers) go as a Page with their title; Wall, Have
+  and Want posts as a Note. #tags (typed and in the words) go with them. Private posts, and
+  posts under a private, deleted or switched-off post, never go.
+- How: the posts room looks every 5 seconds for posts changed since it last told the fediverse
+  (table posts_federated) and calls kit.fediverse.publish or retract. This catches every way a
+  post changes (editing, admin pages, deleting, restoring, privacy) without each one having to
+  remember. Posts made before LNP24 count as already told, so nothing old is sent again.
+- A site group account, @needpedia.org@needpedia.org (named after the copy's address), shares
+  every public post here, the way Lemmy groups share threads (an Announce of the writer's
+  post). Another instance, or anyone on Mastodon, can follow it to get the whole site at once,
+  with each post still showing its real writer. Changes and deletes reach its followers too.
+- A post's address (/posts/l12) gives the post itself to servers that ask for ActivityPub (the
+  ID of every post sent is its address), so Mastodon search and other servers can look it up.
+  People's browsers get the page as always. The old site's posts answer too, as the
+  o.needpedia.org group's.
+- Fediverse account names: until now a person's account was their name, which only worked for
+  names in small letters with no spaces; "Tony Brasher" had no working account and couldn't
+  follow anyone. Now each person gets an account name made once from their name (tony_brasher;
+  a number added if taken), kept if their name changes (accounts offers fediverseName,
+  personByFediverseName; column accounts_people.fedi_name). Names that already fit keep it.
+- The Fediverse page (/fediverse) now says the person's own address and the site's. Added: the
+  old site's page didn't, but there is no other way to learn the address to give out.
+- Coming in: posts shared by a group account (Announce) now reach the feed, and Pages and
+  Articles do too (Lemmy, other Needpedia copies), with their titles. The old-site group sends
+  changes as Updates (Mastodon ignored a second Create).
+- Each server is sent to on its own, at most 20 seconds each, so one down server doesn't stop
+  the rest. A post sent while a server was down isn't sent again (no queue yet).
+- Also: this copy's own posts (numbered with its mark, l12) are set to this copy's address, in
+  case any kept the address the copy had when they were made (l.needpedia.org).
+- Not yet: pictures in posts; telling servers when a whole account is deleted; relays.
+- Journey: every-post-federates (two copies: follow a person, follow the site group, public
+  posts arrive, private ones don't, outbox, post lookup, edit, delete).

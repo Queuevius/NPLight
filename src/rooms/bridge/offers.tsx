@@ -156,11 +156,11 @@ export type Report = {
 };
 
 // Keeps one report from the old site. SHARE sends a new or changed post to the group's
-// followers.
+// followers (a change goes as a change, so servers that have the post update it).
 export async function takeReport(
   db: Database,
   body: { posts?: unknown; comments?: unknown },
-  share: (item: GroupItem) => Promise<number>,
+  share: (item: GroupItem, isNew: boolean) => Promise<number>,
   home: string,
 ): Promise<Report> {
   const out: Report = { new: 0, changed: 0, same: 0, comments: 0, shared: 0 };
@@ -201,6 +201,7 @@ export async function takeReport(
           createdAt: when(p.created_at),
           updatedAt: when(p.updated_at),
         }),
+        done === "new",
       );
     }
   }
@@ -249,7 +250,7 @@ export const room: Room = {
       const report = await takeReport(
         kit.db,
         body,
-        (item) => kit.fediverse.share(OLD_GROUP, item),
+        (item, isNew) => kit.fediverse.share(OLD_GROUP, item, isNew),
         kit.home,
       );
       return c.json({ ok: true, ...report });

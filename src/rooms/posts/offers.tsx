@@ -21,7 +21,15 @@ import {
   STAMP,
   TextArea,
 } from "../../theme/offers.tsx";
-import { needsCheck, nameOf, peopleMatching, personNamed, screen } from "../accounts/offers.tsx";
+import type { PostItem } from "../../core/federation/offers.ts";
+import {
+  fediverseName,
+  needsCheck,
+  nameOf,
+  peopleMatching,
+  personNamed,
+  screen,
+} from "../accounts/offers.tsx";
 import { blockedIds, profileSidebar } from "../messages/offers.tsx";
 import {
   PreviousEditions,
@@ -2753,6 +2761,71 @@ export async function farPosts(
   return out;
 }
 
+// Shown to everyone, so shared with the fediverse: not deleted, private or switched off, and
+// not under a post that is.
+function sharedPublicly(db: Database) {
+  return db.sql`(p.deleted_at is null and p.purged_at is null and not p.private
+    and not p.switched_off and not exists (
+      select 1 from posts_posts m
+      where (m.id = p.parent_id
+          or m.id = (select g.parent_id from posts_posts g where g.id = p.parent_id))
+        and (m.private or m.switched_off or m.deleted_at is not null)))`;
+}
+
+// Wall, Have and Want posts go out as short notes; the rest as pages with their titles.
+const NOTE_TYPES: readonly PostType[] = ["social", "have", "want"];
+
+// A public post as the fediverse gets it. Its ID is its address on this copy (HOME); its link
+// goes to the copy it lives on.
+async function fediverseItem(db: Database, home: string, row: Row): Promise<PostItem> {
+  const post = fromRow(row);
+  const typed = await db.sql<{ tag: string }[]>`
+    select tag from posts_tags where post_id = ${post.id}`;
+  const tags = [...new Set([...typed.map((t) => t.tag), ...tagsIn(textOf(post.body))])];
+  return {
+    id: `${home}/posts/${post.number}`,
+    kind: NOTE_TYPES.includes(post.type) ? "Note" : "Page",
+    title: post.title,
+    html: post.body.replace(TOKEN_SPOT, "").replace(NEW_TOKEN, ""),
+    url: `${post.home}/posts/${post.number}`,
+    author: (await nameOf(db, post.ownerId)) ?? "someone",
+    published: post.createdAt,
+    updated: post.updatedAt,
+    tags: tags.slice(0, 30),
+  };
+}
+
+// The newest public posts made here, newest first: one person's (by their ID), or everyone's.
+export async function postsForFediverse(
+  db: Database,
+  home: string,
+  ownerId: string | null,
+  limit: number,
+): Promise<PostItem[]> {
+  const whose = ownerId === null ? db.sql`` : db.sql`and p.owner_id = ${ownerId}`;
+  const rows = await db.sql<Row[]>`
+    select p.* from posts_posts p
+    where p.home = ${home} and ${sharedPublicly(db)} ${whose}
+    order by p.updated_at desc limit ${limit}`;
+  const out: PostItem[] = [];
+  for (const r of rows) out.push(await fediverseItem(db, home, r));
+  return out;
+}
+
+// One public post by its number, for a server looking it up: the post, its writer's ID, and
+// the copy it lives on. Null when there is no such post or it isn't public.
+export async function postForFediverse(
+  db: Database,
+  home: string,
+  number: string,
+): Promise<{ item: PostItem; ownerId: string; home: string } | null> {
+  const rows = await db.sql<Row[]>`
+    select p.* from posts_posts p where p.number = ${number} and ${sharedPublicly(db)}`;
+  const row = rows[0];
+  if (row === undefined) return null;
+  return { item: await fediverseItem(db, home, row), ownerId: row.owner_id, home: row.home };
+}
+
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
@@ -2784,6 +2857,40 @@ export const room: Room = {
       `;
       await kit.db.sql`delete from posts_people where person_id = ${p}`;
       await kit.db.sql`delete from posts_access_asks where person_id = ${p}`;
+    });
+
+    // Every public post made here goes to the fediverse: new and changed ones to the writer's
+    // followers and the site's group account, and gone ones (deleted, made private or switched
+    // off) taken back. Looked at every few seconds, at most 50 posts at a time.
+    kit.every(5000, async () => {
+      // This copy's own posts (numbered with its mark) live here, whatever address it had
+      // when they were made.
+      await kit.db.sql`
+        update posts_posts set home = ${kit.home}
+        where home <> ${kit.home} and number ~ ('^' || (select mark from posts_numbering) || '[0-9]+$')`;
+      const shared = sharedPublicly(kit.db);
+      const rows = await kit.db.sql<(Row & { was: boolean | null; now_shown: boolean })[]>`
+        select p.*, f.shown as was, ${shared} as now_shown
+        from posts_posts p left join posts_federated f on f.post_id = p.id
+        where p.home = ${kit.home}
+          and (f.post_id is null or f.sent_updated <> p.updated_at or f.shown <> ${shared})
+        order by p.updated_at limit 50`;
+      for (const r of rows) {
+        const name = await fediverseName(kit.db, r.owner_id);
+        if (name !== null && r.now_shown) {
+          const item = await fediverseItem(kit.db, kit.home, r);
+          await kit.fediverse.publish(name, item, r.was !== true);
+        } else if (name !== null && r.was === true) {
+          await kit.fediverse.retract(name, `${kit.home}/posts/${r.number ?? r.id}`);
+        }
+        const marked = await kit.db.sql`
+          update posts_federated set sent_updated = ${r.updated_at}, shown = ${r.now_shown}
+          where post_id = ${r.id}`;
+        if (marked.count === 0)
+          await kit.db.sql`
+            insert into posts_federated (post_id, sent_updated, shown)
+            values (${r.id}, ${r.updated_at}, ${r.now_shown}) on conflict (post_id) do nothing`;
+      }
     });
 
     router.get("/", async (c) => {
@@ -3408,7 +3515,8 @@ export const room: Room = {
       const fedi = c.req.query("tab") === "fediverse";
       let pane;
       if (fedi) {
-        const { posts } = await kit.fediverse.feed(name, "", 1);
+        const fediName = (await fediverseName(kit.db, personId)) ?? "";
+        const { posts } = await kit.fediverse.feed(fediName, "", 1);
         const few = posts.slice(0, 5);
         pane = (
           <div class="feed-pane">
