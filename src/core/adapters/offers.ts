@@ -45,7 +45,10 @@ export interface FileStore {
 
 export type AiMessage = { role: "user" | "assistant"; text: string };
 
-export type AiRequest = { system: string; messages: AiMessage[] };
+// level picks the model on an OpenRouter key: quick (cheap, first try) or deep (hard
+// questions, second looks). Without it the copy's usual model answers.
+export type AiLevel = "quick" | "deep";
+export type AiRequest = { system: string; messages: AiMessage[]; level?: AiLevel };
 
 // What one reply cost: in dollars, and the words-pieces (tokens) the AI wrote.
 export type AiReply = { text: string; cost: number; written: number };
@@ -185,10 +188,12 @@ export function standInAdapters(): StandIns {
 
   const ai: AiService = {
     reply(r: AiRequest): Promise<AiReply> {
-      aiRequests.push({
+      const kept: AiRequest = {
         system: r.system,
         messages: r.messages.map((m) => ({ role: m.role, text: m.text })),
-      });
+      };
+      if (r.level !== undefined) kept.level = r.level;
+      aiRequests.push(kept);
       const lastUser = r.messages.reduce<string | undefined>((prev, m) => {
         if (m.role === "user") return m.text;
         return prev;
@@ -333,6 +338,11 @@ export function claudeAi(key: string): AiService {
 // OpenRouter says what each reply cost, so no prices are kept here.
 const ROUTER_ADDRESS = "https://openrouter.ai/api/v1/chat/completions";
 export const ROUTER_MODEL = "anthropic/claude-haiku-5.5";
+// Yvonne's two models (Tony): DeepSeek's cheap Flash first, its Pro for hard questions.
+export const LEVEL_MODELS: Record<AiLevel, string> = {
+  quick: "deepseek/deepseek-v4-flash",
+  deep: "deepseek/deepseek-v4-pro",
+};
 
 export function routerAi(key: string, model: string): AiService {
   return {
@@ -345,7 +355,7 @@ export function routerAi(key: string, model: string): AiService {
           "x-title": "Needpedia",
         },
         body: JSON.stringify({
-          model,
+          model: r.level === undefined ? model : LEVEL_MODELS[r.level],
           max_tokens: 4000,
           usage: { include: true },
           messages: [

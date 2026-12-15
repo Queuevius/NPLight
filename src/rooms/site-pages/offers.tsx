@@ -23,11 +23,36 @@ const CONTACT_TEXT =
   "<p>You can reach us directly at Needpedia@gmail.com or by finding us on Facebook and other " +
   "social media sites.</p>";
 
+// The short rules, starting with what is most likely to happen (Tony, LNP24), to be refined as
+// we learn what people actually do on Needpedia. A first version for Tony to adjust.
+const RULES_TEXT = [
+  "<p>The short version, starting with what comes up most. The full rules are the ",
+  '<a href="/terms">Terms of Service</a>.</p>',
+  "<ol>",
+  "<li><strong>Argue with ideas, not people.</strong> Strong opinions and anger at people in ",
+  "power are fine. Harassing someone, threats, and hate against a group of people are not.</li>",
+  "<li><strong>Keep other people's private details private.</strong> No addresses, phone ",
+  "numbers or private photos of anyone without their OK.</li>",
+  "<li><strong>Quote a little, then link.</strong> Don't copy whole articles, book pages or song ",
+  "lyrics; say where a quote is from.</li>",
+  "<li><strong>No spam, ads or scams.</strong></li>",
+  "<li><strong>Needpedia can't be tied to illegal acts.</strong> Don't plan or ask for help with ",
+  "them here.</li>",
+  "<li><strong>Yvonne reads everything.</strong> Yvonne, Needpedia's AI helper, reads posts, ",
+  "comments, chats with her and private messages to help keep people safe. Obvious jokes are ",
+  "treated as jokes. If she sees something that might hurt someone, she reminds the writer and ",
+  "may let the site admins know; people check what she does.</li>",
+  "<li><strong>You must be 16 or over.</strong></li>",
+  "</ol>",
+  "<p>These rules will change as we learn what people actually do on Needpedia.</p>",
+].join("");
+
 // Address here, the old heading, the words, and whether the words are centred (as on the old
 // Contact Us page).
 const PAGES: [string, string, string, boolean][] = [
   ["contact", "Contact Us", CONTACT_TEXT, true],
   ["about", "About Needpedia", ABOUT_TEXT, false],
+  ["rules", "Rules (the short version)", RULES_TEXT, false],
   ["terms", "Terms of Service", TERMS_TEXT, false],
   ["privacy", "Privacy Policy", PRIVACY_TEXT, false],
   ["careers", "Careers at Needpedia", CAREERS_TEXT, false],

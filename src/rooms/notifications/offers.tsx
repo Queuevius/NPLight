@@ -89,6 +89,12 @@ export async function trackChoices(
 type Row = { kind: string; group: string; label: string; noOff?: boolean };
 export const NOTICE_ROWS: Row[] = [
   { kind: "messages", group: "People", label: "Someone sends you a message", noOff: true },
+  {
+    kind: "yvonne",
+    group: "People",
+    label: "Yvonne, the AI helper, leaves you a note",
+    noOff: true,
+  },
   { kind: "friend-request", group: "People", label: "Someone sends you a friend request" },
   { kind: "wall-post", group: "People", label: "Someone posts on your Wall" },
   {

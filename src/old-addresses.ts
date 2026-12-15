@@ -18,6 +18,8 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/contact_us$/, () => "/site-pages/contact"],
   [/^\/about_us$/, () => "/site-pages/about"],
   [/^\/terms$/, () => "/site-pages/terms"],
+  // Not an old page: the short rules (LNP25), at a short address.
+  [/^\/rules$/, () => "/site-pages/rules"],
   [/^\/privacy$/, () => "/site-pages/privacy"],
   [/^\/careers$/, () => "/site-pages/careers"],
   [/^\/faq$/, () => "/site-pages/faq"],

@@ -325,7 +325,17 @@ const MASTER_ONLY: [string, string, string][] = [
   [
     "AI Prompts",
     "/master_admin/ai_prompts",
-    "The instructions each AI helper is given, every version kept.",
+    "Yvonne's instructions and the parts for who she talks to, every version kept.",
+  ],
+  [
+    "Yvonne's knowledge",
+    "/assistants/knowledge",
+    "What Yvonne is given when it fits a question: pasted guides and posts.",
+  ],
+  [
+    "Yvonne's log",
+    "/assistants/yvonne-log",
+    "What Yvonne noticed in chats, posts, comments and private messages, and what she did.",
   ],
   [
     "User Assistant Documents",

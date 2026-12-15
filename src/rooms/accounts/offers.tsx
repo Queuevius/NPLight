@@ -601,6 +601,51 @@ function PhoneForm(props: { back: string; leave: string }) {
   );
 }
 
+// The one-time notice (Tony, LNP24: "a 1 time pop up that asks the user if they're over 16 and
+// informs them"): Yvonne reads everything, private messages too. It pops up on every page until
+// the person answers. A first version for Tony to adjust.
+async function needsRules(db: Database, personId: string): Promise<boolean> {
+  const rows = await db.sql<{ rules_answer: string | null }[]>`
+    select rules_answer from accounts_people where person_id = ${personId}`;
+  const r = rows[0];
+  return r !== undefined && r.rules_answer !== "ok";
+}
+
+// Pages the notice links to, where it does not pop up over them.
+const RULES_FREE =
+  /^\/(?:rules|terms|privacy|site-pages\/(?:rules|terms|privacy)|accounts\/under-16)$/;
+
+function RulesPopUp(props: { back: string }) {
+  return (
+    <div class="modal tutorial-pop-up" id="rulesModal" role="dialog" aria-label="Before you go on">
+      <div class="modal-dialog">
+        <div class="modal-body">
+          <h5>Before you go on</h5>
+          <p>Needpedia is for people 16 and over.</p>
+          <p>
+            Yvonne, Needpedia's AI helper, reads everything written on Needpedia, private messages
+            included, to help keep people safe. If she sees something that might hurt someone, she
+            may remind you of the rules or let the site admins know. Obvious jokes are treated as
+            jokes.
+          </p>
+          <p>
+            <a href="/rules">Read the short rules</a>
+          </p>
+          <form method="post" action="/accounts/rules" class="row">
+            <input type="hidden" name="back" value={props.back} />
+            <button class="button button-main" type="submit" name="answer" value="ok">
+              I'm 16 or over, got it
+            </button>{" "}
+            <button class="button button-plain" type="submit" name="answer" value="under-16">
+              I'm under 16
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function CheckPopUp(props: { back: string; leave: string }) {
   return (
     <div class="modal tutorial-pop-up" id="checkModal" role="dialog" aria-label="One quick check">
@@ -712,6 +757,12 @@ export async function screen(
   const toCheck =
     who === null ? null : checkedPage(url.pathname, url.searchParams.get("type") ?? "");
   const askCheck = toCheck !== null && who !== null && (await needsCheck(kit, who.personId));
+  const askRules =
+    who !== null &&
+    !askCheck &&
+    !RULES_FREE.test(url.pathname) &&
+    !RULES_FREE.test(old) &&
+    (await needsRules(kit.db, who.personId));
   const thanks =
     toCheck !== null && url.searchParams.get("checked") === "1"
       ? "Thanks, your account is verified. You won't be asked again."
@@ -730,8 +781,9 @@ export async function screen(
         {askCheck && toCheck !== null ? (
           <CheckPopUp back={toCheck.back} leave={toCheck.leave} />
         ) : null}
+        {askRules ? <RulesPopUp back={(old === "" ? url.pathname : old) + url.search} /> : null}
         {tour === null ? null : <TourPanel step={tour} here={old === "" ? url.pathname : old} />}
-        {tutorial === null || askCheck ? null : (
+        {tutorial === null || askCheck || askRules ? null : (
           <TutorialPopUp
             id={tutorial.id}
             content={tutorial.content}
@@ -1373,6 +1425,38 @@ export const room: Room = {
         c.req.query("change") === "1",
       ),
     );
+    // The answer to the one-time notice about Yvonne and the age rule.
+    router.post("/rules", async (c) => {
+      const who = whoIs(c);
+      if (who === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const answer = text(form, "answer") === "ok" ? "ok" : "under-16";
+      await kit.db.sql`
+        update accounts_people set rules_answer = ${answer}, rules_at = now()
+        where person_id = ${who.personId}`;
+      const back = text(form, "back").slice(0, 500);
+      const here = back.startsWith("/") && !back.startsWith("//") && !back.includes("\\");
+      if (answer === "ok") return c.redirect(here ? back : "/", 303);
+      await kit.auth.signOut(c);
+      return c.redirect("/accounts/under-16", 303);
+    });
+    router.get("/under-16", (c) =>
+      screen(
+        c,
+        kit,
+        "Needpedia is for people 16 and over",
+        <div class="card auth-card">
+          <h1 class="center">Needpedia is for people 16 and over</h1>
+          <p>
+            Thanks for being honest. You've been signed out. You're welcome back when you're 16.
+          </p>
+          <p>
+            <a href="/">Back to the front page</a>
+          </p>
+        </div>,
+      ),
+    );
+
     router.post("/check/send", async (c) => {
       const who = whoIs(c);
       if (who === null) return c.redirect("/accounts/sign-in", 303);

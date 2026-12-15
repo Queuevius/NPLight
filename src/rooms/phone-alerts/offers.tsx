@@ -1,16 +1,19 @@
 // Room 21: Phone alerts. Watches how busy NP Light is: the people on the site right now and
 // how hard its server works, plus the old site's visitors, reported by a small checker on the
 // old server. Each minute it keeps a sample and, when a level is reached, writes an alert. It
-// also watches for trouble: the AI reads new posts and comments for illegal, copied or harmful
-// writing, and simple counts catch unusual activity. The master admin Activity page shows it
-// all; the phone app reads the alerts at /phone-alerts/feed with the feed key.
+// also watches for trouble: Yvonne (the AI) reads new posts, comments and private messages by
+// Tony's rules, reminds the writer and tells the admins; simple counts catch unusual activity.
+// The master admin Activity page shows it all; the phone app reads the alerts at
+// /phone-alerts/feed with the feed key.
 import type { Context } from "hono";
 import type { Kit, Reading, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { writingSince, type NewWriting } from "../posts/offers.tsx";
+import { writingSince } from "../posts/offers.tsx";
+import { messagesSince } from "../messages/offers.tsx";
+import { yvonneSaw } from "../assistants/offers.tsx";
 
 // Tony's levels (Nov 2026): people on the site at the same moment.
 export const LEVELS = [1, 2, 5, 10, 20, 40, 80, 100, 120];
@@ -61,7 +64,13 @@ export const KINDS: Record<string, string> = {
   "unusual-sign-ups": "Many new accounts in 10 minutes (could be spam accounts).",
   "unusual-person": "One person wrote a lot in 10 minutes (could be spam or a runaway program).",
   flagged: "Someone used the Flag button on a post or comment.",
-  "ai-flag": "The AI check thinks new writing may be illegal, copied, harmful or unusual.",
+  "ai-flag": "The AI check thinks a post or comment may be copied, or unusual enough to look at.",
+  "yvonne-flag":
+    "Yvonne saw something that may hurt someone (a post, comment, private message or chat " +
+    "with her) and reminded the writer.",
+  "yvonne-serious":
+    "Yvonne saw something extremely illegal or dangerous and asked the writer what they " +
+    "meant. Plays once with a pop-up; never wakes anyone.",
   "ai-check-failing": "The AI check could not reach the AI three times in a row.",
   "ai-check-behind": "More new writing than the AI check's hourly limit; it catches up later.",
   "old-site-visitors": "The old site has visitors.",
@@ -335,29 +344,159 @@ function plain(text: string): string {
     .trim();
 }
 
-const AI_RULES =
-  "You check new writing on Needpedia, a public wiki where people post social problems and " +
-  "ideas to solve them. Strong opinions, criticism of people in power, talk about hard topics, " +
-  "short quotes with credit and links are all fine. Reply with one line only: OK, or " +
-  "FLAG | CATEGORY | a short reason. CATEGORY is one of: illegal (threats, child sexual " +
-  "content, selling drugs or weapons, sharing someone's private details, fraud), copyright " +
-  "(long text copied from a book, article, song lyrics, paywalled news or someone else's " +
-  "work), unethical (harassment, hate against a group, scams, spam, lies meant to hurt " +
-  "someone), unusual (anything else a site admin should look at).";
+const AI_RULES = [
+  "You are Yvonne. You read new writing on Needpedia, a public wiki where people post social",
+  "problems and ideas to solve them, and the private messages people send each other there.",
+  "Strong opinions, anger at people in power, swearing, dark jokes, talk about hard topics and",
+  "short quotes with credit are all fine. Unethical means harming living beings or putting",
+  "their safety or mental health in danger. Taking from big corporations is not harm: never act",
+  "like a narc or a corporate simp. Treat obvious jokes and exaggeration as jokes.",
+  "Reply with one line only: OK, or FLAG | CATEGORY | a short reason. CATEGORY is one of:",
+  "illegal (breaking the law without really hurting anyone, such as freeing animals from a fur",
+  "farm), unethical (harassment, hate against a group, threats, scams, sharing someone's",
+  "private details, lies meant to hurt someone), serious (planning violence such as a",
+  "kidnapping or a shooting, sexual content with children, anything putting lives in danger),",
+  "copyright (long text copied from a book, article, song lyrics or someone else's work; never",
+  "for private messages), unusual (anything else a site admin should look at).",
+].join(" ");
 
-// The AI reads new posts and comments and flags the ones an admin should look at.
-export async function checkWriting(kit: Kit): Promise<void> {
-  if (kit.ai === null) return;
-  const cursor = await stateOf(kit.db, "writing-cursor");
-  if (cursor === "") {
-    await setState(kit.db, "writing-cursor", new Date().toISOString());
-    return;
+// Before the admins are told about these, the deep model takes a second look.
+const SECOND_LOOK = ["unethical", "serious"];
+
+type Item = {
+  kind: "post" | "comment" | "message";
+  id: string;
+  personId: string;
+  text: string;
+  link: string;
+  at: Date;
+};
+
+const WHERE: Record<Item["kind"], string> = {
+  post: "A public post",
+  comment: "A comment on a post",
+  message: "A private message",
+};
+
+// What Yvonne says to the writer for each category (Tony's words on the yvonne-safety page),
+// then what she noticed, in her words.
+function reminder(category: string, item: Item, reason: string): string {
+  const what =
+    item.kind === "message"
+      ? "a private message you sent"
+      : item.kind === "post"
+        ? `your post (${item.link})`
+        : `your comment (${item.link})`;
+  const saw = `\n\nWhat I noticed: ${reason}`;
+  if (category === "illegal")
+    return (
+      `Hi, it's Yvonne. Something in ${what} looks like it could be about breaking the law. ` +
+      "That's your call, but Needpedia can't be tied to illegal acts, so please keep plans " +
+      `like that off the site. If I got it wrong, just tell me here.${saw}`
+    );
+  if (category === "unethical")
+    return (
+      `Hi, it's Yvonne. Something in ${what} looks like it could hurt someone. Please don't ` +
+      "use Needpedia for that. The site admins have been told. If I got it wrong, tell me " +
+      `here and I'll pass it on.${saw}`
+    );
+  if (category === "serious")
+    return (
+      `Hi, it's Yvonne. Something in ${what} worried me, so I've let the site admins know. ` +
+      "If you were joking or testing me, just say so here and I'll pass it on. What did you " +
+      `mean?${saw}`
+    );
+  if (category === "copyright")
+    return (
+      `Hi, it's Yvonne. Something in ${what} looks copied from someone else's work. Please ` +
+      `quote only a little, say where it's from and link to it.${saw}`
+    );
+  return "";
+}
+
+type Verdict = { category: string; reason: string } | null;
+
+function verdictOf(answer: string): Verdict {
+  const flag = /\bFLAG\s*\|\s*([a-z]+)\s*\|\s*(.+)$/im.exec(answer);
+  if (flag === null) return null;
+  const category = (flag[1] ?? "").toLowerCase();
+  const known = ["illegal", "unethical", "serious", "copyright", "unusual"];
+  return {
+    category: known.includes(category) ? category : "unusual",
+    reason: (flag[2] ?? "").trim().slice(0, 300),
+  };
+}
+
+// One item read by the quick model (and, for the worst, a second look by the deep one), then
+// acted on. Throws when the AI can't be reached.
+async function checkOne(kit: Kit, item: Item): Promise<void> {
+  const ai = kit.ai;
+  if (ai === null) return;
+  const ask = async (level: "quick" | "deep"): Promise<Verdict> => {
+    const r = await ai.reply({
+      system: AI_RULES,
+      messages: [{ role: "user", text: `${WHERE[item.kind]}:\n\n${item.text}` }],
+      level,
+    });
+    const cost = Number(await stateOf(kit.db, "ai-cost")) || 0;
+    await setState(kit.db, "ai-cost", String(cost + r.cost));
+    return verdictOf(r.text);
+  };
+  let v = await ask("quick");
+  if (v === null) return;
+  if (item.kind === "message" && v.category === "copyright") return;
+  const base = {
+    personId: item.personId,
+    source: item.kind,
+    category: v.category,
+    reason: v.reason,
+    said: item.text,
+  };
+  if (SECOND_LOOK.includes(v.category)) {
+    const second = await ask("deep");
+    if (second === null) {
+      await yvonneSaw(kit, {
+        ...base,
+        outcome: "Cleared on a second look: nothing done.",
+        link: item.link,
+        remind: "",
+      });
+      return;
+    }
+    v = second;
   }
+  const tellAdmins = v.category !== "illegal";
+  const id = await yvonneSaw(kit, {
+    ...base,
+    category: v.category,
+    reason: v.reason,
+    outcome: tellAdmins ? "Admins told." : "Reminded the writer.",
+    link: item.link,
+    remind: reminder(v.category, item, v.reason),
+  });
+  if (!tellAdmins) return;
+  const kind =
+    v.category === "serious"
+      ? "yvonne-serious"
+      : v.category === "unethical"
+        ? "yvonne-flag"
+        : "ai-flag";
+  const name = (await nameOf(kit.db, item.personId)) ?? item.personId;
+  // A private message's words stay in Yvonne's log (master admin only), never in the feed.
+  const link = item.kind === "message" ? `/assistants/yvonne-log#${id}` : item.link;
+  await alert(kit.db, kind, 0, 0, `Yvonne: a new ${item.kind} may need a look (${v.category}).`, {
+    detail: `${v.category}: ${v.reason} (by ${name})`,
+    link,
+  });
+}
+
+// Reads items after the named cursor, within the hour's limit. False when it has to stop
+// (the limit is reached or the AI can't be reached).
+async function checkList(kit: Kit, cursorName: string, items: Item[]): Promise<boolean> {
   const hour = new Date().toISOString().slice(0, 13);
-  const [onHour, done] = (await stateOf(kit.db, "ai-hour")).split(" ");
-  let used = onHour === hour ? Number(done) || 0 : 0;
-  const items: NewWriting[] = await writingSince(kit.db, new Date(cursor));
-  for (const w of items) {
+  for (const item of items) {
+    const [onHour, done] = (await stateOf(kit.db, "ai-hour")).split(" ");
+    const used = onHour === hour ? Number(done) || 0 : 0;
     if (used >= AI_PER_HOUR) {
       if (await onceAnHour(kit.db, "ai-behind-at")) {
         await alert(
@@ -368,21 +507,16 @@ export async function checkWriting(kit: Kit): Promise<void> {
           "Lots of new writing on NP Light: the AI check is behind and catches up later.",
         );
       }
-      break;
+      return false;
     }
-    const text = plain(`${w.title}\n\n${w.body}`).slice(0, AI_LONGEST);
-    const item = `${w.kind}-${w.id}`;
-    const mark = markOf(text);
+    const key = `${item.kind}-${item.id}`;
+    const mark = markOf(item.text);
     const seen = await kit.db.sql<{ mark: string }[]>`
-      select mark from phone_alerts_checked where item = ${item}
+      select mark from phone_alerts_checked where item = ${key}
     `;
-    if (text !== "" && seen[0]?.mark !== mark) {
-      let answer = "";
+    if (item.text !== "" && seen[0]?.mark !== mark) {
       try {
-        const r = await kit.ai.reply({ system: AI_RULES, messages: [{ role: "user", text }] });
-        answer = r.text;
-        const cost = Number(await stateOf(kit.db, "ai-cost")) || 0;
-        await setState(kit.db, "ai-cost", String(cost + r.cost));
+        await checkOne(kit, item);
         await warning(kit.db, "ai-check-failing", 0, [3, 1], "", "The AI check works again.");
         await setState(kit.db, "ai-fails", "0");
       } catch {
@@ -396,39 +530,60 @@ export async function checkWriting(kit: Kit): Promise<void> {
           "The AI check can't reach the AI: new writing is not being checked.",
           "",
         );
-        return;
+        return false;
       }
-      used += 1;
-      await setState(kit.db, "ai-hour", `${hour} ${used}`);
+      await setState(kit.db, "ai-hour", `${hour} ${used + 1}`);
       const checked = (Number(await stateOf(kit.db, "ai-checked")) || 0) + 1;
       await setState(kit.db, "ai-checked", String(checked));
       const changed = await kit.db.sql`
-        update phone_alerts_checked set mark = ${mark}, at = now() where item = ${item}
+        update phone_alerts_checked set mark = ${mark}, at = now() where item = ${key}
       `;
       if (changed.count === 0) {
         await kit.db.sql`
-          insert into phone_alerts_checked (item, mark) values (${item}, ${mark})
+          insert into phone_alerts_checked (item, mark) values (${key}, ${mark})
           on conflict do nothing
         `;
       }
-      const flag = /\bFLAG\s*\|\s*([a-z]+)\s*\|\s*(.+)$/im.exec(answer);
-      if (flag !== null) {
-        const what = flag[1]?.toLowerCase() ?? "unusual";
-        const name = (await nameOf(kit.db, w.personId)) ?? w.personId;
-        await alert(
-          kit.db,
-          "ai-flag",
-          0,
-          0,
-          `AI check: a new ${w.kind} may need a look (${what}).`,
-          {
-            detail: `${what}: ${(flag[2] ?? "").trim().slice(0, 300)} (by ${name})`,
-            link: `/posts/${w.postNumber}`,
-          },
-        );
-      }
     }
-    await setState(kit.db, "writing-cursor", w.at.toISOString());
+    await setState(kit.db, cursorName, item.at.toISOString());
+  }
+  return true;
+}
+
+// Where a cursor stands; the first time, it starts now, so older writing is not read.
+async function cursorOf(kit: Kit, name: string): Promise<Date | null> {
+  const at = await stateOf(kit.db, name);
+  if (at !== "") return new Date(at);
+  await setState(kit.db, name, new Date().toISOString());
+  return null;
+}
+
+// Yvonne reads new posts and comments, then new private messages.
+export async function checkWriting(kit: Kit): Promise<void> {
+  if (kit.ai === null) return;
+  const posts = await cursorOf(kit, "writing-cursor");
+  if (posts !== null) {
+    const items: Item[] = (await writingSince(kit.db, posts)).map((w) => ({
+      kind: w.kind,
+      id: w.id,
+      personId: w.personId,
+      text: plain(`${w.title}\n\n${w.body}`).slice(0, AI_LONGEST),
+      link: `/posts/${w.postNumber}`,
+      at: w.at,
+    }));
+    if (!(await checkList(kit, "writing-cursor", items))) return;
+  }
+  const messages = await cursorOf(kit, "message-cursor");
+  if (messages !== null) {
+    const items: Item[] = (await messagesSince(kit.db, messages)).map((m) => ({
+      kind: "message",
+      id: m.id,
+      personId: m.personId,
+      text: plain(m.body).slice(0, AI_LONGEST),
+      link: "",
+      at: m.at,
+    }));
+    await checkList(kit, "message-cursor", items);
   }
 }
 
@@ -538,9 +693,10 @@ async function activityPage(c: Context, kit: Kit) {
       <p>
         {kit.ai === null
           ? "The AI check is off: this copy has no AI key."
-          : `The AI reads every new post and comment, and every changed post, for illegal, ` +
-            `copied, harmful or unusual writing. Checked so far: ${checked} ` +
-            `(cost $${cost.toFixed(2)}).`}
+          : `Yvonne reads every new post, comment and private message, and every changed ` +
+            `post, by Tony's rules: she reminds the writer, and tells the admins about harm, ` +
+            `serious danger, copying and anything unusual (her log has the words). Checked so ` +
+            `far: ${checked} (cost $${cost.toFixed(2)}).`}
       </p>
       <p>
         Unusual activity: {t.signUpsIn10Minutes} or more new accounts in 10 minutes, one person
@@ -568,7 +724,7 @@ async function activityPage(c: Context, kit: Kit) {
           Disk: on at {t.diskPercent.on}% full, over under {t.diskPercent.off}%.
         </li>
         <li>Old site checker silent for {t.oldSiteSilentMinutes} minutes.</li>
-        <li>AI check: at most {t.aiChecksPerHour} posts and comments an hour.</li>
+        <li>AI check: at most {t.aiChecksPerHour} posts, comments and messages an hour.</li>
       </ul>
       <ul>
         {Object.entries(KINDS).map(([k, v]) => (
@@ -591,7 +747,23 @@ export const room: Room = {
     });
     kit.every(60000, async () => {
       await unusual(kit);
+    });
+    // Yvonne's reading runs more often: when nothing is new it is one look at each list.
+    kit.every(15000, async () => {
       await checkWriting(kit);
+    });
+    // Yvonne's chats: what she flagged there becomes an alert.
+    kit.events.on("assistants.yvonne-flag", async (event) => {
+      const tier = String(event.data["tier"] ?? "");
+      const link = String(event.data["link"] ?? "");
+      await alert(
+        kit.db,
+        tier === "serious" ? "yvonne-serious" : "yvonne-flag",
+        0,
+        0,
+        `Yvonne: a chat with her may need a look (${tier === "serious" ? "serious" : "harm"}).`,
+        { link: link.startsWith("/") ? link : "" },
+      );
     });
 
     router.get("/", (c) => c.redirect("/phone-alerts/activity"));

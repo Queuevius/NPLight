@@ -60,6 +60,17 @@ function hourOf(at: Date): string {
   return `${String(h % 12 === 0 ? 12 : h % 12).padStart(2, " ")}:${m} ${h < 12 ? "AM" : "PM"}`;
 }
 
+// Private messages sent after a moment, oldest first, at most 100, for Yvonne's check (the
+// phone alerts room). Tony (LNP22): "I want Yvonne to be able to read everything".
+export type SentMessage = { id: string; personId: string; body: string; at: Date };
+
+export async function messagesSince(db: Database, after: Date): Promise<SentMessage[]> {
+  const rows = await db.sql<{ id: string; person_id: string; body: string; at: Date }[]>`
+    select id, person_id, body, at from messages_items where at > ${after} order by at, id limit 100
+  `;
+  return rows.map((r) => ({ id: r.id, personId: r.person_id, body: r.body, at: r.at }));
+}
+
 // Everyone this person is friends with.
 export async function friendIds(db: Database, personId: string): Promise<string[]> {
   const rows = await db.sql<{ id: string }[]>`

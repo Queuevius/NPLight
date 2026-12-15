@@ -837,3 +837,46 @@ Tony: "I want all posts to federate."
   requests. Looking someone up, reading their newest posts and reading shared posts are now
   signed as the person here (or the site group), with an unsigned try after; failures are
   written to the server's log with the reason.
+
+## LNP25 (15 Dec 2026): Yvonne
+
+Tony (LNP22): "Yeah, in fact I want Yvonne to be able to read everything, and remind people when
+it sees stuff." A first version, thrown together for Tony to adjust.
+
+- One AI, Yvonne, answers every chat (visitors and signed-in people). Her own instructions go
+  with every chat, then the part for who she is talking to: the old helpers' instructions are
+  kept as her parts (Lotte: greeter for visitors, Florence: user assistant, Adele: volunteer
+  assistant for the VC inbox). Until a Yvonne version is saved on the AI Prompts page she uses
+  YVONNE_DEFAULT (assistants offers), which carries Tony's rules from the yvonne-safety page.
+- Quick model first, deep model for hard questions: DeepSeek V4 Flash answers; when it replies
+  [[deeper]], V4 Pro answers instead (core adapters: AiRequest.level and LEVEL_MODELS, on the
+  OpenRouter key only; a Claude key ignores it). A deep answer takes five times the credits.
+  Choice: DeepSeek reports V4.1 Flash beats V4 Pro at a Flash price; switching is one line in
+  LEVEL_MODELS.
+- Knowledge: master admin page /assistants/knowledge. Each piece is for everyone or one part,
+  and is pasted words (a Daneelnet skill guide) or a post's number (read each time). With each
+  question Yvonne gets the 4 pieces sharing the most words with it. Choice: pasted, not read
+  from the Nexus by itself (that would need an outside address in the core adapters); a later
+  step can add it.
+- Safety in her chats: she starts an answer with [[harm]] (very unethical: refuses, admins
+  told), [[serious]] (extremely illegal: asks what they meant, admins told; meant again within
+  an hour: switched off for them 3 hours) or [[abuse]] (more than 3 in a day: lists them and
+  switches off for 24 hours). Visitors count by their browser.
+- The AI check now reads private messages too (messages offers messagesSince), every 15
+  seconds, by Tony's rules: illegal (reminder only), unethical and serious (the deep model takes
+  a second look first; admins told as yvonne-flag / yvonne-serious, plus a reminder),
+  copyright (posts and comments only; ai-flag plus a reminder), unusual (ai-flag). Tony: "Don't
+  wake me up": yvonne-serious plays once with a pop-up (the phone app's job).
+- Reminders: Yvonne writes in the person's newest chat with her and leaves a notice (new kind
+  "yvonne", can't be switched off). Their answer goes to her in that chat.
+- Yvonne's log (/assistants/yvonne-log, master admins only): everything she noticed, what she
+  did, and the words. A private message's words are only there; its alert links to the log.
+- The one-time notice: on every page until answered, signed-in people are told Yvonne reads
+  everything, private messages included, and asked if they are 16 or over (column
+  accounts_people.rules_answer). Under 16: signed out, with a page saying why; the notice comes
+  back at the next sign-in. Tutorial pop-ups wait until it is answered.
+- The short rules: /rules (site-pages), most likely things first. The Terms of Service are not
+  changed yet (Tony: "We also need to update the ToS and other stuff").
+- Journey: yvonne.
+- Two older journeys changed on purpose: ai-helper now expects Yvonne's greeting (was Lotte
+  and Florence), and tutorials answers the one-time notice first (tutorials wait for it).

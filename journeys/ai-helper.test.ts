@@ -66,7 +66,7 @@ test("the AI helper works like the old site's", async () => {
     assert.doesNotMatch(page, /See All/, "visitors get no See All link");
     assert.ok(frames(page).includes("/assistants/chat?sidebar=false"), "own helper in the frame");
     page = await open(base, visitor, "/assistants/chat?sidebar=false");
-    assert.match(page, /I&#39;m Lotte/, "visitors are greeted by Lotte");
+    assert.match(page, /I&#39;m Yvonne/, "visitors are greeted by Yvonne (was Lotte)");
     let to = await send(base, visitor, "/assistants/send", {
       body: "What is Needpedia?",
       sidebar: "false",
@@ -82,12 +82,12 @@ test("the AI helper works like the old site's", async () => {
     >`select min(credits)::int as credits from assistants_credits where holder like 'v%'`;
     assert.equal(left[0]?.credits, 2000 - 6, "credits go down by the words the AI wrote");
 
-    // Signed in: Florence, See All, past chats, a new chat, deleting a chat.
+    // Signed in: Yvonne (was Florence), See All, past chats, a new chat, deleting a chat.
     const ann = await join(base, "ann");
     page = await open(base, ann, "/posts");
     assert.match(page, /href="\/assistants"[^>]*>\s*See All/);
     page = await open(base, ann, "/assistants");
-    assert.match(page, /I&#39;m Florence/);
+    assert.match(page, /I&#39;m Yvonne/);
     assert.match(page, /New Chat/);
     to = await send(base, ann, "/assistants/send", {
       body: "Hello there",

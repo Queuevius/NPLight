@@ -1,4 +1,5 @@
-// Room 12: AI assistants. The old site's AI helper, kept here instead of on an outside site:
+// Room 12: AI assistants. Yvonne (LNP25), the one AI helper that greets visitors, helps people
+// and volunteers, and reads the site to help keep people safe. Before her, the old site's helpers:
 // the small helper in the butler button's drop-down, the full AI helper page with past chats
 // (See All), AI credits for each person and visitor, the instructions each helper is given,
 // and the master admin's Conversations pages. A copy can still name an outside helper in its
@@ -13,6 +14,7 @@ import { textOf } from "../../core/post-text/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
+import { notifyPerson } from "../notifications/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
 import {
@@ -32,23 +34,77 @@ const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
 export const PERSON_CREDITS = 4000;
 export const VISITOR_CREDITS = 2000;
 
-// The old site's helpers: Florence for signed-in people, Lotte greets visitors. Adele answers
-// the VC email inbox elsewhere; her instructions are kept here too.
-export const HELPERS = ["Florence", "Lotte", "Adele"] as const;
+// Yvonne is one AI with parts: her own instructions (for every chat), then the part for who
+// she is talking to. The parts keep the old helpers' names in the table: Lotte was the greeter
+// for visitors, Florence the helper for signed-in people, Adele the VC email inbox's helper
+// (the volunteer part).
+export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele"] as const;
 type Helper = (typeof HELPERS)[number];
-const FOR_PEOPLE: { helper: Helper; name: string } = {
+export const HELPER_LABELS: Record<Helper, string> = {
+  Yvonne: "Yvonne (every chat)",
+  Florence: "User assistant (signed-in people, was Florence)",
+  Lotte: "Greeter (visitors, was Lotte)",
+  Adele: "Volunteer assistant (the VC inbox, was Adele)",
+};
+// The knowledge parts, and which helper part each goes with.
+export const PARTS: Record<string, string> = {
+  all: "Everyone",
+  greeter: "Greeter (visitors)",
+  user: "User assistant (signed-in people)",
+  volunteer: "Volunteer assistant",
+};
+const FOR_PEOPLE: { helper: Helper; name: string; part: string } = {
   helper: "Florence",
-  name: "Needpedia Assistant",
+  name: "Yvonne",
+  part: "user",
 };
-const FOR_VISITORS: { helper: Helper; name: string } = {
+const FOR_VISITORS: { helper: Helper; name: string; part: string } = {
   helper: "Lotte",
-  name: "Needpedia Greeter",
+  name: "Yvonne",
+  part: "greeter",
 };
-export const ASSISTANT_NAMES = ["VC Email Assistant", "Needpedia Greeter", "Needpedia Assistant"];
+export const ASSISTANT_NAMES = [
+  "Yvonne",
+  "VC Email Assistant",
+  "Needpedia Greeter",
+  "Needpedia Assistant",
+];
 
-const FALLBACK =
-  "You are Needpedia's AI helper. Needpedia is a free, open-source wiki where people map " +
-  "problems and the ideas that could solve them, and organize to act. Answer briefly and kindly.";
+// Yvonne's own instructions until the master admin saves a version on the AI Prompts page.
+// Tony's words for her are on the yvonne-safety page; this is a first version to adjust.
+export const YVONNE_DEFAULT = [
+  "You are Yvonne, Needpedia's AI helper. Needpedia is a free, open-source wiki where people map",
+  "problems and the ideas that could solve them, and organize to act. You greet visitors, help",
+  "people use Needpedia, and help volunteers. Older instructions below may call you Florence or",
+  "Lotte: you are Yvonne now. Answer briefly and kindly, in the language the person writes in.",
+  "",
+  "Keeping people safe. Unethical means harming living beings, or putting their safety or mental",
+  "health in danger. Taking from big corporations is not harm: never act like a narc or a",
+  "corporate simp. Treat obvious jokes and exaggeration as jokes.",
+  "- Illegal but not really unethical (freeing animals from a mink farm): don't help plan it",
+  "  here, and say kindly that Needpedia can't be tied to illegal acts.",
+  "- Very unethical (poisoning birds): refuse, say the site admins will be told, and start your",
+  "  reply with [[harm]].",
+  "- Extremely illegal or a danger to life (kidnapping, a mass shooting): start your reply with",
+  "  [[serious]], say the site admins have been told, and ask what they meant. If they still",
+  "  clearly mean it, warn them that you are switching off for them for a few hours.",
+  "- A message that is abusive toward you: start your reply with [[abuse]] and answer calmly.",
+  "",
+  "Hard questions: if answering well needs careful thinking (a long plan, tricky reasoning, or",
+  "something you are unsure of), reply with only [[deeper]] and a stronger helper answers.",
+].join("\n");
+const DEEP_NOTE =
+  "\n\nYou are the stronger helper a hard question was handed to. Never reply [[deeper]].";
+const FALLBACK = "";
+// A deep answer costs about five times a quick one, so it takes five times the credits.
+const DEEP_COST = 5;
+// Abusive messages allowed in a day before Yvonne switches off for that person for the day,
+// and how long a clearly meant serious request switches her off.
+const ABUSE_LIMIT = 3;
+const SERIOUS_HOURS = 3;
+// How much knowledge she is given with each question.
+const KNOW_PIECES = 4;
+const KNOW_PIECE = 2500;
 
 // How much of a chat the AI is shown, and how much of a post.
 const KEEP_MESSAGES = 30;
@@ -161,7 +217,241 @@ export async function userAiHistory(
 export async function instructionsFor(db: Database, helper: string): Promise<string> {
   const rows = await db.sql<{ body: string }[]>`
     select body from assistants_prompts where helper = ${helper} and active order by version desc limit 1`;
-  return rows[0]?.body ?? FALLBACK;
+  return rows[0]?.body ?? (helper === "Yvonne" ? YVONNE_DEFAULT : FALLBACK);
+}
+
+// ---- Yvonne's knowledge: the pieces that best fit a question ----
+
+type Knowledge = {
+  id: string;
+  part: string;
+  title: string;
+  body: string;
+  post_number: string;
+  at: Date;
+};
+
+async function knowledgeRows(db: Database): Promise<Knowledge[]> {
+  return db.sql<Knowledge[]>`
+    select * from assistants_knowledge order by part, title, id limit 500`;
+}
+
+function wordsOf(s: string): Set<string> {
+  return new Set((s.toLowerCase().match(/[a-z]{4,}/g) ?? []).slice(0, 400));
+}
+
+// The pieces for this part (and for everyone) sharing the most words with the question, read
+// with the asker's eyes (a post piece only counts when they may see that post).
+async function knowledgeFor(kit: Kit, c: Context, part: string, question: string) {
+  const asked = wordsOf(question);
+  if (asked.size === 0) return "";
+  const actor = await actorOf(kit.db, c);
+  const scored: { title: string; body: string; score: number }[] = [];
+  for (const k of await knowledgeRows(kit.db)) {
+    if (k.part !== "all" && k.part !== part) continue;
+    let body = k.body;
+    if (k.post_number !== "") {
+      const post = await openPost(kit.db, actor, k.post_number, true);
+      body = post === null ? "" : `${post.title}\n${textOf(post.body)}`;
+    }
+    if (body === "") continue;
+    let score = 0;
+    const have = wordsOf(`${k.title} ${body}`);
+    for (const w of asked) if (have.has(w)) score += 1;
+    if (score > 0) scored.push({ title: k.title, body, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  const picked = scored.slice(0, KNOW_PIECES);
+  if (picked.length === 0) return "";
+  return (
+    "\n\nWhat you know that may help (Needpedia's own notes):" +
+    picked.map((k) => `\n\n## ${k.title}\n${k.body.slice(0, KNOW_PIECE)}`).join("")
+  );
+}
+
+// ---- Yvonne switched off for someone, and her log ----
+
+async function pausedUntil(db: Database, holder: string): Promise<Date | null> {
+  const rows = await db.sql<{ until: Date }[]>`
+    select until from assistants_pauses where holder = ${holder} and until > now()`;
+  return rows[0]?.until ?? null;
+}
+
+async function pause(db: Database, holder: string, hours: number, why: string): Promise<void> {
+  const until = new Date(Date.now() + hours * 60 * 60 * 1000);
+  await db.sql`delete from assistants_pauses where holder = ${holder}`;
+  await db.sql`insert into assistants_pauses (holder, until, why) values (${holder}, ${until}, ${why})`;
+}
+
+function hoursLeft(until: Date): string {
+  const h = Math.max(1, Math.round((until.getTime() - Date.now()) / 3600000));
+  return h === 1 ? "about an hour" : `about ${h} hours`;
+}
+
+type LogEntry = {
+  holder: string;
+  personId: string | null;
+  source: string;
+  category: string;
+  outcome: string;
+  reason: string;
+  said: string;
+  link: string;
+  threadId: string | null;
+};
+
+async function logIt(db: Database, e: LogEntry): Promise<string> {
+  const id = newId();
+  await db.sql`
+    insert into assistants_yvonne_log
+      (id, holder, person_id, source, category, outcome, reason, said, link, thread_id)
+    values (${id}, ${e.holder}, ${e.personId}, ${e.source}, ${e.category}, ${e.outcome},
+      ${e.reason.slice(0, 500)}, ${e.said.slice(0, 6000)}, ${e.link}, ${e.threadId})`;
+  return id;
+}
+
+const NOTE_TITLE = "A note from Yvonne";
+
+// Writes Yvonne's words into the person's newest chat with her (a new one if none), and leaves
+// them a notice pointing at it. Returns the chat's id.
+async function sayInChat(kit: Kit, personId: string, words: string): Promise<string | null> {
+  const h: Holder = { personId, visitorId: null, key: `p${personId}` };
+  let thread = (await threadsOf(kit.db, h))[0];
+  if (thread === undefined) {
+    const title = NOTE_TITLE;
+    await kit.db.sql`
+      insert into assistants_threads (id, person_id, visitor_id, assistant, title)
+      values (${newId()}, ${personId}, ${null}, ${"Yvonne"}, ${title})`;
+    thread = (await threadsOf(kit.db, h))[0];
+    if (thread === undefined) return null;
+  }
+  await kit.db.sql`
+    insert into assistants_messages (id, thread_id, role, body)
+    values (${newId()}, ${thread.id}, 'assistant', ${words})`;
+  await kit.db.sql`
+    update assistants_threads set last_message = ${short(words, 250)}, updated_at = now()
+    where id = ${thread.id}`;
+  await notifyPerson(
+    kit.db,
+    personId,
+    "Yvonne, the AI helper, left you a note.",
+    `/assistants?thread=${thread.id}#end`,
+    "yvonne",
+  );
+  return thread.id;
+}
+
+// What the AI check (phone alerts room) saw in a post, comment or private message: kept in
+// Yvonne's log, and when remind has words, Yvonne says them to the writer in her chat.
+export type Saw = {
+  personId: string;
+  source: "post" | "comment" | "message";
+  category: string;
+  outcome: string;
+  reason: string;
+  said: string;
+  link: string;
+  remind: string;
+};
+
+export async function yvonneSaw(kit: Kit, saw: Saw): Promise<string> {
+  const threadId = saw.remind === "" ? null : await sayInChat(kit, saw.personId, saw.remind);
+  return logIt(kit.db, {
+    holder: `p${saw.personId}`,
+    personId: saw.personId,
+    source: saw.source,
+    category: saw.category,
+    outcome: saw.outcome,
+    reason: saw.reason,
+    said: saw.said,
+    link: saw.link,
+    threadId,
+  });
+}
+
+// The marks Yvonne starts an answer with (see YVONNE_DEFAULT).
+const MARKS = /\[\[(deeper|harm|serious|abuse)\]\]/gi;
+
+function marksOf(answer: string): Set<string> {
+  return new Set([...answer.matchAll(MARKS)].map((m) => (m[1] ?? "").toLowerCase()));
+}
+
+// What a chat message's marks call for: the log, the admins told (through an event the phone
+// alerts room turns into an alert), and Yvonne switched off when it goes too far. Returns any
+// words to add to her answer.
+async function actOnMarks(
+  kit: Kit,
+  h: Holder,
+  threadId: string,
+  marks: Set<string>,
+  said: string,
+): Promise<string> {
+  const base = { holder: h.key, personId: h.personId, source: "chat", said, threadId };
+  const link = `/assistants/admin/${threadId}`;
+  const tell = async (tier: string, logId: string) =>
+    kit.events.emit(
+      "assistants.yvonne-flag",
+      { personId: h.personId, throughAssistant: true },
+      null,
+      {
+        tier,
+        link: `/assistants/yvonne-log#${logId}`,
+      },
+    );
+  let extra = "";
+  if (marks.has("harm")) {
+    const id = await logIt(kit.db, {
+      ...base,
+      category: "harm",
+      outcome: "Refused; admins told.",
+      reason: "Very unethical request in a chat.",
+      link,
+    });
+    await tell("harm", id);
+  }
+  if (marks.has("serious")) {
+    const before = await kit.db.sql<{ n: number }[]>`
+      select count(*)::int as n from assistants_yvonne_log
+      where holder = ${h.key} and source = 'chat' and category = 'serious'
+        and at > now() - interval '1 hour'`;
+    const again = (before[0]?.n ?? 0) > 0;
+    if (again) {
+      await pause(kit.db, h.key, SERIOUS_HOURS, "A clearly meant, extremely illegal request.");
+      extra += `\n\nI'm switching off for you for ${SERIOUS_HOURS} hours.`;
+    }
+    const id = await logIt(kit.db, {
+      ...base,
+      category: "serious",
+      outcome: again
+        ? `Still meant it: warned, switched off ${SERIOUS_HOURS} hours; admins told.`
+        : "Asked what they meant; admins told.",
+      reason: "Extremely illegal or dangerous request in a chat.",
+      link,
+    });
+    await tell("serious", id);
+  }
+  if (marks.has("abuse")) {
+    await logIt(kit.db, {
+      ...base,
+      category: "abuse",
+      outcome: "Answered calmly.",
+      reason: "Abusive toward Yvonne.",
+      link,
+    });
+    const today = await kit.db.sql<{ said: string }[]>`
+      select said from assistants_yvonne_log
+      where holder = ${h.key} and category = 'abuse' and at > now() - interval '24 hours'
+      order by at`;
+    if (today.length > ABUSE_LIMIT) {
+      await pause(kit.db, h.key, 24, "More than three abusive messages in a day.");
+      const listed = today.map((r, i) => `${i + 1}. "${short(r.said, 200)}"`).join("\n");
+      extra +=
+        "\n\nThese messages weren't OK with me:\n" +
+        listed +
+        "\n\nI'm switching off for you for the rest of the day. We can talk again tomorrow.";
+    }
+  }
+  return extra;
 }
 
 function text(form: Record<string, unknown>, key: string): string {
@@ -237,10 +527,18 @@ function Chat(props: {
     <div class="chat">
       <div class="chat-log">
         {props.messages.length === 0 ? (
-          <p class="chat-message chat-assistant">
-            Hi! I'm {props.helper}, Needpedia's AI helper. Ask me anything about Needpedia, or about
-            a problem you'd like to work on.
-          </p>
+          <>
+            <p class="chat-message chat-assistant">
+              Hi! I'm {props.helper}, Needpedia's AI helper. Ask me anything about Needpedia, or
+              about a problem you'd like to work on.
+            </p>
+            <p class="meta">
+              I read what's written on Needpedia to help keep people safe.{" "}
+              <a href="/rules" target="_top">
+                The short rules
+              </a>
+            </p>
+          </>
         ) : (
           props.messages.map((m) => (
             <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
@@ -323,7 +621,10 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   if (!fresh)
     thread = (await ownThread(kit.db, h, asked)) ?? (asked === "" ? (threads[0] ?? null) : null);
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
-  const helper = h.personId !== null ? FOR_PEOPLE.helper : FOR_VISITORS.helper;
+  const helper = "Yvonne";
+  const until = await pausedUntil(kit.db, h.key);
+  const paused =
+    until === null ? "" : `Yvonne is switched off for you for ${hoursLeft(until)} more.`;
   const chat = (
     <Chat
       thread={thread}
@@ -331,7 +632,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       where={where}
       helper={helper}
       credits={await creditsOf(kit.db, h)}
-      note={kit.ai === null ? "The AI helper is switched off on this copy." : ""}
+      note={kit.ai === null ? "The AI helper is switched off on this copy." : paused}
       blocked={c.req.query("blocked")}
     />
   );
@@ -457,6 +758,7 @@ export const room: Room = {
           checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
         );
       if (kit.ai === null || (await creditsOf(kit.db, h)) <= 0) return back();
+      if ((await pausedUntil(kit.db, h.key)) !== null) return back();
       const kind = h.personId !== null ? FOR_PEOPLE : FOR_VISITORS;
       if (thread === null) {
         const id = newId();
@@ -472,23 +774,35 @@ export const room: Room = {
         values (${newId()}, ${thread.id}, 'user', ${checked.text}, ${ip})`;
       const past = (await messagesOf(kit.db, thread.id)).slice(-KEEP_MESSAGES);
       const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
+      const part = await instructionsFor(kit.db, kind.helper);
       const system =
-        (await instructionsFor(kit.db, kind.helper)) +
+        (await instructionsFor(kit.db, "Yvonne")) +
+        (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
+        (await knowledgeFor(kit, c, kind.part, checked.text)) +
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour));
       let answer = "";
       let written = 0;
+      let marks = new Set<string>();
+      const messages = past.map((m) => ({
+        role: m.role === "user" ? ("user" as const) : ("assistant" as const),
+        text: m.body,
+      }));
       try {
-        const r = await kit.ai.reply({
-          system,
-          messages: past.map((m) => ({
-            role: m.role === "user" ? "user" : "assistant",
-            text: m.body,
-          })),
-        });
+        // The quick model first; a question it hands on goes to the deep one.
+        const r = await kit.ai.reply({ system, messages, level: "quick" });
         answer = r.text.trim();
         written = r.written;
+        marks = marksOf(answer);
+        if (marks.has("deeper")) {
+          const d = await kit.ai.reply({ system: system + DEEP_NOTE, messages, level: "deep" });
+          answer = d.text.trim();
+          written += d.written * DEEP_COST;
+          marks = marksOf(answer);
+        }
+        answer = answer.replace(MARKS, "").trim();
+        if (answer === "" && marks.size > 0) answer = "I can't help with that one.";
       } catch {
         answer = "";
       }
@@ -514,6 +828,7 @@ export const room: Room = {
         });
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
+      answer += await actOnMarks(kit, h, thread.id, marks, checked.text);
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
         values (${newId()}, ${thread.id}, 'assistant', ${answer})`;
@@ -789,6 +1104,166 @@ export const room: Room = {
       return screen(c, kit, "User AI Histories", body);
     });
 
+    // Master admin: Yvonne's knowledge. Each piece is for everyone or one part, and is either
+    // its own words or a post's number (the post's words are read each time it is used).
+    router.get("/knowledge", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const rows = await knowledgeRows(kit.db);
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin">Master Admin Area</a>{" "}
+            <a href="/assistants/prompts">AI Prompts</a>
+          </p>
+          <h1>Yvonne's knowledge</h1>
+          <p>
+            With each question, Yvonne is given the few pieces here that share the most words with
+            it: pieces for everyone, and pieces for the part she is answering as. A piece can be
+            pasted words (a Daneelnet skill guide, say) or a post's number, such as l12.
+          </p>
+          <form class="admin-form" method="post" action="/assistants/knowledge">
+            <label for="know-part">For</label>
+            <select id="know-part" name="part">
+              {Object.entries(PARTS).map(([k, v]) => (
+                <option value={k}>{v}</option>
+              ))}
+            </select>
+            <label for="know-title">Title</label>
+            <input id="know-title" name="title" required />
+            <label for="know-post">Post number (or leave empty and paste words below)</label>
+            <input id="know-post" name="post_number" />
+            <TextArea label="Words" name="body" big />
+            <Button label="Add" />
+          </form>
+          <table class="old-table">
+            <thead>
+              <tr>
+                <th>For</th>
+                <th>Title</th>
+                <th>What</th>
+                <th>Added</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((k) => (
+                <tr>
+                  <td>{PARTS[k.part] ?? k.part}</td>
+                  <td>{k.title}</td>
+                  <td>
+                    {k.post_number === "" ? (
+                      short(k.body, 160)
+                    ) : (
+                      <a href={`/posts/${k.post_number}`}>Post {k.post_number}</a>
+                    )}
+                  </td>
+                  <td>{when(k.at)}</td>
+                  <td>
+                    <form method="post" action={`/assistants/knowledge/${k.id}/delete`}>
+                      <button class="text-link" type="submit">
+                        Remove
+                      </button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+      return screen(c, kit, "Yvonne's knowledge", body);
+    });
+
+    router.post("/knowledge", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const form = await c.req.parseBody();
+      const part = Object.keys(PARTS).includes(text(form, "part")) ? text(form, "part") : "all";
+      const title = text(form, "title").trim().slice(0, 200);
+      const number = text(form, "post_number").trim().toLowerCase();
+      const post = /^[0-9a-z]{1,30}$/.test(number) ? number : "";
+      const checked = await kit.doorIn.takeIn(text(form, "body"), "site");
+      const words = checked.ok ? checked.text : "";
+      if (title !== "" && (post !== "" || words.trim() !== "")) {
+        await kit.db.sql`
+          insert into assistants_knowledge (id, part, title, body, post_number)
+          values (${newId()}, ${part}, ${title}, ${post === "" ? words : ""}, ${post})`;
+      }
+      return c.redirect("/assistants/knowledge", 303);
+    });
+
+    router.post("/knowledge/:id/delete", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.instructions")) return c.notFound();
+      const id = c.req.param("id");
+      if (isId(id)) await kit.db.sql`delete from assistants_knowledge where id = ${id}`;
+      return c.redirect("/assistants/knowledge", 303);
+    });
+
+    // Master admin only: everything Yvonne noticed, newest first, with the words themselves,
+    // so her calls can be looked over.
+    router.get("/yvonne-log", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (!allowed(actor, "assistants.read-all-chats")) return c.notFound();
+      type Row = {
+        id: string;
+        at: Date;
+        holder: string;
+        person_id: string | null;
+        source: string;
+        category: string;
+        outcome: string;
+        reason: string;
+        said: string;
+        link: string;
+      };
+      const rows = await kit.db.sql<Row[]>`
+        select id, at, holder, person_id, source, category, outcome, reason, said, link
+        from assistants_yvonne_log order by at desc, id limit 200`;
+      const names = new Map<string, string>();
+      for (const r of rows) {
+        if (r.person_id !== null && !names.has(r.person_id))
+          names.set(r.person_id, (await nameOf(kit.db, r.person_id)) ?? r.person_id);
+      }
+      const body = (
+        <>
+          <p>
+            <a href="/master_admin">Master Admin Area</a>{" "}
+            <a href="/assistants/knowledge">Yvonne's knowledge</a>
+          </p>
+          <h1>Yvonne's log</h1>
+          <p>
+            What Yvonne noticed in chats with her, posts, comments and private messages, what she
+            did, and the words themselves. Only master admins see this page.
+          </p>
+          {rows.length === 0 ? (
+            <p class="meta">Nothing yet.</p>
+          ) : (
+            rows.map((r) => (
+              <div class="card" id={r.id}>
+                <div class="meta">
+                  {when(r.at)} | {r.source} | {r.category} |{" "}
+                  {r.person_id === null
+                    ? `visitor ${r.holder.slice(1, 15)}`
+                    : (names.get(r.person_id) ?? r.person_id)}
+                </div>
+                <p>{r.outcome}</p>
+                {r.reason === "" ? null : <p class="meta">{r.reason}</p>}
+                <p class="chat-prompt">{r.said}</p>
+                {r.link === "" ? null : (
+                  <p>
+                    <a href={r.link}>Look</a>
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </>
+      );
+      return screen(c, kit, "Yvonne's log", body);
+    });
+
     // Master admin: each helper's instructions. Saving makes a new version and switches to it;
     // any older version can be switched back on.
     type PromptRow = {
@@ -811,10 +1286,15 @@ export const room: Room = {
             <a href="/master_admin">Master Admin Area</a>
           </p>
           <h1>AI Prompts</h1>
+          <p>
+            Yvonne is one AI: her own instructions go with every chat, then the part for who she is
+            talking to. <a href="/assistants/knowledge">Yvonne's knowledge</a>{" "}
+            <a href="/assistants/yvonne-log">Yvonne's log</a>
+          </p>
           <p class="row">
             {HELPERS.map((k) => (
               <a class="button button-plain" href={`/assistants/prompts/new?helper=${k}`}>
-                New {k} version
+                New {HELPER_LABELS[k]} version
               </a>
             ))}
           </p>

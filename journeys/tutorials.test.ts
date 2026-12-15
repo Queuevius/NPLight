@@ -44,6 +44,8 @@ async function join(base: string, name: string): Promise<Person> {
     email: `${name}@example.org`,
     password: `Aa1!${randomBytes(18).toString("base64url")}`,
   });
+  // The one-time notice about Yvonne comes first; tutorials wait until it is answered.
+  await send(base, p, "/accounts/rules", { answer: "ok", back: "/" });
   return p;
 }
 
