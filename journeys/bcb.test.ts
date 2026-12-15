@@ -86,12 +86,21 @@ test("everyone's BCB", async () => {
     assert.match(page, /Stand-in reply to: What is a layer\?/);
     // The built BCB file (journeys run where the site is built).
     const built = "../dist/rooms/assistants/bcb.js";
-    const { bcbBrief } = (await import(built)) as {
-      bcbBrief: (db: unknown, person: string, thread: string, pin: string) => Promise<string>;
+    type Read = { key: string; title: string; body: string };
+    const { bcbBrief, readsBrief } = (await import(built)) as {
+      bcbBrief: (
+        db: unknown,
+        person: string,
+        thread: string,
+        pin: string,
+      ) => Promise<{ purpose: string; reads: Read[] }>;
+      readsBrief: (reads: Read[], greys: Map<string, string>) => { text: string };
     };
     const who = await db.sql<{ person_id: string }[]>`
       select person_id from accounts_people where name = 'bea'`;
-    const brief = await bcbBrief(db, who[0]?.person_id ?? "", needpedia ?? "", "needpedia");
+    const parts = await bcbBrief(db, who[0]?.person_id ?? "", needpedia ?? "", "needpedia");
+    // As the BCB gets it (LNP33): the purpose, then its reads.
+    const brief = parts.purpose + readsBrief(parts.reads, new Map()).text;
     assert.match(brief, /From their Your Interests thread/);
     assert.match(brief, /I love community gardens/);
     assert.match(brief, /What Needpedia and its tech are/, "the thread's knowledge goes with it");
