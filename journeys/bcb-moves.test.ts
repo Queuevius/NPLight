@@ -61,6 +61,7 @@ test("the BCB's own moves, Stop and Give Feedback", async () => {
     assert.match(page, /data-stop="\/assistants\/stop"/, "the box can stop");
     assert.match(page, /name="ask"/);
     assert.match(page, /Give Feedback \^/);
+    assert.match(page, /data-chat-down="yes"/, "the down button waits in the chat");
 
     // Each message goes to the BCB with its number; the numbers never show.
     await send(base, cy, "/assistants/send", { thread: needpedia, body: "What is a layer?" });

@@ -1252,6 +1252,10 @@ expensive... it would completely fuck over an ultra poor person."
   threads: Off / Turn on (still buggy)" under the pinned chats on /BCB (table
   assistants_auto_switch, a row means on). Off, it isn't told about other threads at all, and a
   switch mark is ignored. Greying out and Task done still work.
+- A down button inside every AI chat (toward the Nexus BCB, from the LNP32 list). After an
+  answer comes, a new answer taller than the chat now opens at its start instead of its end,
+  and the down button glows until they've scrolled to the bottom. Scrolled up any other time,
+  it shows without the glow. It takes them to the newest message. In src/browser/send-box.ts.
 - The stand-in AI waits 20 seconds when a message holds [[stand-in-wait]], unless stopped, so
   journeys/bcb-moves.test.ts checks the cut-off; it also checks auto-switch starts Off.
 

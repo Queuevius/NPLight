@@ -99,6 +99,50 @@ function picked(box: HTMLTextAreaElement): number {
   }
 })();
 
+// The down button in a chat (LNP32b). A new answer taller than the chat opens at its start, not
+// its end, and the button glows until they've read down to the bottom. Scrolled up any other
+// time, it shows without the glow; it takes them to the newest message.
+(() => {
+  for (const down of Array.from(document.querySelectorAll<HTMLButtonElement>("[data-chat-down]"))) {
+    const log = down.closest<HTMLElement>(".chat-log");
+    if (log === null || down.dataset["ready"] === "yes") continue;
+    down.dataset["ready"] = "yes";
+    // The chat scrolls inside its box on a computer; on a narrow screen the page scrolls.
+    const inBox = (): boolean => log.scrollHeight > log.clientHeight + 2;
+    const below = (): number => {
+      if (inBox()) return log.scrollHeight - log.clientHeight - log.scrollTop;
+      return log.getBoundingClientRect().bottom - window.innerHeight;
+    };
+    const tall = (): number => (inBox() ? log.clientHeight : window.innerHeight);
+    const show = (): void => {
+      const more = below() > 40;
+      down.hidden = !more;
+      if (!more) down.classList.remove("chat-down-glow");
+    };
+    down.addEventListener("click", () => {
+      const end = log.querySelector("#end") ?? log.lastElementChild;
+      end?.scrollIntoView({ behavior: "smooth", block: "end" });
+    });
+    log.addEventListener("scroll", show, { passive: true });
+    window.addEventListener("scroll", show, { passive: true });
+    window.addEventListener("resize", show);
+    // After the answer came: start at its top when it's longer than the screen.
+    const land = (): void => {
+      const answers = log.querySelectorAll<HTMLElement>(".chat-assistant");
+      const newest = answers[answers.length - 1];
+      if (window.location.hash === "#end" && newest !== undefined) {
+        if (newest.offsetHeight > tall() * 0.8) {
+          newest.scrollIntoView({ block: "start" });
+          down.classList.add("chat-down-glow");
+        }
+      }
+      show();
+    };
+    if (document.readyState === "complete") requestAnimationFrame(land);
+    else window.addEventListener("load", () => requestAnimationFrame(land));
+  }
+})();
+
 // Coming back to a page the browser kept (the Back button) shows it as it was left, Stop
 // included: open it fresh instead.
 window.addEventListener("pageshow", (e) => {

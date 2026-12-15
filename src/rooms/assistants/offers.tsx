@@ -907,6 +907,16 @@ function Chat(props: {
           </p>
         ) : null}
         <span id="end"></span>
+        <button
+          class="chat-down"
+          type="button"
+          data-chat-down="yes"
+          hidden
+          title="Down"
+          aria-label="Down"
+        >
+          {"\u2193"}
+        </button>
       </div>
       {props.blocked === undefined ? null : <BlockedWord word={props.blocked} feedback="/survey" />}
       {props.greyed === undefined || props.greyed <= 0 ? null : (

@@ -5788,3 +5788,39 @@ body:has(.tour-panel) main {
   flex-basis: 100%;
   font-size: 0.85rem;
 }
+
+/* LNP32b: the down button in a chat, glowing while a new long answer is still below. */
+.chat-down {
+  position: sticky;
+  bottom: var(--space-2);
+  display: block;
+  margin-inline-start: auto;
+  inline-size: 2.4rem;
+  block-size: 2.4rem;
+  border-radius: 50%;
+  border: 1px solid var(--color-line);
+  background: var(--color-card);
+  color: var(--color-heading);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+
+.chat-down[hidden] {
+  display: none;
+}
+
+.chat-down-glow {
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  animation: chat-down-glow 1.4s ease-in-out infinite;
+}
+
+@keyframes chat-down-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--color-accent-soft);
+  }
+  50% {
+    box-shadow: 0 0 0.9rem 0.35rem var(--color-accent);
+  }
+}
