@@ -1096,3 +1096,15 @@ images! I'd love to be able to help users with visual stuff."
   (harm, serious, abuse) apply, so the same log and admin alerts follow.
 - On the test copies the stand-in AI says "(and 1 picture)" when it got one.
 - Journey: yvonne-pictures.
+
+## LNP28c (14 Dec 2026): Yvonne's page at /AI
+
+Tony: "Needpedia didn't have a /assistants section, what's this for? /AI is where you should see
+your convos with the AI / Yvonne." and "I want it to be like here where the left side has past
+convos and to the right is the last one you had, or an empty chat window if you haven't talked
+with the AI in more than 2 hours."
+
+- /AI (and /ai) opens the full page in place; See All, New Chat, the chat list and sending from
+  the full page all use /AI. The room's own addresses still work.
+- With no chat asked for, the page (and the small helper) opens the last chat only if it changed
+  in the last two hours; otherwise an empty chat, with past chats on the left.

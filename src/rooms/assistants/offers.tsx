@@ -146,6 +146,8 @@ const KNOW_PIECE = 2500;
 
 // How much of a chat the AI is shown, and how much of a post.
 const KEEP_MESSAGES = 30;
+// A chat quiet for longer than this is not reopened by itself: a new one starts.
+const FRESH_AFTER = 2 * 60 * 60 * 1000;
 // Pictures (LNP28, Tony: "I'd love to be able to help users with visual stuff"): up to four a
 // message, each up to 5 MB, JPEG or PNG. The AI sees the pictures of the last six messages (older
 // ones are left out to keep the cost down). Each picture takes 300 credits: the AI reads it
@@ -694,7 +696,7 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
   if (w.group !== "") q.set("group", w.group);
   if (threadId !== null) q.set("thread", threadId);
   const s = q.toString();
-  const base = w.inBar ? "/assistants/chat" : "/assistants";
+  const base = w.inBar ? "/assistants/chat" : "/AI";
   return `${base}${s === "" ? "" : `?${s}`}${extra === "" ? "" : `${s === "" ? "?" : "&"}${extra}`}#end`;
 }
 
@@ -775,7 +777,7 @@ function Chat(props: {
 function ThreadList(props: { threads: ThreadRow[]; current: string | null; where: Where }) {
   return (
     <aside class="chat-list">
-      <a class="button button-main" href="/assistants?new=yes">
+      <a class="button button-main" href="/AI?new=yes">
         New Chat
       </a>
       <ul>
@@ -823,8 +825,12 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   const asked = c.req.query("thread") ?? "";
   const threads = await threadsOf(kit.db, h);
   let thread: ThreadRow | null = null;
+  // With no chat asked for, the last one opens, unless it's been quiet for more than two hours:
+  // then a new, empty chat (Tony, LNP28).
+  const last = threads[0];
+  const recent = last !== undefined && Date.now() - last.updated_at.getTime() < FRESH_AFTER;
   if (!fresh)
-    thread = (await ownThread(kit.db, h, asked)) ?? (asked === "" ? (threads[0] ?? null) : null);
+    thread = (await ownThread(kit.db, h, asked)) ?? (asked === "" && recent ? last : null);
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
   const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
   const helper = "Yvonne";
@@ -1104,7 +1110,7 @@ export const room: Room = {
         await dropPictureFiles(kit, [t.id]);
         await kit.db.sql`delete from assistants_threads where id = ${t.id}`;
       }
-      return c.redirect("/assistants", 303);
+      return c.redirect("/AI", 303);
     });
 
     // A picture sent to Yvonne: for the chat's owner, and for admins who read chats.

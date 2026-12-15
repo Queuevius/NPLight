@@ -136,7 +136,7 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
       group: gidEarly(groupAt),
       body: "Catch me up on River crew",
     });
-    assert.match(to, /^\/assistants\?group=[0-9a-z]{26}&thread=/);
+    assert.match(to, /^\/AI\?group=[0-9a-z]{26}&thread=/);
     page = await open(base, bea, to);
     assert.ok(page.includes("Stand-in reply to: Catch me up on River crew"), "helper answered");
     assert.ok(page.includes(`name="group" value="${gidEarly(groupAt)}"`), "chat keeps the group");

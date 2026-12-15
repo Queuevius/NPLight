@@ -117,7 +117,9 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/users\/unlock$/, () => "/accounts/unlock"],
   [/^\/users\/invitation\/new$/, () => "/accounts/invitation/new"],
   [/^\/users\/invitation\/accept$/, () => "/accounts/invitation/accept"],
+  // Yvonne's full page, at /ai or /AI (Tony, LNP28: "/AI is where you should see your convos").
   [/^\/ai$/, () => "/assistants"],
+  [/^\/AI$/, () => "/assistants"],
   [/^\/time_bank$/, () => "/bartering"],
   [/^\/gigs$/, () => "/bartering/gigs"],
   [/^\/gigs\/new$/, () => "/bartering/gigs/new"],

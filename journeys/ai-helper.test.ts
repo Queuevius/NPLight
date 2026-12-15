@@ -85,8 +85,8 @@ test("the AI helper works like the old site's", async () => {
     // Signed in: Yvonne (was Florence), See All, past chats, a new chat, deleting a chat.
     const ann = await join(base, "ann");
     page = await open(base, ann, "/posts");
-    assert.match(page, /href="\/assistants"[^>]*>\s*See All/);
-    page = await open(base, ann, "/assistants");
+    assert.match(page, /href="\/AI"[^>]*>\s*See All/);
+    page = await open(base, ann, "/AI");
     assert.match(page, /I&#39;m Yvonne/);
     assert.match(page, /New Chat/);
     to = await send(base, ann, "/assistants/send", {
@@ -96,7 +96,7 @@ test("the AI helper works like the old site's", async () => {
       post: "",
     });
     const thread = (to.match(/thread=([0-9a-z]{26})/) ?? [])[1] ?? "";
-    assert.match(to, /^\/assistants\?thread=/, "the full page stays the full page");
+    assert.match(to, /^\/AI\?thread=/, "the full page stays the full page");
     to = await send(base, ann, "/assistants/send", {
       body: "Second question",
       thread,
@@ -105,8 +105,15 @@ test("the AI helper works like the old site's", async () => {
     });
     page = await open(base, ann, "/assistants");
     assert.ok(page.includes("Hello there") && page.includes("Stand-in reply to: Second question"));
-    page = await open(base, ann, "/assistants?new=yes");
+    page = await open(base, ann, "/ai?new=yes");
     assert.ok(!page.includes('chat-user">Hello there'), "a new chat starts empty");
+    // After two quiet hours the page opens an empty chat, the old one still in the list.
+    await db.sql`update assistants_threads set updated_at = now() - interval '3 hours'
+      where id = ${thread}`;
+    page = await open(base, ann, "/AI");
+    assert.ok(!page.includes("Second question</p>") && page.includes(`thread=${thread}`), "quiet");
+    page = await open(base, ann, `/AI?thread=${thread}`);
+    assert.ok(page.includes("Second question"), "an old chat still opens from the list");
     assert.ok(page.includes(`thread=${thread}`), "the old chat is in the list");
     page = await open(base, visitor, `/assistants/chat?thread=${thread}`);
     assert.ok(!page.includes("Second question"), "nobody else can open the chat");

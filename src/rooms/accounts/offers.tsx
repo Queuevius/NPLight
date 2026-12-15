@@ -357,7 +357,7 @@ export function helperAddress(
 ): string {
   const base = signedIn ? kit.chatbot.member : kit.chatbot.guest;
   if (base === "") {
-    if (!inBar) return "/assistants";
+    if (!inBar) return "/AI";
     const own = new URLSearchParams({ sidebar: "false" });
     if (post !== "") own.set("post", post);
     return `/assistants/chat?${own.toString()}`;
@@ -378,7 +378,7 @@ function Helper(props: { frame: string; signedIn: boolean }) {
         <div class="drop-menu helper-menu">
           {props.signedIn ? (
             <div class="helper-see-all">
-              <a class="text-main small" href="/assistants">
+              <a class="text-main small" href="/AI">
                 See All
               </a>
             </div>
