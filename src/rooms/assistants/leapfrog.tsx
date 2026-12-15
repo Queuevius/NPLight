@@ -1,19 +1,20 @@
 // Project Leapfrog teacher spaces (LNP30), part of the AI assistants room. A teacher signs the
 // Leapfrog agreement at /leapfrog and gets a Needpedia account (or uses theirs), a private return
-// link that signs them in with no password, and a teacher space on /AI: Yvonne with the teacher
-// part of her instructions, ready-made chats, one-click examples, and a money meter. Needpedia
-// pays: $10 of AI credit to start (Tony, BC37 and BC38), warnings at $8, $9 and $9.50 to the
+// link that signs them in with no password, and their BCB as their teacher space (LNP31): their
+// own personal AI with the teacher part of its instructions, one-click examples, a money meter.
+// Needpedia pays: $10 of AI credit to start (Tony, BC37 and BC38), warnings at $8, $9 and $9.50 to the
 // teacher in the chat and to Tony as an alert, and at $10 the space stops until he adds more.
 // Teachers' chats are public (decided 3 Nov 2026) at /leapfrog/chats, pictures left out.
 import type { Context, Hono } from "hono";
 import type { Kit } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { newSecret, whoIs } from "../../core/auth/offers.ts";
-import { isId, newId } from "../../core/ids/offers.ts";
+import { isId } from "../../core/ids/offers.ts";
 import { OLD_SITE } from "../../core/adapters/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Check, Field, Hidden, TextArea } from "../../theme/offers.tsx";
 import { adminMakePerson, nameOf, screen } from "../accounts/offers.tsx";
+import { ensureBcb } from "./bcb.tsx";
 
 // What a teacher's space starts with, and when the teacher (and Tony) are told.
 export const LEAPFROG_BUDGET = 10;
@@ -21,7 +22,7 @@ const WARN_AT = [0.8, 0.9, 0.95];
 const IDEA_POST = `${OLD_SITE}/posts/686`;
 const GROUP = `${OLD_SITE}/groups/18`;
 
-// The teacher part of Yvonne's instructions, until the master admin saves a version on the AI
+// The teacher part of a teacher's BCB instructions, until the master admin saves a version on the AI
 // Prompts page (helper "Teacher"). A first version to adjust.
 export const TEACHER_DEFAULT = [
   "This person is a teacher in Project Leapfrog: Needpedia's free project giving teachers AI",
@@ -57,60 +58,6 @@ export const EXAMPLES = [
   "Turn a lesson into a one-page sheet I can print or show on a phone.",
   "Help me fit a lesson to each student's interests, using kid codes instead of names.",
 ];
-
-// The chats every new teacher space starts with, Yvonne speaking first.
-function startingChats(name: string): { title: string; words: string }[] {
-  return [
-    {
-      title: "Start here: your Project Leapfrog space",
-      words: [
-        `Welcome to Project Leapfrog, ${name}, and thank you for joining!`,
-        "",
-        "This is your own AI teaching space. I can help you plan lessons, write stories in",
-        "English and your own language, make quizzes and printable sheets, and fit lessons to",
-        "each student's interests. Try one of the example buttons above this chat, or just tell",
-        "me what you're teaching this week.",
-        "",
-        "Needpedia pays for your AI use: the meter at the top shows how much is left. We're",
-        "happy to add more for something positive or especially cool: just ask Anthony.",
-        "",
-        `More about Project Leapfrog: ${IDEA_POST}`,
-        `The group where it's organized: ${GROUP}`,
-      ].join("\n"),
-    },
-    {
-      title: "Kid codes: keeping students' names out",
-      words: [
-        "Please keep students' names and personal details out of your chats, unless the",
-        "students and their parents have said yes.",
-        "",
-        "Kid codes make that easy: give each child a first name only, or a number (for example",
-        "numbering your class in alphabetical order). I can still keep track of what each",
-        "child likes and how they're doing, by their code.",
-        "",
-        "If a name slips in, tell us at Info@Needpedia.org and we'll remove it from Needpedia",
-        "(we can't remove it from the AI companies). Want help setting up codes for your class?",
-      ].join("\n"),
-    },
-    {
-      title: "Stories in English and your own language",
-      words: [
-        "Africans can start being the ones to tell their own stories, instead of being depicted",
-        "by others. I'd love to help you and your students do that.",
-        "",
-        "Tell me your students' age, a topic or a place, and which language you'd like next to",
-        "English, and I'll write a short story you can read aloud or print.",
-      ].join("\n"),
-    },
-    {
-      title: "Your own AI setup, later",
-      words: [
-        "When the program ends, if you gave it a good effort, Needpedia will give you your own",
-        "complete setup on your own AI key, as a thank you. Ask me any time how that works.",
-      ].join("\n"),
-    },
-  ];
-}
 
 export type Teacher = {
   person_id: string;
@@ -193,7 +140,7 @@ export async function chargeTeacher(kit: Kit, t: Teacher, cost: number): Promise
   );
 }
 
-// The box at the top of a teacher's /AI page: the meter, their return link, the reminders and
+// The box at the top of a teacher's BCB page: the meter, their return link, the reminders and
 // the one-click examples.
 export function TeacherPanel(props: { t: Teacher; home: string }) {
   const t = props.t;
@@ -218,6 +165,7 @@ export function TeacherPanel(props: { t: Teacher; home: string }) {
         {EXAMPLES.map((words) => (
           <form method="post" action="/assistants/send">
             <Hidden name="thread" value="" />
+            <Hidden name="bcb" value="yes" />
             <Hidden name="body" value={words} />
             <button class="button button-plain" type="submit">
               {words.split(". ")[0]}
@@ -330,10 +278,10 @@ async function joinPage(c: Context, kit: Kit, problem = "") {
         </>
       ) : (
         <>
-          <p>You're in. Your teacher space is on your AI page.</p>
+          <p>You're in. Your teacher space is your BCB, your own personal AI.</p>
           <p>
-            <a class="button button-main" href="/AI">
-              Open my teacher space
+            <a class="button button-main" href="/BCB">
+              Open my BCB
             </a>
           </p>
           <Agreement />
@@ -409,20 +357,10 @@ export function mountLeapfrog(router: Hono, kit: Kit): void {
         ${text(form, "screencast") === "yes"}, ${note}, ${code}, ${LEAPFROG_BUDGET})
       on conflict (person_id) do nothing`;
     const t = await teacherOf(kit.db, personId);
-    if (t === null) return c.redirect("/AI", 303);
+    if (t === null) return c.redirect("/BCB", 303);
     const name = (await nameOf(kit.db, personId)) ?? "teacher";
-    // The starting chats, oldest first, so "Start here" is the newest and opens first.
-    let first = "";
-    for (const s of startingChats(name).reverse()) {
-      const id = newId();
-      await kit.db.sql`
-        insert into assistants_threads (id, person_id, visitor_id, assistant, title, last_message)
-        values (${id}, ${personId}, ${null}, 'Yvonne', ${s.title}, ${short(s.words, 250)})`;
-      await kit.db.sql`
-        insert into assistants_messages (id, thread_id, role, body)
-        values (${newId()}, ${id}, 'assistant', ${s.words})`;
-      first = id;
-    }
+    // Their BCB, opening on Your Interests with the Leapfrog welcome (LNP31).
+    const first = await ensureBcb(kit.db, personId, name, true);
     const link = `${kit.home}/leapfrog/${t.return_code}`;
     const email = await kit.auth.emailOfPerson(personId);
     if (email !== null) {
@@ -449,7 +387,7 @@ export function mountLeapfrog(router: Hono, kit: Kit): void {
       said: `Leapfrog: ${name} joined as a teacher (${school}, ${place}).`,
       link: "/leapfrog/admin",
     });
-    return c.redirect(`/AI?thread=${first}#end`, 303);
+    return c.redirect(`/BCB?thread=${first}#end`, 303);
   });
 
   // A teacher's return link: signs them in and opens their space.
@@ -473,7 +411,7 @@ export function mountLeapfrog(router: Hono, kit: Kit): void {
       const once = await kit.auth.makeSignInCode(p);
       await kit.auth.signInWithCode(c, once);
     }
-    return c.redirect("/AI", 303);
+    return c.redirect("/BCB", 303);
   });
 
   // Teachers' chats, for anyone to read: chats started since they joined, newest first.
@@ -492,7 +430,7 @@ export function mountLeapfrog(router: Hono, kit: Kit): void {
       <div class="leapfrog">
         <h1>Project Leapfrog: teachers' chats</h1>
         <p>
-          Teachers' chats with Yvonne, public so funders and helpers can see what's going on.
+          Teachers' chats with their AI, public so funders and helpers can see what's going on.
           Pictures are left out. <a href="/leapfrog">About Project Leapfrog</a>
         </p>
         {rows.length === 0 ? <p>No chats yet.</p> : null}

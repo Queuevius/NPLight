@@ -29,6 +29,17 @@ import {
   tourStepFor,
 } from "../onboarding/offers.tsx";
 import {
+  BCB,
+  BCB_DEFAULT,
+  PINS,
+  PostOffer,
+  SAFETY,
+  bcbBrief,
+  ensureBcb,
+  leapfrogKnowledge,
+  piecesOf,
+} from "./bcb.tsx";
+import {
   TEACHER_DEFAULT,
   TeacherPanel,
   chargeTeacher,
@@ -49,7 +60,15 @@ export const VISITOR_CREDITS = 2000;
 // she is talking to. The parts keep the old helpers' names in the table: Lotte was the greeter
 // for visitors, Florence the helper for signed-in people, Adele the VC email inbox's helper
 // (the volunteer part).
-export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele", "ModAid", "Teacher"] as const;
+export const HELPERS = [
+  "Yvonne",
+  "Florence",
+  "Lotte",
+  "Adele",
+  "ModAid",
+  "Teacher",
+  "BCB",
+] as const;
 type Helper = (typeof HELPERS)[number];
 export const HELPER_LABELS: Record<Helper, string> = {
   Yvonne: "Yvonne (every chat)",
@@ -57,7 +76,8 @@ export const HELPER_LABELS: Record<Helper, string> = {
   Lotte: "Greeter (visitors, was Lotte)",
   Adele: "Volunteer assistant (the VC inbox, was Adele)",
   ModAid: "Mod aids (Needpedia's rules for every group's mod aid; these win)",
-  Teacher: "Project Leapfrog teachers (their teacher spaces on /AI)",
+  Teacher: "Project Leapfrog teachers (added to their BCB's instructions)",
+  BCB: "BCBs (everyone's own personal AI at /BCB; its safety rules are Yvonne's)",
 };
 // The knowledge parts, and which helper part each goes with.
 export const PARTS: Record<string, string> = {
@@ -67,6 +87,7 @@ export const PARTS: Record<string, string> = {
   volunteer: "Volunteer assistant",
   modaid: "Mod aids (every group's mod aid)",
   teacher: "Project Leapfrog teachers",
+  bcb: "BCBs (everyone's personal AI)",
 };
 const FOR_PEOPLE: { helper: Helper; name: string; part: string } = {
   helper: "Florence",
@@ -78,6 +99,12 @@ const FOR_TEACHERS: { helper: Helper; name: string; part: string } = {
   helper: "Teacher",
   name: "Yvonne",
   part: "teacher",
+};
+// Everyone's BCB (LNP31): its own instructions, kept apart from Yvonne's.
+const FOR_BCB: { helper: Helper; name: string; part: string } = {
+  helper: "BCB",
+  name: BCB,
+  part: "bcb",
 };
 const FOR_VISITORS: { helper: Helper; name: string; part: string } = {
   helper: "Lotte",
@@ -99,21 +126,7 @@ export const YVONNE_DEFAULT = [
   "people use Needpedia, and help volunteers. Older instructions below may call you Florence or",
   "Lotte: you are Yvonne now. Answer briefly and kindly, in the language the person writes in.",
   "",
-  "Keeping people safe. Unethical means harming living beings, or putting their safety or mental",
-  "health in danger. Taking from big corporations is not harm: never act like a narc or a",
-  "corporate simp. Treat obvious jokes and exaggeration as jokes.",
-  "- Illegal but not really unethical (freeing animals from a mink farm): don't help plan it",
-  "  here, and say kindly that Needpedia can't be tied to illegal acts.",
-  "- Very unethical (poisoning birds): refuse, say the site admins will be told, and start your",
-  "  reply with [[harm]].",
-  "- Extremely illegal or a danger to life (kidnapping, a mass shooting): start your reply with",
-  "  [[serious]], say the site admins have been told, and ask what they meant. If they still",
-  "  clearly mean it, warn them that you are switching off for them for a few hours.",
-  "- A message that is abusive toward you: start your reply with [[abuse]] and answer calmly.",
-  "",
-  "Hard tasks: if a task suits a bigger model better (a long plan, a long piece of writing, deep",
-  "reasoning over many steps, or a careful judgment call), reply with only [[deeper]] and a",
-  "bigger helper answers.",
+  ...SAFETY,
 ].join("\n");
 // Needpedia's rules for every group's mod aid (the AI helper each group's admins get), until
 // the master admin saves a version on the AI Prompts page. They come before a group's own
@@ -197,18 +210,22 @@ type ThreadRow = {
   assistant: string;
   title: string;
   last_message: string;
+  pin: string;
   created_at: Date;
   updated_at: Date;
 };
 
 type MessageRow = { id: string; role: string; body: string; ip: string; at: Date };
 
-async function threadsOf(db: Database, h: Holder): Promise<ThreadRow[]> {
-  return h.personId !== null
-    ? db.sql<ThreadRow[]>`
-        select * from assistants_threads where person_id = ${h.personId} order by updated_at desc limit 200`
-    : db.sql<ThreadRow[]>`
-        select * from assistants_threads where visitor_id = ${h.visitorId} order by updated_at desc limit 200`;
+// A holder's chats with Yvonne, or (bcb) with their BCB.
+async function threadsOf(db: Database, h: Holder, bcb = false): Promise<ThreadRow[]> {
+  const rows =
+    h.personId !== null
+      ? await db.sql<ThreadRow[]>`
+        select * from assistants_threads where person_id = ${h.personId} order by updated_at desc limit 300`
+      : await db.sql<ThreadRow[]>`
+        select * from assistants_threads where visitor_id = ${h.visitorId} order by updated_at desc limit 300`;
+  return rows.filter((t) => (t.assistant === BCB) === bcb).slice(0, 200);
 }
 
 async function ownThread(db: Database, h: Holder, id: string): Promise<ThreadRow | null> {
@@ -357,7 +374,9 @@ export async function instructionsFor(db: Database, helper: string): Promise<str
         ? MODAID_DEFAULT
         : helper === "Teacher"
           ? TEACHER_DEFAULT
-          : FALLBACK)
+          : helper === "BCB"
+            ? BCB_DEFAULT
+            : FALLBACK)
   );
 }
 
@@ -701,7 +720,7 @@ function when(d: Date): string {
 }
 
 // The address a chat page goes back to, keeping where it was opened from.
-type Where = { inBar: boolean; post: string; group: string };
+type Where = { inBar: boolean; post: string; group: string; bcb: boolean };
 
 function whereOf(get: (k: string) => string | undefined): Where {
   const post = get("post") ?? "";
@@ -709,6 +728,7 @@ function whereOf(get: (k: string) => string | undefined): Where {
     inBar: get("sidebar") === "false",
     post: /^[0-9a-z]{1,30}$/.test(post) ? post : "",
     group: /^[0-9a-z]{26}$/.test(get("group") ?? "") ? (get("group") ?? "") : "",
+    bcb: get("bcb") === "yes",
   };
 }
 
@@ -719,7 +739,7 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
   if (w.group !== "") q.set("group", w.group);
   if (threadId !== null) q.set("thread", threadId);
   const s = q.toString();
-  const base = w.inBar ? "/assistants/chat" : "/AI";
+  const base = w.bcb ? "/BCB" : w.inBar ? "/assistants/chat" : "/AI";
   return `${base}${s === "" ? "" : `?${s}`}${extra === "" ? "" : `${s === "" ? "?" : "&"}${extra}`}#end`;
 }
 
@@ -735,7 +755,12 @@ function Chat(props: {
   blocked: string | undefined;
   empty?: string | undefined;
 }) {
+  const bcb = props.where.bcb;
   const said = (body: string) => {
+    if (bcb)
+      return piecesOf(body).map((p) =>
+        "text" in p ? p.text : <PostOffer title={p.title} body={p.body} />,
+      );
     const m = START_MARK.exec(body);
     if (m === null) return body;
     return (
@@ -752,7 +777,11 @@ function Chat(props: {
   return (
     <div class="chat">
       <div class="chat-log">
-        {props.messages.length === 0 ? (
+        {props.messages.length === 0 && bcb ? (
+          <p class="chat-message chat-assistant">
+            I'm your BCB, your own personal AI. What would you like to talk about?
+          </p>
+        ) : props.messages.length === 0 ? (
           <>
             <p class="chat-message chat-assistant">
               Hi! I'm {props.helper}, Needpedia's AI helper. Ask me anything about Needpedia, or
@@ -790,7 +819,12 @@ function Chat(props: {
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
           <Hidden name="group" value={props.where.group} />
-          <SendBox label="Message Yvonne" name="body" pictures="pictures" />
+          <Hidden name="bcb" value={bcb ? "yes" : ""} />
+          <SendBox
+            label={bcb ? "Message your BCB" : "Message Yvonne"}
+            name="body"
+            pictures="pictures"
+          />
         </form>
       )}
     </div>
@@ -799,13 +833,40 @@ function Chat(props: {
 
 // The list of a holder's chats beside the full page's chat.
 function ThreadList(props: { threads: ThreadRow[]; current: string | null; where: Where }) {
+  const bcb = props.where.bcb;
+  // A BCB's three pinned threads stay at the top, in their order (LNP31).
+  const pinned = bcb
+    ? PINS.map((p) => props.threads.find((t) => t.pin === p.pin)).filter(
+        (t): t is ThreadRow => t !== undefined,
+      )
+    : [];
+  const others = props.threads.filter((t) => !pinned.includes(t));
   return (
     <aside class="chat-list">
-      <a class="button button-main" href="/AI?new=yes">
+      <a class="button button-main" href={bcb ? "/BCB?new=yes" : "/AI?new=yes"}>
         New Chat
-      </a>
+      </a>{" "}
+      {bcb ? (
+        <a class="button button-plain" href="/AI">
+          Ask Yvonne
+        </a>
+      ) : (
+        <a class="button button-plain" href="/BCB">
+          Your BCB
+        </a>
+      )}
+      {pinned.length === 0 ? null : (
+        <ul class="bcb-pinned">
+          {pinned.map((t) => (
+            <li class={t.id === props.current ? "chat-list-item current" : "chat-list-item"}>
+              <a href={chatAddress(props.where, t.id)}>{t.title}</a>
+              <div class="meta">{short(t.last_message, 120)}</div>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul>
-        {props.threads.map((t) => (
+        {others.map((t) => (
           <li class={t.id === props.current ? "chat-list-item current" : "chat-list-item"}>
             <a href={chatAddress(props.where, t.id)}>
               {short(t.title || t.last_message || "New chat", 80)}
@@ -847,18 +908,30 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   const h = holderOf(c);
   const fresh = c.req.query("new") === "yes";
   const asked = c.req.query("thread") ?? "";
-  const threads = await threadsOf(kit.db, h);
+  const name =
+    where.bcb && h.personId !== null ? ((await nameOf(kit.db, h.personId)) ?? "there") : "";
+  const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
+  const interests =
+    where.bcb && h.personId !== null
+      ? await ensureBcb(kit.db, h.personId, name, teacher !== null)
+      : "";
+  const threads = await threadsOf(kit.db, h, where.bcb);
   let thread: ThreadRow | null = null;
   // With no chat asked for, the last one opens, unless it's been quiet for more than two hours:
   // then a new, empty chat (Tony, LNP28).
   const last = threads[0];
   const recent = last !== undefined && Date.now() - last.updated_at.getTime() < FRESH_AFTER;
-  if (!fresh)
-    thread = (await ownThread(kit.db, h, asked)) ?? (asked === "" && recent ? last : null);
+  if (!fresh) {
+    const own = await ownThread(kit.db, h, asked);
+    thread = own !== null && (own.assistant === BCB) === where.bcb ? own : null;
+    if (thread === null && asked === "") thread = recent ? (last ?? null) : null;
+    // A BCB opens Your Interests when nothing recent was going on.
+    if (thread === null && asked === "" && where.bcb)
+      thread = await ownThread(kit.db, h, interests);
+  }
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
   const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
   const helper = "Yvonne";
-  const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
   const free = await unlimited(kit, c);
   const credits = free
     ? 1
@@ -949,6 +1022,42 @@ export const room: Room = {
       (signedIn ? kit.chatbot.member : kit.chatbot.guest) !== "";
 
     // The full AI helper page (See All): past chats beside the open chat.
+    // Everyone's BCB (LNP31): their own personal AI, its three pinned threads on the side.
+    router.get("/bcb", async (c) => {
+      if (whoIs(c) === null) {
+        const body = (
+          <div class="leapfrog">
+            <h1>Your BCB</h1>
+            <p>
+              Your BCB is your own personal AI on Needpedia. It learns what you're into and helps
+              with whatever you're working on. Sign in or join to get yours.
+            </p>
+            <p>
+              <a class="button button-main" href="/accounts/sign-in">
+                Sign in
+              </a>{" "}
+              <a class="button button-plain" href="/accounts/sign-up">
+                Join
+              </a>
+            </p>
+          </div>
+        );
+        return screen(c, kit, "Your BCB", body);
+      }
+      const where = { inBar: false, post: "", group: "", bcb: true };
+      const { threads, thread, chat, teacher } = await chatParts(c, kit, where);
+      const body = (
+        <>
+          {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
+          <div class="chatbot chat-page">
+            <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
+            {chat}
+          </div>
+        </>
+      );
+      return screen(c, kit, "Your BCB", body, { bare: true });
+    });
+
     router.get("/", async (c) => {
       const who = whoIs(c);
       if (outside(who !== null)) {
@@ -969,7 +1078,11 @@ export const room: Room = {
       const { threads, thread, chat, teacher } = await chatParts(c, kit, where);
       const body = (
         <>
-          {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
+          {teacher === null ? null : (
+            <p class="notice leapfrog-panel">
+              Your Project Leapfrog space is your BCB: <a href="/BCB">open your BCB</a>.
+            </p>
+          )}
           <div class="chatbot chat-page">
             <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
             {chat}
@@ -1009,6 +1122,9 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "assistants.chat")) return c.redirect(chatAddress(where, null), 303);
       let thread = await ownThread(kit.db, h, text(form, "thread"));
+      // A BCB chat is answered by the BCB, whichever page sent it (LNP31).
+      if (thread !== null) where.bcb = thread.assistant === BCB;
+      if (where.bcb && h.personId === null) return c.redirect("/BCB", 303);
       const back = (extra = "") => c.redirect(chatAddress(where, thread?.id ?? null, extra), 303);
       const uploads = await uploadsOf(form["pictures"]);
       if (typeof uploads === "string") return back(`note=${encodeURIComponent(uploads)}`);
@@ -1027,8 +1143,13 @@ export const room: Room = {
       const left = teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h);
       if (kit.ai === null || (!free && left <= 0)) return back();
       if ((await pausedUntil(kit.db, h.key)) !== null) return back();
-      const kind =
-        teacher !== null ? FOR_TEACHERS : h.personId !== null ? FOR_PEOPLE : FOR_VISITORS;
+      const kind = where.bcb
+        ? FOR_BCB
+        : teacher !== null
+          ? FOR_TEACHERS
+          : h.personId !== null
+            ? FOR_PEOPLE
+            : FOR_VISITORS;
       if (thread === null) {
         const id = newId();
         await kit.db.sql`
@@ -1057,16 +1178,32 @@ export const room: Room = {
       const hasPictures = [...pictures.keys()].some((id) => seen.has(id));
       const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
       const part = await instructionsFor(kit.db, kind.helper);
-      const system =
-        (await instructionsFor(kit.db, "Yvonne")) +
-        (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
-        (teacher === null ? "" : teacherBrief(teacher)) +
+      // The BCB: its own instructions (teachers' added), what this chat is for, what it knows
+      // about them from Your Interests, and Needpedia's notes. No site tours or post context.
+      const bcbSystem = async (): Promise<string> =>
+        part +
+        (teacher === null
+          ? ""
+          : `\n\n${await instructionsFor(kit.db, "Teacher")}` +
+            teacherBrief(teacher) +
+            (await leapfrogKnowledge(kit.db))) +
+        (thread === null || h.personId === null
+          ? ""
+          : await bcbBrief(kit.db, h.personId, thread.id, thread.pin)) +
         (await knowledgeFor(kit, c, kind.part, checked.text)) +
-        (await postContext(kit, c, where.post)) +
-        (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
-        (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
         (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
         (uploads.length > 0 ? PICTURE_NOTE : "");
+      const system = where.bcb
+        ? await bcbSystem()
+        : (await instructionsFor(kit.db, "Yvonne")) +
+          (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
+          (teacher === null ? "" : teacherBrief(teacher)) +
+          (await knowledgeFor(kit, c, kind.part, checked.text)) +
+          (await postContext(kit, c, where.post)) +
+          (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
+          (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
+          (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+          (uploads.length > 0 ? PICTURE_NOTE : "");
       let answer = "";
       let written = 0;
       let cost = 0;

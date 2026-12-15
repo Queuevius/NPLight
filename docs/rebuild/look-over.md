@@ -1167,3 +1167,36 @@ move to a room of its own with Tony's say.
   feed, which was sometimes Bob's newer photo post, then looked for the like on the garden post.
   It now waits for both posts and likes the garden post by its title (and waits up to 90 seconds
   for things to arrive).
+
+## LNP31 (15 Dec 2026): everyone's BCB, and teachers start in theirs
+
+Tony: "Let's build the BCBs into user accounts, then make it so once a teacher accepts, the
+system creates them an account on LNP. All BCBs should have a thread for what Needpedia and
+related tech are, (including the BCB), and one for runnin their own systems if they want, both
+preloaded on the side. The thread they start off on is all about them and their interests,
+(called "Your Interests")". Built inside the AI assistants room (src/rooms/assistants/bcb.tsx),
+no new room.
+
+- /BCB: every signed-in person's own personal AI. Its chats are rows of assistants_threads with
+  assistant BCB; three are pinned (column pin): Your Interests (where it opens when nothing
+  recent was going on), What Needpedia and its tech are, Running your own systems. They're made
+  the first time someone opens /BCB (or joins Leapfrog), each opening with the BCB speaking.
+  Signed out, /BCB says what a BCB is, with Sign in and Join.
+- Siloed: the BCB is told only this person's own BCB chats. What they said in Your Interests
+  (its last 16 messages) goes with every other BCB chat. /AI (Yvonne) lists only Yvonne's chats
+  and links to the BCB ("Your BCB"); the BCB links back ("Ask Yvonne"). Yvonne's safety rules
+  (the same words, now in SAFETY) and switching off apply to the BCB too; nothing disabled.
+- Instructions: helper BCB on AI Prompts (default BCB_DEFAULT), with Tony's words on why it's
+  not Yvonne and on not sharing sensitive information. Three knowledge entries (0005 table
+  file, editable on the AI knowledge page): Project Leapfrog (part all, so Yvonne knows it too),
+  What Needpedia and its tech are and Running your own systems (part bcb, always with their
+  pinned thread).
+- Posting for them: the BCB writes a post between [[post: TITLE]] and [[/post]]; the chat shows
+  it with a "Post it on my Wall" button (the normal post form, so every check applies). Nothing
+  is posted until they press it.
+- Teachers: joining Leapfrog makes their account (as in LNP30) and their BCB, then opens Your
+  Interests with the Leapfrog welcome. The teacher box (meter, return link, examples) is on
+  /BCB; the examples start BCB chats; the return link opens /BCB. A teacher's BCB gets the
+  Teacher part of the instructions, what they teach, and the Leapfrog knowledge. The LNP30
+  starting Yvonne chats are gone (replaced by the BCB's threads). /AI tells a teacher their
+  space is their BCB. The meter covers both their BCB and Yvonne.

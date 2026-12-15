@@ -1,5 +1,5 @@
-// Project Leapfrog teacher spaces (LNP30): a teacher signs the agreement at /leapfrog, lands in
-// their space on /AI with ready-made chats, the money meter and one-click examples, comes back
+// Project Leapfrog teacher spaces (LNP30, LNP31): a teacher signs the agreement at /leapfrog,
+// lands in their BCB's Your Interests with the money meter and one-click examples, comes back
 // with their return link, gets warned as the meter runs down and stopped at the end; anyone can
 // read teachers' chats; the master admin sees every teacher and adds $10.
 import { test } from "node:test";
@@ -71,12 +71,15 @@ test("Project Leapfrog teacher spaces", async () => {
 
     // Agreeing: an account, signed in, the space opens on the welcome chat.
     r = await send(base, ada, "/assistants/leapfrog/join", { ...JOIN, agree: "yes" });
-    assert.match(r.to, /^\/AI\?thread=[0-9a-z]{26}#end$/, "lands in the welcome chat");
+    assert.match(r.to, /^\/BCB\?thread=[0-9a-z]{26}#end$/, "lands in their BCB");
     page = await open(base, ada, r.to.replace("#end", ""));
     assert.match(page, /Your Project Leapfrog teacher space/);
     assert.match(page, /AI credit left: <strong>\$10<\/strong> of \$10/, "the meter is full");
     assert.match(page, /Welcome to Project Leapfrog, Ada Teacher/);
-    assert.match(page, /Kid codes: keeping students&#39; names out/, "starting chats are there");
+    assert.match(page, /Your Interests/, "the BCB's pinned threads are there");
+    assert.match(page, /What Needpedia and its tech are/);
+    assert.match(page, /Running your own systems/);
+    assert.match(page, /Message your BCB/);
     const code = /\/leapfrog\/([0-9A-Za-z_-]{22})"/.exec(page)?.[1] ?? "";
     assert.notEqual(code, "", "the return link is shown");
 
@@ -87,8 +90,10 @@ test("Project Leapfrog teacher spaces", async () => {
     // A one-click example starts a chat, answered with the teacher part of the instructions.
     r = await send(base, ada, "/assistants/send", {
       thread: "",
+      bcb: "yes",
       body: "Help me plan tomorrow's lesson. Ask me what subject and class it is for.",
     });
+    assert.match(r.to, /^\/BCB\?thread=/, "the example went to their BCB");
     page = await open(base, ada, r.to.replace("#end", ""));
     assert.match(page, /Stand-in reply to: Help me plan tomorrow/);
     const who = await db.sql<{ person_id: string }[]>`
@@ -104,7 +109,11 @@ test("Project Leapfrog teacher spaces", async () => {
 
     // The meter: past $8 a warning in the chat and an alert for Tony.
     await db.sql`update assistants_leapfrog_teachers set spent = 8.5 where person_id = ${adaId}`;
-    r = await send(base, ada, "/assistants/send", { thread: "", body: "A question at 8.50" });
+    r = await send(base, ada, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "A question at 8.50",
+    });
     page = await open(base, ada, r.to.replace("#end", ""));
     assert.match(page, /Heads up: this space has used \$8\.50 of its \$10 of AI credit/);
     const alerts = await db.sql<{ said: string; link: string }[]>`
@@ -120,12 +129,14 @@ test("Project Leapfrog teacher spaces", async () => {
 
     // At $10 the space stops, with Tony's words.
     await db.sql`update assistants_leapfrog_teachers set spent = 10 where person_id = ${adaId}`;
-    page = await open(base, ada, "/AI");
+    page = await open(base, ada, "/BCB");
     assert.match(
       page,
       /This space has used its \$10 of AI credit. Please ask Anthony to add more./,
     );
-    assert.doesNotMatch(page, /Message Yvonne/, "no box to write in");
+    assert.doesNotMatch(page, /Message your BCB/, "no box to write in");
+    page = await open(base, ada, "/AI");
+    assert.match(page, /Your Project Leapfrog space is your BCB/);
 
     // Anyone can read teachers' chats.
     const visitor: Person = { jar: new Map() };
@@ -155,9 +166,9 @@ test("Project Leapfrog teacher spaces", async () => {
     await send(base, tony, `/assistants/leapfrog/admin/${adaId}/add`, {});
     page = await open(base, tony, "/leapfrog/admin");
     assert.match(page, /\$10 used of \$20/);
-    page = await open(base, ada, "/AI");
+    page = await open(base, ada, "/BCB");
     assert.match(page, /AI credit left: <strong>\$10<\/strong> of \$20/);
-    assert.match(page, /Message Yvonne/, "the box is back");
+    assert.match(page, /Message your BCB/, "the box is back");
 
     // A signed-in person who already has an account joins without a new one.
     page = await open(base, tony, "/leapfrog");

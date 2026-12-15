@@ -120,6 +120,8 @@ export const OLD_ADDRESSES: Swap[] = [
   // Yvonne's full page, at /ai or /AI (Tony, LNP28: "/AI is where you should see your convos").
   [/^\/ai$/, () => "/assistants"],
   [/^\/AI$/, () => "/assistants"],
+  // Not an old page: everyone's BCB, their own personal AI (LNP31).
+  [/^\/bcb$/i, () => "/assistants/bcb"],
   // Not old pages: Project Leapfrog teacher spaces (LNP30). A teacher's return link is
   // /leapfrog/ and their own code.
   [/^\/leapfrog$/, () => "/assistants/leapfrog"],

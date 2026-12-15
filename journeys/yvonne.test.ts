@@ -151,9 +151,14 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
     });
     page = await open(base, ada, "/assistants/knowledge");
     assert.match(page, /Seed library/);
-    const piece = await db.sql<{ id: string }[]>`select id from assistants_knowledge`;
+    // The knowledge list starts with LNP31's entries (Project Leapfrog and the BCB's two).
+    const piece = await db.sql<{ id: string }[]>`
+      select id from assistants_knowledge where title = 'Seed library'`;
     await send(base, ada, `/assistants/knowledge/${piece[0]?.id ?? ""}/delete`, {});
-    assert.equal((await db.sql`select 1 from assistants_knowledge`).length, 0);
+    assert.equal(
+      (await db.sql`select 1 from assistants_knowledge where title = 'Seed library'`).length,
+      0,
+    );
     const logPage = await fetch(`${base}/assistants/yvonne-log`, {
       headers: { cookie: cookie(ada) },
     });
