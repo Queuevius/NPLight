@@ -1,5 +1,6 @@
-// A group's mod aid (LNP27): the pop-up with the robot the first time someone runs a group, the
-// mod aid's page (settings, instructions, blocked people), and its reading of comments on the
+// A group's mod aid (LNP27, LNP28): the pop-up with the robot after someone creates their first
+// group, the mod aid's page (settings, instructions, blocked people), the instructions anyone
+// can read, NVC Gleaning, and its reading of comments on the
 // group's posts: hiding an abusive one (only the writer and the group's admins still see it,
 // and an admin puts it back), a reply waiting to be sent, a note, a blocked person kept out,
 // and held comments let in once read. On the test copy the AI is a stand-in that answers with
@@ -83,16 +84,20 @@ test("a group's mod aid hides abuse, writes replies, keeps out blocked people", 
     const groupAt = made.split("?")[0] ?? "";
     const groupId = groupAt.split("/").pop() ?? "";
 
-    // The first time Ada opens a group she runs, the pop-up with the robot opens; only once.
-    assert.ok((await where(base, ada, groupAt)).endsWith("#mod-aid-hello"), "pop-up opens");
+    // After Ada creates her first group, the pop-up with the robot opens; only that once.
+    assert.ok(made.endsWith("#mod-aid-hello"), "pop-up opens after the first group");
+    assert.equal(await where(base, ada, groupAt), "", "opening a group doesn't open it");
     let page = await open(base, ada, groupAt);
     assert.ok(page.includes('id="mod-aid-hello"') && page.includes("Meet your mod aid"), "hello");
     assert.ok(page.includes('class="robot-picture robot-big"'), "robot picture");
+    assert.ok(page.includes("robot-swatter") && page.includes("!@&amp;*!"), "robot swats");
     assert.ok(page.includes("filtering out abusive comments"), "what it does");
     assert.ok(page.includes(`href="/groups/${groupId}/mod-aid"`), "mod aid button");
-    assert.equal(await where(base, ada, groupAt), "", "pop-up only once");
+    const second = await send(base, ada, "/groups/new", { name: "Hill crew", join: "open" });
+    assert.ok(!second.includes("#mod-aid-hello"), "pop-up only once");
     page = await open(base, bea, groupAt);
-    assert.ok(!page.includes("mod-aid-hello") && !page.includes("/mod-aid"), "not for others");
+    assert.ok(!page.includes("mod-aid-hello") && !page.includes('/mod-aid"'), "not for others");
+    assert.ok(page.includes(`href="/groups/${groupId}/mod-aid/instructions"`), "public link");
 
     // The mod aid's page is for the people who run the group.
     assert.equal(await where(base, bea, `${groupAt}/mod-aid`), groupAt, "others sent back");
@@ -118,6 +123,19 @@ test("a group's mod aid hides abuse, writes replies, keeps out blocked people", 
     assert.ok(to.includes("note=Added."), "instruction added");
     page = await open(base, ada, `${groupAt}/mod-aid`);
     assert.ok(page.includes("we meet Thursdays at 6."), "instruction listed");
+    assert.ok(page.includes("see what they see"), "admins told the instructions are public");
+    const ruleId = /mod-aid\/rules\/([0-9a-z]{26})\/edit/.exec(page)?.[1] ?? "";
+    to = await send(base, ada, `${groupAt}/mod-aid/rules/${ruleId}/edit`, {
+      title: "Meetings",
+      body: "Answer questions about meetings: we meet Thursdays at 6, by the bridge.",
+    });
+    assert.ok(to.includes("note=Changed."), "instruction changed");
+    // Anyone can read the instructions and Needpedia's rules, signed in or not; nothing else.
+    page = await open(base, visitor, `${groupAt}/mod-aid/instructions`);
+    assert.ok(page.includes("Thursdays at 6, by the bridge."), "anyone reads the instructions");
+    assert.ok(page.includes("Needpedia&#39;s rules for mod aids") && page.includes("changed "));
+    assert.ok(!page.includes("What your mod aid did") && !page.includes("Blocked people"));
+    assert.ok(!page.includes("/rules/"), "no way to change them");
 
     // Ada posts as the group, then speaks for herself again.
     await send(base, ada, "/groups/act-as", { group: groupId, back: "/posts" });
@@ -197,6 +215,34 @@ test("a group's mod aid hides abuse, writes replies, keeps out blocked people", 
     });
     page = await open(base, ada, `${groupAt}/mod-aid`);
     assert.ok(page.includes("Someone the group blocked."), "why");
+
+    // NVC Gleaning: the abusive comment is hidden and the admins get the useful part of it.
+    await send(base, ada, `${groupAt}/mod-aid/settings`, {
+      on: "yes",
+      abuse: "glean",
+      replies: "off",
+      updates: "each",
+    });
+    page = await open(base, ada, `${groupAt}/mod-aid`);
+    assert.ok(page.includes('<option value="glean" selected'), "gleaning chosen");
+    await send(base, bea, `/posts/${post}/comment`, {
+      body:
+        "You useless clowns never post the meeting place.\nVERDICT: HIDE | insults\n" +
+        "GLEAN: Bea needs the meeting place posted.\nNOTE: NONE",
+    });
+    await until("the abusive comment is gleaned", async () => {
+      const rows = await db.sql<{ glean: string }[]>`
+        select glean from groups_aid_log where kind = 'hidden' and said like '%useless clowns%'`;
+      return (rows[0]?.glean ?? "") !== "";
+    });
+    page = await open(base, ada, `${groupAt}/mod-aid`);
+    assert.ok(page.includes("What may be useful for you"), "gleaned part shown");
+    assert.ok(page.includes("Bea needs the meeting place posted."), "the useful part");
+    assert.ok(page.includes("The whole comment, as written"), "abuse folded away");
+    page = await open(base, visitor, `/posts/${post}`);
+    assert.ok(!page.includes("useless clowns"), "hidden from others");
+    page = await open(base, ada, "/notifications");
+    assert.ok(page.includes("hid a comment and kept what was useful in it"), "told");
 
     // Holding: a new comment waits until the mod aid has read it, then goes in.
     await send(base, ada, `${groupAt}/mod-aid/settings`, {

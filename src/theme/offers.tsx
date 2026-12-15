@@ -354,31 +354,73 @@ export function NoPicture() {
   );
 }
 
-// A friendly robot, the picture of a group's mod aid (LNP27): a round head with an antenna,
-// two eyes and a smile, on a body with a shield, for guarding the group's space.
+// The mod aid's picture (LNP28, Tony: "a picture of a robot defending a mod, swatting down an
+// abusive comment"): the robot swats a comment of swear signs away before it reaches the mod.
 export function RobotPicture(props: { size?: "small" | "big" }) {
   return (
     <svg
       class={`robot-picture robot-${props.size ?? "big"}`}
-      viewBox="0 0 120 140"
+      viewBox="-10 0 290 160"
       role="img"
-      aria-label="A robot, your mod aid"
+      aria-label="A robot, your mod aid, swatting away an abusive comment before it reaches the mod"
     >
-      <line class="robot-line" x1="60" y1="8" x2="60" y2="24" />
-      <circle class="robot-light" cx="60" cy="8" r="6" />
-      <rect class="robot-ear" x="12" y="38" width="10" height="22" rx="4" />
-      <rect class="robot-ear" x="98" y="38" width="10" height="22" rx="4" />
-      <rect class="robot-head" x="20" y="24" width="80" height="52" rx="18" />
-      <rect class="robot-face" x="30" y="34" width="60" height="32" rx="12" />
-      <circle class="robot-eye" cx="47" cy="47" r="6" />
-      <circle class="robot-eye" cx="73" cy="47" r="6" />
-      <path class="robot-smile" d="M 48 57 Q 60 65 72 57" />
-      <rect class="robot-neck" x="52" y="76" width="16" height="8" rx="2" />
-      <rect class="robot-body" x="28" y="84" width="64" height="46" rx="14" />
-      <path class="robot-shield" d="M 60 92 L 74 97 V 108 Q 74 118 60 124 Q 46 118 46 108 V 97 Z" />
-      <path class="robot-check" d="M 53 108 L 58 113 L 67 102" />
-      <rect class="robot-arm" x="14" y="90" width="12" height="30" rx="6" />
-      <rect class="robot-arm" x="94" y="90" width="12" height="30" rx="6" />
+      <line class="robot-ground" x1="12" y1="150" x2="268" y2="150" />
+      <path class="robot-whoosh" d="M 102 36 Q 84 28 68 34" />
+      <path class="robot-whoosh" d="M 108 50 Q 94 44 84 46" />
+      <path class="robot-whoosh" d="M 22 112 Q 18 122 22 132" />
+      <path class="robot-whoosh" d="M 38 114 Q 36 122 38 130" />
+      <g transform="translate(30 84) rotate(-22)">
+        <path
+          class="robot-abuse"
+          d="M -24 -15 H 24 Q 32 -15 32 -7 V 7 Q 32 15 24 15 H -14 L -26 25 L -22 15 H -24 Q -32 15 -32 7 V -7 Q -32 -15 -24 -15 Z"
+        />
+        <text class="robot-abuse-words" x="0" y="6">
+          {"!@&*!"}
+        </text>
+      </g>
+      <line class="robot-handle" x1="102" y1="77" x2="84" y2="62" />
+      <g transform="rotate(-52 72 54)">
+        <rect class="robot-swatter" x="58" y="42" width="28" height="24" rx="6" />
+        <line class="robot-mesh" x1="67" y1="43" x2="67" y2="65" />
+        <line class="robot-mesh" x1="77" y1="43" x2="77" y2="65" />
+        <line class="robot-mesh" x1="59" y1="54" x2="85" y2="54" />
+      </g>
+      <path
+        class="robot-burst"
+        d="M 75 64 L 68 67 L 73 73 L 65 71 L 64 79 L 61 72 L 55 77 L 57 69 L 49 68 L 56 65 L 51 59 L 59 61 L 60 53 L 63 60 L 69 55 L 67 63 Z"
+      />
+      <line class="robot-arm" x1="128" y1="102" x2="106" y2="80" />
+      <circle class="robot-hand" cx="103" cy="78" r="7" />
+      <line class="robot-arm" x1="176" y1="104" x2="198" y2="104" />
+      <circle class="robot-hand" cx="202" cy="104" r="7" />
+      <line class="robot-line" x1="152" y1="44" x2="152" y2="32" />
+      <circle class="robot-light" cx="152" cy="28" r="5" />
+      <rect class="robot-ear" x="113" y="56" width="9" height="20" rx="4" />
+      <rect class="robot-ear" x="182" y="56" width="9" height="20" rx="4" />
+      <rect class="robot-head" x="119" y="44" width="66" height="44" rx="15" />
+      <rect class="robot-face" x="127" y="52" width="50" height="28" rx="10" />
+      <path class="robot-brow" d="M 134 58 L 145 62" />
+      <path class="robot-brow" d="M 159 62 L 170 58" />
+      <circle class="robot-eye" cx="141" cy="67" r="4.5" />
+      <circle class="robot-eye" cx="163" cy="67" r="4.5" />
+      <path class="robot-mouth" d="M 145 75 H 159" />
+      <rect class="robot-neck" x="145" y="88" width="14" height="6" rx="2" />
+      <rect class="robot-body" x="122" y="93" width="60" height="44" rx="12" />
+      <path
+        class="robot-shield"
+        d="M 152 99 L 164 103 V 113 Q 164 122 152 128 Q 140 122 140 113 V 103 Z"
+      />
+      <path class="robot-check" d="M 146 113 L 150 117 L 158 108" />
+      <rect class="robot-leg" x="130" y="135" width="13" height="15" rx="3" />
+      <rect class="robot-leg" x="161" y="135" width="13" height="15" rx="3" />
+      <circle class="robot-mod-head" cx="244" cy="80" r="14" />
+      <circle class="robot-mod-eye" cx="239" cy="78" r="2" />
+      <circle class="robot-mod-eye" cx="249" cy="78" r="2" />
+      <path class="robot-mod-smile" d="M 238 85 Q 244 90 250 85" />
+      <path class="robot-mod-body" d="M 222 150 V 118 Q 222 99 244 99 Q 266 99 266 118 V 150 Z" />
+      <text class="robot-mod-badge" x="244" y="130">
+        MOD
+      </text>
     </svg>
   );
 }

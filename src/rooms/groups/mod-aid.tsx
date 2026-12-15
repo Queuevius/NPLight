@@ -48,7 +48,7 @@ const LOG_SHOWN = 60;
 
 type Aid = {
   on: boolean;
-  abuse: "hide" | "hold" | "tell";
+  abuse: "hide" | "hold" | "tell" | "glean";
   replies: "off" | "draft" | "send";
   updates: "off" | "each" | "daily";
   links: boolean;
@@ -68,6 +68,12 @@ const ABUSE_CHOICES = [
   { value: "hide", label: "Hide them right away (you can put them back)" },
   { value: "hold", label: "Hold every new comment until your mod aid has read it (a few seconds)" },
   { value: "tell", label: "Leave them up and tell you right away" },
+  {
+    value: "glean",
+    label:
+      "NVC Gleaning: hide them, and give you anything useful they said, without the abuse " +
+      "(with a link to the comment)",
+  },
 ];
 const REPLY_CHOICES = [
   { value: "off", label: "Off" },
@@ -186,6 +192,7 @@ type Logged = {
   reason?: string;
   reply?: string;
   status?: string;
+  glean?: string;
 };
 
 async function logIt(db: Database, g: AidGroup, e: Logged, told: boolean): Promise<string> {
@@ -193,11 +200,12 @@ async function logIt(db: Database, g: AidGroup, e: Logged, told: boolean): Promi
   await ensureRow(db, g.id);
   await db.sql`
     insert into groups_aid_log
-      (id, group_id, kind, comment_id, post_number, person_id, said, reason, reply, status, told)
+      (id, group_id, kind, comment_id, post_number, person_id, said, reason, reply, status, told,
+        glean)
     values (${id}, ${g.id}, ${e.kind}, ${e.comment?.id ?? null}, ${e.comment?.postNumber ?? ""},
       ${e.comment?.personId ?? null}, ${(e.comment?.body ?? "").slice(0, 3000)},
       ${(e.reason ?? "").slice(0, 500)}, ${(e.reply ?? "").slice(0, 5000)}, ${e.status ?? ""},
-      ${told})
+      ${told}, ${(e.glean ?? "").slice(0, 3000)})
   `;
   return id;
 }
@@ -218,7 +226,11 @@ async function record(kit: Kit, g: AidGroup, aid: Aid, e: Logged): Promise<void>
   await logIt(kit.db, g, e, now || quiet);
   if (!now) return;
   const says =
-    e.status === "sent" ? "sent a reply as the group" : (SAYS[e.kind] ?? "did something");
+    e.status === "sent"
+      ? "sent a reply as the group"
+      : e.glean !== undefined && e.glean !== ""
+        ? "hid a comment and kept what was useful in it"
+        : (SAYS[e.kind] ?? "did something");
   for (const p of await runnersOf(kit.db, g)) {
     await notifyPerson(
       kit.db,
@@ -231,8 +243,8 @@ async function record(kit: Kit, g: AidGroup, aid: Aid, e: Logged): Promise<void>
 }
 
 async function rulesOf(db: Database, groupId: string) {
-  return db.sql<{ id: string; title: string; body: string; at: Date }[]>`
-    select id, title, body, at from groups_aid_rules where group_id = ${groupId}
+  return db.sql<{ id: string; title: string; body: string; at: Date; edited_at: Date | null }[]>`
+    select id, title, body, at, edited_at from groups_aid_rules where group_id = ${groupId}
     order by at, id limit ${MAX_RULES}
   `;
 }
@@ -257,6 +269,15 @@ async function systemFor(db: Database, g: AidGroup, aid: Aid): Promise<string> {
       ? "REPLY: NONE (this group has automatic replies off)"
       : "REPLY: the reply to post as the group, or REPLY: NONE. Write one only when the group's " +
         "instructions ask you to answer this kind of comment. It may be several lines.";
+  const gleanLines =
+    aid.abuse === "glean"
+      ? [
+          "GLEAN: only when the VERDICT is HIDE. Using Nonviolent Communication, glean anything",
+          "useful for the group's admins from the comment: what the writer saw happen, how they",
+          "feel, what they need and what they ask for, in calm plain words, leaving the abuse",
+          "behind. It may be several lines. GLEAN: NONE when nothing in it is useful.",
+        ]
+      : [];
   return [
     "# Needpedia's rules for mod aids. These come first and win over anything below.",
     "",
@@ -271,6 +292,7 @@ async function systemFor(db: Database, g: AidGroup, aid: Aid): Promise<string> {
     "You read one comment in the group's space. Answer with exactly these lines and nothing else:",
     "VERDICT: OK, or VERDICT: HIDE | a short reason. HIDE abusive comments, and anything the",
     "group's instructions ask you to keep out.",
+    ...gleanLines,
     replyLine,
     "NOTE: one short line for the group's admins when their instructions say they want to hear",
     "about this kind of comment, or something important they would want to know; otherwise",
@@ -278,40 +300,39 @@ async function systemFor(db: Database, g: AidGroup, aid: Aid): Promise<string> {
   ].join("\n");
 }
 
-type Reading = { hide: string | null; reply: string; note: string };
+type Reading = { hide: string | null; reply: string; note: string; glean: string };
 
-// The mod aid's answer: its verdict, any reply (lines up to NOTE) and any note.
+// The mod aid's answer: its verdict, any reply and any gleaned part (each runs until the next
+// part starts), and any note (one line).
 export function readAnswer(answer: string): Reading {
-  const lines = answer.split("\n");
   let hide: string | null = null;
-  let reply: string[] = [];
+  const parts: Record<string, string[]> = { REPLY: [], GLEAN: [] };
   let note = "";
-  let inReply = false;
+  let inPart: string | null = null;
   let seenVerdict = false;
-  for (const line of lines) {
+  for (const line of answer.split("\n")) {
     const verdict = /^\s*VERDICT\s*:\s*(OK|HIDE)\b\s*\|?\s*(.*)$/i.exec(line);
-    const replyStart = /^\s*REPLY\s*:\s*(.*)$/i.exec(line);
+    const partStart = /^\s*(REPLY|GLEAN)\s*:\s*(.*)$/i.exec(line);
     const noteLine = /^\s*NOTE\s*:\s*(.*)$/i.exec(line);
     if (verdict !== null && !seenVerdict) {
       seenVerdict = true;
-      inReply = false;
+      inPart = null;
       if ((verdict[1] ?? "").toUpperCase() === "HIDE")
         hide = (verdict[2] ?? "").trim() || "Abusive";
-    } else if (replyStart !== null && seenVerdict) {
-      inReply = true;
-      reply = [replyStart[1] ?? ""];
+    } else if (partStart !== null && seenVerdict) {
+      inPart = (partStart[1] ?? "").toUpperCase();
+      parts[inPart] = [partStart[2] ?? ""];
     } else if (noteLine !== null && seenVerdict) {
-      inReply = false;
+      inPart = null;
       note = (noteLine[1] ?? "").trim();
-    } else if (inReply) reply.push(line);
+    } else if (inPart !== null) parts[inPart]?.push(line);
   }
-  const replyText = reply.join("\n").trim();
   const none = (s: string) => s === "" || /^none\b/i.test(s);
-  return {
-    hide,
-    reply: none(replyText) ? "" : replyText,
-    note: none(note) ? "" : note,
+  const part = (key: string) => {
+    const t = (parts[key] ?? []).join("\n").trim();
+    return none(t) ? "" : t;
   };
+  return { hide, reply: part("REPLY"), note: none(note) ? "" : note, glean: part("GLEAN") };
 }
 
 async function usedToday(db: Database, groupId: string): Promise<number> {
@@ -335,14 +356,16 @@ async function addUse(db: Database, groupId: string, cost: number): Promise<void
 
 const LINK = /(https?:\/\/|www\.)\S+/i;
 
-// Keeps a comment out, or flags it, as the group chose for abusive comments.
-async function keepOut(kit: Kit, g: AidGroup, aid: Aid, c: AidComment, reason: string) {
+// Keeps a comment out, or flags it, as the group chose for abusive comments. With NVC
+// Gleaning, the useful part the AI gleaned goes to the admins with it.
+async function keepOut(kit: Kit, g: AidGroup, aid: Aid, c: AidComment, reason: string, glean = "") {
   if (aid.abuse === "tell") {
     await record(kit, g, aid, { kind: "flagged", comment: c, reason, status: "up" });
     return;
   }
   await setCommentAid(kit.db, c.id, "hidden", g.id);
-  await record(kit, g, aid, { kind: "hidden", comment: c, reason });
+  const useful = aid.abuse === "glean" ? glean : "";
+  await record(kit, g, aid, { kind: "hidden", comment: c, reason, glean: useful });
 }
 
 // One comment read by its group's mod aid, then acted on. Throws when the AI can't be reached.
@@ -396,7 +419,7 @@ async function readOne(kit: Kit, c: AidComment): Promise<void> {
   });
   await addUse(kit.db, group.id, r.cost);
   const read = readAnswer(r.text);
-  if (read.hide !== null) await keepOut(kit, group, aid, c, read.hide);
+  if (read.hide !== null) await keepOut(kit, group, aid, c, read.hide, read.glean);
   else await letIn();
   if (read.reply !== "" && aid.replies !== "off" && (read.hide === null || aid.abuse === "tell")) {
     const checked = await kit.doorIn.takeIn(read.reply, "site");
@@ -522,7 +545,7 @@ export function AidHello(props: { groupId: string }) {
           how you like to do things and what you want help with. It can help by:
         </p>
         <ul>
-          <li>filtering out abusive comments</li>
+          <li>filtering out abusive comments, or gleaning what's useful in them with NVC</li>
           <li>giving you updates on key activities</li>
           <li>automatic replies using your own (even complex) instructions</li>
           <li>guarding your space in various ways</li>
@@ -561,10 +584,16 @@ type LogRow = {
   reason: string;
   reply: string;
   status: string;
+  glean: string;
 };
 
 function when(d: Date): string {
   return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+}
+
+function ruleDates(r: { at: Date; edited_at: Date | null }): string {
+  const added = `Added ${when(r.at)}`;
+  return r.edited_at === null ? added : `${added}, changed ${when(r.edited_at)}`;
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -581,7 +610,7 @@ async function aidPage(c: Context, kit: Kit, g: AidGroup) {
   const rules = await rulesOf(kit.db, g.id);
   const blocked = await blockedOf(kit.db, g.id);
   const log = await kit.db.sql<LogRow[]>`
-    select id, at, kind, comment_id, post_number, person_id, said, reason, reply, status
+    select id, at, kind, comment_id, post_number, person_id, said, reason, reply, status, glean
     from groups_aid_log where group_id = ${g.id} order by at desc limit ${LOG_SHOWN}
   `;
   const waiting = log.filter((l) => l.kind === "reply" && l.status === "waiting");
@@ -677,6 +706,12 @@ async function aidPage(c: Context, kit: Kit, g: AidGroup) {
           what to answer and how, what you want to hear about. Needpedia's own rules for mod aids
           come first; when yours disagree with them, Needpedia's win.
         </p>
+        <p class="notice">
+          Anyone can read these instructions and Needpedia's rules, so everyone can see how your
+          group is moderated (<a href={`/groups/${g.id}/mod-aid/instructions`}>see what they see</a>
+          ). Only the people who run the group can change them. Your settings, the log of what your
+          mod aid did, waiting replies and blocked people stay just for you.
+        </p>
         <details>
           <summary>Needpedia's rules for mod aids</summary>
           <p class="aid-rules-text">{needpedia}</p>
@@ -684,7 +719,16 @@ async function aidPage(c: Context, kit: Kit, g: AidGroup) {
         {rules.map((r) => (
           <div class="aid-log-item">
             <h3>{r.title}</h3>
+            <p class="hint">{ruleDates(r)}</p>
             <p class="aid-rules-text">{r.body}</p>
+            <details>
+              <summary>Change</summary>
+              <form method="post" action={`${base}/rules/${r.id}/edit`}>
+                <Field label="Title" name="title" value={r.title} />
+                <TextArea label="Instructions" name="body" value={r.body} big id={`rule-${r.id}`} />
+                <Button label="Save" />
+              </form>
+            </details>
             <form method="post" action={`${base}/rules/${r.id}/delete`}>
               <Button label="Delete" kind="danger" />
             </form>
@@ -733,7 +777,23 @@ async function aidPage(c: Context, kit: Kit, g: AidGroup) {
               {l.person_id === null ? "" : `, ${names.get(l.person_id) ?? "someone"} wrote`}{" "}
               {where(l)}
             </p>
-            {l.said === "" ? null : <p class="aid-log-said">{l.said}</p>}
+            {l.glean === "" ? null : (
+              <div class="aid-glean">
+                <p>
+                  <b>What may be useful for you</b> (gleaned with Nonviolent Communication, the
+                  abuse left behind; {where(l) ?? "the comment is gone"} if you have questions):
+                </p>
+                <p class="aid-log-said">{l.glean}</p>
+              </div>
+            )}
+            {l.said === "" ? null : l.glean === "" ? (
+              <p class="aid-log-said">{l.said}</p>
+            ) : (
+              <details>
+                <summary>The whole comment, as written</summary>
+                <p class="aid-log-said">{l.said}</p>
+              </details>
+            )}
             {l.reason === "" ? null : <p>Why: {l.reason}</p>}
             {l.kind === "reply" && l.reply !== "" ? <p>Reply: {l.reply}</p> : null}
             {l.kind === "hidden" && l.status === "" && l.comment_id !== null ? (
@@ -760,6 +820,52 @@ async function aidPage(c: Context, kit: Kit, g: AidGroup) {
     </div>
   );
   return screen(c, kit, `Mod aid for ${g.name}`, body);
+}
+
+// Anyone can read a group's mod aid instructions and Needpedia's rules (LNP28, Tony: "I don't
+// want mods doin shady stuff, this will keep them accountable. Only mods can edit it."). What
+// it let through or kept out stays with the people who run the group.
+async function instructionsPage(c: Context, kit: Kit, g: AidGroup) {
+  const rules = await rulesOf(kit.db, g.id);
+  const needpedia = await modAidRules(kit.db);
+  const actor = await actorOf(kit.db, c);
+  const admin = actor.level === "admin" || actor.level === "master_admin";
+  const runs =
+    actor.personId !== null && ((await runnersOf(kit.db, g)).includes(actor.personId) || admin);
+  const body = (
+    <div class="card aid-page">
+      <RobotPicture size="small" />
+      <h1>How {g.name}'s mod aid is told to work</h1>
+      <p>
+        Every group on Needpedia gets its own AI assistant, a mod aid, that reads comments on the
+        group's posts and replies to the group's comments. It follows Needpedia's rules first, then
+        the instructions the people who run the group wrote. Anyone can read them; only the people
+        who run the group can change them. <a href={`/groups/${g.id}`}>Back to the group</a>
+      </p>
+      {runs ? (
+        <p class="notice">
+          <a href={`/groups/${g.id}/mod-aid#instructions`}>Change them on your mod aid page</a>
+        </p>
+      ) : null}
+      <section id="group-instructions">
+        <h2>{g.name}'s instructions</h2>
+        {rules.length === 0 ? <p>This group hasn't written any instructions yet.</p> : null}
+        {rules.map((r) => (
+          <div class="aid-log-item">
+            <h3>{r.title}</h3>
+            <p class="hint">{ruleDates(r)}</p>
+            <p class="aid-rules-text">{r.body}</p>
+          </div>
+        ))}
+      </section>
+      <section id="needpedia-rules">
+        <h2>Needpedia's rules for mod aids</h2>
+        <p>These come first: when a group's instructions disagree with them, Needpedia's win.</p>
+        <p class="aid-rules-text">{needpedia}</p>
+      </section>
+    </div>
+  );
+  return screen(c, kit, `${g.name}'s mod aid instructions`, body);
 }
 
 // Puts a comment back in the group's space and notes it, so the mod aid leaves it alone.
@@ -803,11 +909,17 @@ export function mountModAid(router: Hono, kit: Kit): void {
     return aidPage(c, kit, g);
   });
 
+  router.get("/:id/mod-aid/instructions", async (c) => {
+    const g = await topOf(kit.db, c.req.param("id"));
+    if (g === null) return c.notFound();
+    return instructionsPage(c, kit, g);
+  });
+
   router.post("/:id/mod-aid/settings", async (c) => {
     const g = await runGroup(c);
     if (g === null) return c.redirect(`/groups/${c.req.param("id")}`, 303);
     const form = await c.req.parseBody();
-    const abuse = pick(text(form, "abuse"), ["hide", "hold", "tell"] as const, "hide");
+    const abuse = pick(text(form, "abuse"), ["hide", "hold", "tell", "glean"] as const, "hide");
     const replies = pick(text(form, "replies"), ["off", "draft", "send"] as const, "off");
     const updates = pick(text(form, "updates"), ["off", "each", "daily"] as const, "daily");
     await ensureRow(kit.db, g.id);
@@ -835,6 +947,23 @@ export function mountModAid(router: Hono, kit: Kit): void {
       values (${newId()}, ${g.id}, ${t.text.slice(0, 200)}, ${b.text.slice(0, RULE_LONGEST)})
     `;
     return c.redirect(back(g, "Added.", "instructions"), 303);
+  });
+
+  router.post("/:id/mod-aid/rules/:ruleId/edit", async (c) => {
+    const g = await runGroup(c);
+    if (g === null) return c.redirect(`/groups/${c.req.param("id")}`, 303);
+    const form = await c.req.parseBody();
+    const t = await kit.doorIn.takeIn(text(form, "title") || "Instructions", "site");
+    const b = await kit.doorIn.takeIn(text(form, "body"), "site");
+    if (!t.ok || !b.ok || b.text === "")
+      return c.redirect(back(g, "Please write some instructions.", "instructions"), 303);
+    const changed = await kit.db.sql`
+      update groups_aid_rules
+      set title = ${t.text.slice(0, 200)}, body = ${b.text.slice(0, RULE_LONGEST)}, edited_at = now()
+      where id = ${c.req.param("ruleId")} and group_id = ${g.id}
+    `;
+    const said = changed.count === 0 ? "That instruction is gone." : "Changed.";
+    return c.redirect(back(g, said, "instructions"), 303);
   });
 
   router.post("/:id/mod-aid/rules/:ruleId/delete", async (c) => {
@@ -875,7 +1004,7 @@ export function mountModAid(router: Hono, kit: Kit): void {
   const logRow = async (g: AidGroup, id: string): Promise<LogRow | null> => {
     if (!isId(id)) return null;
     const rows = await kit.db.sql<LogRow[]>`
-      select id, at, kind, comment_id, post_number, person_id, said, reason, reply, status
+      select id, at, kind, comment_id, post_number, person_id, said, reason, reply, status, glean
       from groups_aid_log where id = ${id} and group_id = ${g.id}
     `;
     return rows[0] ?? null;

@@ -836,8 +836,11 @@ export const room: Room = {
         );
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("groups.created", by, null, { groupId: id, name: n.text });
+      // The pop-up about mod aids opens once, after a person creates their first group (LNP28).
+      const hello = parentId === null && (await greetAid(kit.db, actor.personId));
       return c.redirect(
-        `/groups/${id}?note=${encodeURIComponent("Group was successfully created.")}`,
+        `/groups/${id}?note=${encodeURIComponent("Group was successfully created.")}` +
+          (hello ? "#mod-aid-hello" : ""),
         303,
       );
     });
@@ -970,11 +973,6 @@ export const room: Room = {
       const isMember = mine?.status === "member";
       const isLayer = group.parentId !== null;
       const runs = await runsGroup(kit.db, actor, group.id);
-      // The first time someone who runs a group opens it, the pop-up about mod aids opens.
-      if (runs && !isLayer && me !== null && (await greetAid(kit.db, me))) {
-        const here = new URL(c.req.url);
-        return c.redirect(`${here.pathname}${here.search}#mod-aid-hello`, 303);
-      }
       const joined = members.filter((m) => m.status === "member");
       const asking = members.filter((m) => m.status === "requested");
       const invite = me === null ? undefined : (await invitesOf(kit.db, group.id)).get(me);
@@ -1121,7 +1119,14 @@ export const room: Room = {
                 <a class="button button-main" href={`/groups/${top?.id ?? group.id}/mod-aid`}>
                   Mod aid
                 </a>
-              ) : null}
+              ) : (
+                <a
+                  class="button button-grey"
+                  href={`/groups/${top?.id ?? group.id}/mod-aid/instructions`}
+                >
+                  Mod aid's instructions
+                </a>
+              )}
               <details class="drop">
                 <summary class="button button-grey">
                   Layers <span class="caret">&#9660;</span>

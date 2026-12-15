@@ -57,7 +57,11 @@ test("the Group List: browse, search, join and act as a group", async () => {
       join: "request",
     });
     const groupAt = made.split("?")[0] ?? "";
-    assert.ok(made.endsWith("?note=Group%20was%20successfully%20created."), "created note");
+    // A person's first group also opens the pop-up about mod aids (LNP28).
+    assert.ok(
+      made.endsWith("?note=Group%20was%20successfully%20created.#mod-aid-hello"),
+      "created note",
+    );
     assert.match(groupAt, /^\/groups\/[0-9a-z]{26}$/);
     await send(base, bea, "/groups/new", {
       name: "Seed library",

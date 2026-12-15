@@ -1034,3 +1034,43 @@ plug in their own API keys to continue."
   aid. Once per person, so people already running groups see it once too.
 - Choice: every group's mod aid starts on (hiding abuse); an admin can turn it off.
 - Journey: mod-aids.
+
+## LNP28 (14 Dec 2026): mod aid follow-ups
+
+Tony: "Let's make it so anyone can see the mod aid's instructions. I don't want mods doin shady
+stuff, this will keep them accountable. Only mods can edit it." and "Users can see KBs but not
+which comments it's letting through, or else assholes will game the system to see how they can
+still abuse mods."
+
+- /groups/ID/mod-aid/instructions, for anyone (signed in or not): the group's instructions, each
+  with when it was added and last changed, and Needpedia's rules for mod aids. A grey "Mod aid's
+  instructions" button sits where the Mod aid button is for people who don't run the group. The
+  settings, the log, waiting replies and blocked people stay on the mods' page only, which now
+  says the instructions are public, with a link to see what others see.
+- Instructions can be changed (a Change fold under each), not only added and deleted.
+
+Tony: "I want an option for the filtering to be NVC Gleaning. Using NVC to glean messages for
+anything useful, so that even if someone's having a bad day, as long as they said something
+potentially useful for the mod, it'll extract that info and leave the abusive stuff behind. And
+link to the comment if the mod has any questions."
+
+- A fourth choice for abusive comments, NVC Gleaning: the comment is hidden as with Hide (Put it
+  back works), and the AI also writes what in it may be useful for the mods, in Nonviolent
+  Communication's terms (what the writer saw, feels, needs and asks for), leaving the abuse
+  behind. The log shows that part first with a link to the comment; the comment as written is
+  folded away under "The whole comment, as written". The notice says the mod aid "hid a comment
+  and kept what was useful in it". Blocked people, links and floods are kept out without the AI,
+  so they get no gleaning. Table change: groups/0008-mod-aid-gleaning.
+
+Tony: "We'll need to improve the pictures too, I want a picture of a robot defending a mod,
+swatting down an abusive comment (represented as "!@&*!") before it can hit the mod."
+
+- RobotPicture (an original drawing in the theme) is now that scene: the robot, frowning, swats
+  a red speech bubble of "!@&*!" away with a fly swatter, its other arm out in front of a person
+  marked MOD, who smiles. Used big in the pop-up and small on both mod aid pages.
+
+Tony asked: "This pop up only happens for a person's first time creating a group right?"
+
+- Now it is: the pop-up opens once, right after a person creates their first group (not a
+  layer). Opening a group never opens it. People who already saw it in LNP27 don't see it again.
+- Journey: mod-aids (extended).
