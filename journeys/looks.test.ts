@@ -60,13 +60,24 @@ test("a person picks a look, makes their own, and asks Yvonne for one", async ()
     let page = await open(base, ana, "/users/edit");
     assert.match(page, /<h2>Your Look<\/h2>/);
     assert.match(page, /href="\/notifications\/look.css\?v=/, "every page loads the look sheet");
-    assert.equal(
-      (page.match(/name="look"/g) ?? []).length,
-      15,
-      "13 looks, the usual and their own",
-    );
+    assert.equal((page.match(/name="look"/g) ?? []).length, 14, "the usual look and the 13");
+    assert.equal((page.match(/class="look-thumb"/g) ?? []).length, 14, "an example post for each");
     assert.match(page, /<strong>Art Deco<\/strong> - deep green and gold/);
+    assert.match(page, /href="\/notifications\/look-preview\/deco"/);
+    assert.match(page, /action="\/notifications\/look-sheet"/);
+    assert.match(page, /href="\/look-guide"/);
     assert.equal(await sheet(base, ana), "");
+
+    // A look's example: full size, with Use this look; its sheet is that look alone.
+    page = await open(base, visitor, "/notifications/look-preview/deco");
+    assert.match(page, /Rain gardens for flooded streets/);
+    assert.match(page, /look\.css\?try=deco/);
+    assert.match(page, /Use this look/);
+    const tried = await fetch(`${base}/notifications/look.css?try=deco`);
+    assert.match(await tried.text(), /skin-dark\.css[^]*skin-deco\.css/);
+    const guide = await open(base, visitor, "/look-guide");
+    assert.match(guide, /Make your own Needpedia look/);
+    assert.match(guide, /--color-accent/);
 
     // A named look: a dark one brings the dark settings first.
     let to = await send(base, ana, "/notifications/look", { look: "deco" });
@@ -77,26 +88,34 @@ test("a person picks a look, makes their own, and asks Yvonne for one", async ()
     assert.match(page, /value="deco" checked/);
     const deco = await fetch(`${base}/theme/skin-deco.css`);
     assert.match(await deco.text(), /--color-accent: #b8944a/);
-    to = await send(base, ana, "/notifications/look", { look: "comic" });
-    assert.doesNotMatch(await sheet(base, ana), /skin-dark/, "a light look has no dark settings");
-
-    // Their own look: only checked colors, letters and corners get in.
-    await send(base, ana, "/notifications/look", {
-      look: "custom",
-      page: "#101820",
-      cards: "#1c2833",
-      text: "#f0f0f0",
-      accent: "red;}body{display:none",
-      font: "serif",
-      corners: "round",
-    });
+    await send(base, ana, "/notifications/look", { look: "comic", lines: "strong" });
     css = await sheet(base, ana);
-    assert.match(css, /skin-dark\.css/);
-    assert.match(css, /--color-page: #101820;/);
-    assert.match(css, /--color-accent: #007bff;/, "a bad color falls back");
-    assert.match(css, /--font-body: Georgia/);
-    assert.match(css, /--round-card: 20px;/);
-    assert.doesNotMatch(css, /display:none/);
+    assert.doesNotMatch(css, /skin-dark/, "a light look has no dark settings");
+    assert.match(css, /look-lines\.css/, "stronger lines");
+
+    // Their own style sheet: dropped or uploaded, checked, and their look straight away.
+    const form = new FormData();
+    const upload =
+      '@import url("https://example.test/x.css");\nbody { color: #123456; ' +
+      'background: url("https://example.test/spy.png"); }\nh1 { background: url("/assets/a.png"); }';
+    form.append("sheet", new Blob([upload], { type: "text/css" }), "mine.css");
+    const up = await fetch(`${base}/notifications/look-sheet`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: cookie(ana) },
+      body: form,
+    });
+    const note = decodeURIComponent(up.headers.get("location") ?? "");
+    assert.match(note, /Your style sheet is your look now\. Taken out \(not allowed\): imports/);
+    css = await sheet(base, ana);
+    assert.match(css, /color: #123456/);
+    assert.match(css, /url\("\/assets\/a\.png"\)/);
+    assert.doesNotMatch(css, /example\.test/);
+    page = await open(base, ana, "/users/edit");
+    assert.match(page, /value="sheet" checked/);
+    page = await open(base, ana, "/look-reset");
+    assert.match(page, /Use the usual look/);
+    assert.doesNotMatch(page, /look\.css/, "the reset page never loads their look");
     await send(base, ana, "/notifications/look", { look: "usual" });
     assert.equal(await sheet(base, ana), "");
 
@@ -108,6 +127,8 @@ test("a person picks a look, makes their own, and asks Yvonne for one", async ()
     page = await open(base, ana, to.replace("#end", ""));
     assert.match(page, /\(Your look was changed\.\)/);
     assert.match(await sheet(base, ana), /skin-noir\.css/);
+    await send(base, ana, "/assistants/send", { thread: "", body: "Ok [[look: lines=strong]]" });
+    assert.match(await sheet(base, ana), /skin-noir\.css[^]*look-lines\.css/);
     await send(base, ana, "/assistants/send", {
       thread: "",
       body: "Now [[look: custom; page=#fff8e7; accent=#2e7d32; corners=square]]",

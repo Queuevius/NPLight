@@ -5866,193 +5866,110 @@ body:has(.tour-panel) main {
   }
 }
 
-/* Looks a person can pick in Settings (LNP35): each one's sample of three colors. */
-.look-swatch {
-  display: inline-flex;
-  gap: 2px;
-  vertical-align: middle;
-  margin-inline-end: var(--space-2);
+/* Your Look in Settings (LNP35): each look's live example post, shrunk, with its choice below. */
+.look-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
 }
 
-.look-swatch span {
-  inline-size: 1.1rem;
-  block-size: 1.1rem;
-  border: 1px solid var(--color-line);
-}
-
-.look-blueprint .look-page {
-  background: #0e2a47;
-}
-
-.look-blueprint .look-card {
-  background: #0f3054;
-}
-
-.look-blueprint .look-accent {
-  background: #6fd3ff;
-}
-
-.look-placard .look-page {
-  background: #f7f7f5;
-}
-
-.look-placard .look-card {
-  background: #f7f7f5;
-}
-
-.look-placard .look-accent {
-  background: #1a1a1a;
-}
-
-.look-brutalist .look-page {
-  background: #f5f1e6;
-}
-
-.look-brutalist .look-card {
-  background: #fffdf5;
-}
-
-.look-brutalist .look-accent {
-  background: #e0393e;
-}
-
-.look-deco .look-page {
-  background: #0a1512;
-}
-
-.look-deco .look-card {
-  background: #0e1b17;
-}
-
-.look-deco .look-accent {
-  background: #b8944a;
-}
-
-.look-hud .look-page {
-  background: #0a1408;
-}
-
-.look-hud .look-card {
-  background: rgba(10, 20, 8, 0.92);
-}
-
-.look-hud .look-accent {
-  background: #80ff80;
-}
-
-.look-minimal-future .look-page {
-  background: #fafafa;
-}
-
-.look-minimal-future .look-card {
-  background: #fafafa;
-}
-
-.look-minimal-future .look-accent {
-  background: #0a0a0a;
-}
-
-.look-data-art .look-page {
-  background: #000000;
-}
-
-.look-data-art .look-card {
-  background: #000000;
-}
-
-.look-data-art .look-accent {
-  background: #00ff88;
-}
-
-.look-stained .look-page {
-  background: #000000;
-}
-
-.look-stained .look-card {
-  background: rgba(12, 8, 6, 0.86);
-}
-
-.look-stained .look-accent {
-  background: #f0c060;
-}
-
-.look-constellation .look-page {
-  background: #02040a;
-}
-
-.look-constellation .look-card {
-  background: rgba(10, 26, 58, 0.55);
-}
-
-.look-constellation .look-accent {
-  background: #80c0ff;
-}
-
-.look-thermal .look-page {
-  background: #000000;
-}
-
-.look-thermal .look-card {
-  background: rgba(20, 0, 50, 0.78);
-}
-
-.look-thermal .look-accent {
-  background: #ffe080;
-}
-
-.look-noir .look-page {
-  background: #000000;
-}
-
-.look-noir .look-card {
-  background: #0a0a0a;
-}
-
-.look-noir .look-accent {
-  background: #ffffff;
-}
-
-.look-comic .look-page {
-  background: #fffbe0;
-}
-
-.look-comic .look-card {
-  background: #ffffff;
-}
-
-.look-comic .look-accent {
-  background: #ff2b2b;
-}
-
-.look-kaleidoscope .look-page {
-  background: #0a0a1a;
-}
-
-.look-kaleidoscope .look-card {
-  background: rgba(10, 10, 26, 0.88);
-}
-
-.look-kaleidoscope .look-accent {
-  background: #ff2bd6;
-}
-
-/* The looks list in Settings (LNP35): one choice a line, with its sample. */
-.look-list {
+.look-item {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  margin-block-end: var(--space-3);
+}
+
+.look-thumb {
+  display: block;
+  position: relative;
+  inline-size: 15rem;
+  max-inline-size: 100%;
+  block-size: 10rem;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--round);
+}
+
+.look-thumb iframe {
+  inline-size: 60rem;
+  block-size: 40rem;
+  border: 0;
+  transform: scale(0.25);
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
 .look-choice {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   cursor: pointer;
+  margin-block-end: var(--space-3);
 }
 
-.look-own {
-  border-block-start: 1px solid var(--color-line);
-  padding-block-start: var(--space-3);
+/* Custom: drop a style sheet here, or upload one (phones use the button). */
+.look-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4);
   margin-block-end: var(--space-3);
+  border: 2px dashed var(--color-dash);
+  border-radius: var(--round-card);
+  text-align: center;
+}
+
+.look-drop p {
+  margin: 0;
+}
+
+.look-drop.look-dropping {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.look-file {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+/* A look's example post, and the bar to use that look. */
+.look-use {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block-end: var(--space-3);
+  margin-block-end: var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.look-example-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-inline-size: 30rem;
+}
+
+/* What our looks accept: a plain page an AI can read. */
+.look-guide table {
+  border-collapse: collapse;
+  margin-block-end: var(--space-4);
+}
+
+.look-guide td {
+  padding: var(--space-1) var(--space-3);
+  border-block-end: 1px solid var(--color-line);
+}
+
+.look-guide pre {
+  padding: var(--space-3);
+  overflow: auto;
+  background: var(--color-accent-soft);
+  border-radius: var(--round);
 }

@@ -23,7 +23,7 @@ import {
   TextArea,
 } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
-import { looksForYvonne, notifyPerson, setLook } from "../notifications/offers.tsx";
+import { looksForYvonne, notifyPerson, setLines, setLook } from "../notifications/offers.tsx";
 import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
 import { meterForYvonne, meterOf, setMeter } from "../reactions/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
@@ -737,8 +737,12 @@ async function settingsHow(db: Database, personId: string): Promise<string> {
     "[[look: custom; page=#0b1d12; cards=#12301f; text=#e8f5e9; accent=#7bd88f; font=serif;",
     "corners=round]]: four colors as #rrggbb (page, cards = boxes, text = words, accent =",
     "buttons and links; keep words easy to read on the boxes), font clean, serif, typewriter,",
-    "bold or playful, corners square, soft or round. They can also pick it in Settings, under",
-    "Your Look.",
+    "bold or playful, corners square, soft or round. If lines between things are hard to see,",
+    "add lines=strong (lines=usual to undo), alone like [[look: lines=strong]] or after a look.",
+    "[[look: sheet]] uses the style sheet they uploaded. They can also pick a look, see",
+    "examples, or upload their own style sheet in Settings, under Your Look; the guide for",
+    "making one (to hand to any AI) is needpedia.org/look-guide, and needpedia.org/look-reset",
+    "puts the usual look back if a look breaks a page.",
     await looksForYvonne(db, personId),
     await feedChoicesForYvonne(db, personId),
     await meterForYvonne(db, personId),
@@ -772,7 +776,13 @@ async function actOnSettings(db: Database, personId: string, answer: string): Pr
       if (at > 0) own[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
     }
     const key = first.replace(/["'`]/g, "").trim().toLowerCase();
-    if (await setLook(db, personId, key, own)) changed = true;
+    if (/[=:]/.test(key)) {
+      const at = key.search(/[=:]/);
+      own[key.slice(0, at).trim()] = key.slice(at + 1).trim();
+    } else if (await setLook(db, personId, key, own)) changed = true;
+    const lines = own["lines"];
+    if (lines !== undefined && (await setLines(db, personId, /^(strong|on|yes|true)$/.test(lines))))
+      changed = true;
   }
   for (const m of answer.matchAll(METER_MARK)) {
     const keys = (m[1] ?? "").split(/[\s,]+/).map((k) => k.trim().toLowerCase());

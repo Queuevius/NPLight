@@ -11,26 +11,25 @@ import {
   Check,
   Hidden,
   Icon,
-  LOOK_CORNERS,
-  LOOK_FONTS,
   Modal,
   SKINS,
-  USUAL_CUSTOM,
+  STAMP,
+  cleanSheet,
   customLook,
   lookSheet,
-  type CustomLook,
+  type LookChoice,
 } from "../../theme/offers.tsx";
 import { accountSettings, nameOf, screen } from "../accounts/offers.tsx";
+import { LOOK_GUIDE } from "./look-guide.tsx";
 import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
 import { membersOf, personScreen } from "../messages/offers.tsx";
 
 // True when this person tracks this post.
-// Each person's look (LNP35). skin is one of the SKINS keys, custom, or empty for the usual look.
-export type Look = { skin: string; custom: CustomLook };
-
-export async function lookOf(db: Database, personId: string): Promise<Look> {
-  const rows = await db.sql<{ skin: string; custom: string }[]>`
-    select skin, custom from notifications_looks where person_id = ${personId}`;
+// Each person's look (LNP35). skin is one of the SKINS keys, custom (colors made with Yvonne),
+// sheet (their uploaded style sheet), or empty for the usual look.
+export async function lookOf(db: Database, personId: string): Promise<LookChoice> {
+  const rows = await db.sql<{ skin: string; custom: string; sheet: string; lines: boolean }[]>`
+    select skin, custom, sheet, lines from notifications_looks where person_id = ${personId}`;
   const r = rows[0];
   let saved: Record<string, string> = {};
   try {
@@ -39,11 +38,27 @@ export async function lookOf(db: Database, personId: string): Promise<Look> {
   } catch {
     saved = {};
   }
-  return { skin: r?.skin ?? "", custom: customLook(saved) };
+  return {
+    skin: r?.skin ?? "",
+    custom: customLook(saved),
+    sheet: r?.sheet ?? "",
+    lines: r?.lines ?? false,
+  };
 }
 
-// Saves a look: a key from SKINS, custom (with its settings), or anything else for the usual one.
-// True when it changed.
+async function keepLook(db: Database, personId: string, l: LookChoice): Promise<void> {
+  const kept = JSON.stringify(l.custom);
+  await db.sql`
+    insert into notifications_looks (person_id) values (${personId})
+    on conflict (person_id) do nothing`;
+  await db.sql`
+    update notifications_looks
+    set skin = ${l.skin}, custom = ${kept}, sheet = ${l.sheet}, lines = ${l.lines}, at = now()
+    where person_id = ${personId}`;
+}
+
+// Saves a look: a key or name from SKINS, custom (with its settings), sheet (when they have
+// one), or anything else for the usual one. True when it changed.
 export async function setLook(
   db: Database,
   personId: string,
@@ -53,16 +68,19 @@ export async function setLook(
   const before = await lookOf(db, personId);
   const asked = skin.trim().toLowerCase();
   const named = SKINS.find((k) => k.key === asked || k.name.toLowerCase() === asked);
-  const key = asked === "custom" ? "custom" : (named?.key ?? "");
+  let key = named?.key ?? "";
+  if (asked === "custom") key = "custom";
+  if (asked === "sheet" && before.sheet !== "") key = "sheet";
   const own = key === "custom" ? customLook({ ...before.custom, ...custom }) : before.custom;
-  const kept = JSON.stringify(own);
-  await db.sql`
-    insert into notifications_looks (person_id, skin, custom) values (${personId}, ${key}, ${kept})
-    on conflict (person_id) do nothing`;
-  await db.sql`
-    update notifications_looks set skin = ${key}, custom = ${kept}, at = now()
-    where person_id = ${personId}`;
-  return key !== before.skin || JSON.stringify(before.custom) !== kept;
+  const after = { ...before, skin: key, custom: own };
+  await keepLook(db, personId, after);
+  return key !== before.skin || JSON.stringify(before.custom) !== JSON.stringify(own);
+}
+
+export async function setLines(db: Database, personId: string, strong: boolean): Promise<boolean> {
+  const before = await lookOf(db, personId);
+  await keepLook(db, personId, { ...before, lines: strong });
+  return before.lines !== strong;
 }
 
 // What Yvonne is told of the looks: the list, and the one this person has now.
@@ -73,86 +91,137 @@ export async function looksForYvonne(db: Database, personId: string): Promise<st
     named !== undefined
       ? named.name
       : now.skin === "custom"
-        ? `their own (${JSON.stringify(now.custom)})`
-        : "the usual look";
+        ? `their own colors (${JSON.stringify(now.custom)})`
+        : now.skin === "sheet"
+          ? "the style sheet they uploaded"
+          : "the usual look";
   const list = SKINS.map((k) => `${k.key} (${k.name}: ${k.about})`).join("; ");
-  return ` The looks: ${list}. Their look now: ${has}.`;
+  const lines = now.lines ? "on" : "off";
+  return ` The looks: ${list}. Their look now: ${has}; stronger lines ${lines}.`;
 }
 
-function LookCard(props: { look: Look }) {
+const SHEET_BYTES = 100 * 1024;
+const LOOK_SAVED = "Your look is saved.";
+
+// A small live example post in a look, for its sample: the whole page, shrunk. A click opens it.
+function LookSample(props: { lookKey: string; name: string }) {
+  return (
+    <a class="look-thumb" href={`/notifications/look-preview/${props.lookKey}`}>
+      <iframe
+        src={`/notifications/look-preview/${props.lookKey}?small=yes`}
+        title={`${props.name}, an example post`}
+        loading="lazy"
+        tabindex={-1}
+      />
+    </a>
+  );
+}
+
+function LookCard(props: { look: LookChoice }) {
   const l = props.look;
-  const own = l.skin === "custom" ? l.custom : { ...USUAL_CUSTOM, ...l.custom };
-  const color = (name: keyof CustomLook, label: string) => (
-    <div class="settings-row">
-      <label for={`look-${name}`}>{label}</label>
-      <input id={`look-${name}`} type="color" name={name} value={own[name]} />
+  const choice = (value: string, name: string, about: string, sample: string) => (
+    <div class="look-item">
+      <LookSample lookKey={sample} name={name} />
+      <label class="look-choice">
+        <input type="radio" name="look" value={value} checked={l.skin === value} />
+        <span>
+          <strong>{name}</strong> - {about}
+        </span>
+      </label>
     </div>
   );
   return (
     <div class="card settings-card" id="look">
       <h2>Your Look</h2>
       <p class="meta">
-        How Needpedia looks for you, on every page and every device you sign in on. You can also ask
-        Yvonne to change it, or to make you a look from a few words.
+        How Needpedia looks for you, on every page and every device you sign in on. Click an example
+        to see it full size. You can also ask Yvonne to change it, or to make you a look from a few
+        words.
       </p>
       <form method="post" action="/notifications/look">
-        <div class="look-list">
-          <label class="look-choice">
-            <input type="radio" name="look" value="usual" checked={l.skin === ""} />
-            <span>
-              <strong>Needpedia</strong> - the usual look
-            </span>
-          </label>
-          {SKINS.map((k) => (
-            <label class="look-choice">
-              <input type="radio" name="look" value={k.key} checked={l.skin === k.key} />
-              <span class={`look-swatch look-${k.key}`}>
-                <span class="look-page" />
-                <span class="look-card" />
-                <span class="look-accent" />
-              </span>
-              <span>
-                <strong>{k.name}</strong> - {k.about}
-              </span>
-            </label>
-          ))}
-          <label class="look-choice">
-            <input type="radio" name="look" value="custom" checked={l.skin === "custom"} />
-            <span>
-              <strong>Your own</strong> - pick the colors, letters and corners below
-            </span>
-          </label>
+        <div class="look-grid">
+          {choice("", "Needpedia", "the usual look", "usual")}
+          {SKINS.map((k) => choice(k.key, k.name, k.about, k.key))}
+          {l.skin === "custom"
+            ? choice("custom", "Made with Yvonne", "the colors Yvonne picked for you", "mine")
+            : null}
+          {l.sheet === ""
+            ? null
+            : choice("sheet", "Your style sheet", "the one you uploaded below", "sheet")}
         </div>
-        <div class="look-own">
-          {color("page", "Page")}
-          {color("cards", "Boxes")}
-          {color("text", "Words")}
-          {color("accent", "Buttons and links")}
-          <div class="settings-row">
-            <label for="look-font">Letters</label>
-            <select id="look-font" name="font">
-              {Object.entries(LOOK_FONTS).map(([k, f]) => (
-                <option value={k} selected={own.font === k}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div class="settings-row">
-            <label for="look-corners">Corners</label>
-            <select id="look-corners" name="corners">
-              {Object.entries(LOOK_CORNERS).map(([k, f]) => (
-                <option value={k} selected={own.corners === k}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <label class="look-choice">
+          <input type="checkbox" name="lines" value="strong" checked={l.lines} />
+          <span>
+            <strong>Stronger lines</strong> - make the lines between things easier to see
+          </span>
+        </label>
         <button class="button button-main auth-submit" type="submit">
           Save Look
         </button>
       </form>
+      <h3>Custom</h3>
+      <p class="meta">
+        Upload your own style sheet (a .css file). Easiest way: give an AI{" "}
+        <a href="/look-guide">what our looks accept</a> and ask it to make you one.
+      </p>
+      <form
+        class="look-drop"
+        method="post"
+        action="/notifications/look-sheet"
+        enctype="multipart/form-data"
+      >
+        <p>Drop a style sheet here, or</p>
+        <label class="button button-plain">
+          Upload a style sheet
+          <input class="look-file" type="file" name="sheet" accept=".css,text/css,text/plain" />
+        </label>
+        <noscript>
+          <button class="button button-main" type="submit">
+            Send
+          </button>
+        </noscript>
+      </form>
+      <p class="meta">
+        If a look ever makes a page hard to use, open needpedia.org/look-reset to go back to the
+        usual look.
+      </p>
+      <script src={`/browser/drop-sheet.js?v=${STAMP}`} defer></script>
+    </div>
+  );
+}
+
+// The example post each look's sample shows (LNP35; Tony: "we need to have an example post for
+// each one"), made of the site's usual parts.
+function ExamplePost() {
+  return (
+    <div class="look-example">
+      <p class="meta">Idea - Water - 12 Dec 2026</p>
+      <h1>Rain gardens for flooded streets</h1>
+      <p class="meta">By Ana - 24 people tracking</p>
+      <p>
+        Streets on the east side flood after every big storm. A rain garden is a shallow bed of
+        plants that soaks up water from roofs and roads before it reaches the drains.
+      </p>
+      <h2>How it would work</h2>
+      <p>
+        Neighbors pick a low spot, dig it out, and plant grasses that like wet feet. The city lends
+        tools; a <a href="#example">how-to guide</a> covers the rest.
+      </p>
+      <div class="card">
+        <h3>Problems this idea is for</h3>
+        <ul>
+          <li>Flooded basements on 49th Ave</li>
+          <li>Storm drains that back up</li>
+        </ul>
+      </div>
+      <p>
+        <span class="button button-main">Track</span>{" "}
+        <span class="button button-plain">Add an idea</span>
+      </p>
+      <label class="look-example-box">
+        Comment
+        <input type="text" value="Count me in for Saturday!" readonly />
+      </label>
     </div>
   );
 }
@@ -928,21 +997,112 @@ export const room: Room = {
     });
 
     // Each person's look (LNP35): every page loads this after the site's own look. Nothing for a
-    // visitor or the usual look.
+    // visitor or the usual look. With try (a look's key), that look alone, for its example.
     router.get("/look.css", async (c) => {
+      const tryKey = c.req.query("try") ?? "";
       const actor = await actorOf(kit.db, c);
+      const mine = actor.personId === null ? null : await lookOf(kit.db, actor.personId);
       let css = "";
-      if (actor.personId !== null) {
-        const look = await lookOf(kit.db, actor.personId);
-        css = lookSheet(look.skin, look.custom);
-      }
+      if (tryKey === "mine" || tryKey === "sheet") {
+        if (mine !== null)
+          css = lookSheet({
+            ...mine,
+            skin: tryKey === "sheet" ? "sheet" : mine.skin,
+            lines: false,
+          });
+      } else if (tryKey !== "") {
+        css = lookSheet({ skin: tryKey, custom: customLook({}), sheet: "", lines: false });
+      } else if (mine !== null) css = lookSheet(mine);
       return c.body(css, 200, {
         "content-type": "text/css; charset=utf-8",
         "cache-control": "private, no-cache",
       });
     });
 
-    // Save Look (LNP35): a named look, their own, or the usual one, then back to Settings.
+    // A look's example post, full size (or small, for its sample in Settings), with Use this look.
+    router.get("/look-preview/:key", async (c) => {
+      const key = c.req.param("key");
+      const named = SKINS.find((k) => k.key === key);
+      const known = named !== undefined || ["usual", "mine", "sheet"].includes(key);
+      if (!known) return c.notFound();
+      const name =
+        named?.name ??
+        (key === "usual" ? "Needpedia" : key === "mine" ? "Made with Yvonne" : "Your style sheet");
+      const small = c.req.query("small") === "yes";
+      const use = named?.key ?? (key === "usual" ? "" : key === "mine" ? "custom" : "sheet");
+      const page = (
+        <html lang="en" data-mode="light" data-view="plain">
+          <head>
+            <meta charset="utf-8" />
+            <meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>{name} - Needpedia</title>
+            <link rel="stylesheet" href={`/theme/theme.css?v=${STAMP}`} />
+            <link rel="stylesheet" href={`/theme/fonts.css?v=${STAMP}`} />
+            <link rel="stylesheet" href={`/theme/look-light.css?v=${STAMP}`} />
+            {key === "usual" ? null : (
+              <link rel="stylesheet" href={`/notifications/look.css?try=${key}&v=${STAMP}`} />
+            )}
+          </head>
+          <body>
+            <header>
+              <a class="brand" href={small ? "#example" : "/posts"}>
+                Needpedia
+              </a>
+            </header>
+            <main>
+              {small ? null : (
+                <form class="look-use" method="post" action="/notifications/look">
+                  <strong>{name}</strong>
+                  <input type="hidden" name="look" value={use} />
+                  <input type="hidden" name="keep_lines" value="yes" />
+                  <button class="button button-main" type="submit">
+                    Use this look
+                  </button>
+                  <a class="button button-plain" href="/users/edit#look">
+                    Back to Settings
+                  </a>
+                </form>
+              )}
+              <ExamplePost />
+            </main>
+          </body>
+        </html>
+      );
+      return c.html(`<!doctype html>${page}`);
+    });
+
+    // What our looks accept (LNP35), public, for people to hand to an AI: Tony, "Most users will
+    // simply pass that to an AI and have it make a style sheet." Old address /look-guide.
+    router.get("/look-guide", (c) => c.html(`<!doctype html>${LOOK_GUIDE}`));
+
+    // Back to the usual look (old address /look-reset): a plain page with none of the person's
+    // look on it, so it works even when an uploaded sheet broke the others.
+    router.get("/look-reset", (c) =>
+      c.html(
+        `<!doctype html>${(
+          <html lang="en">
+            <head>
+              <meta charset="utf-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1" />
+              <title>Back to the usual look - Needpedia</title>
+            </head>
+            <body>
+              <h1>Back to the usual look</h1>
+              <p>
+                This puts Needpedia back to its usual look for you. Your uploaded sheet is kept.
+              </p>
+              <form method="post" action="/notifications/look">
+                <input type="hidden" name="look" value="usual" />
+                <button type="submit">Use the usual look</button>
+              </form>
+            </body>
+          </html>
+        )}`,
+      ),
+    );
+
+    // Save Look (LNP35): a named look, theirs, or the usual one, and stronger lines; then back to
+    // Settings. From an example page (keep_lines), the lines choice stays as it was.
     router.post("/look", async (c) => {
       const actor = await actorOf(kit.db, c);
       const me = actor.personId;
@@ -950,15 +1110,36 @@ export const room: Room = {
       if (!allowed(actor, "notifications.choose", { ownerId: me, members: [] }))
         return c.redirect("/accounts/sign-in", 303);
       const form = await c.req.parseBody();
-      const field = (k: string): string | undefined => {
+      const field = (k: string): string => {
         const v = form[k];
-        return typeof v === "string" ? v : undefined;
+        return typeof v === "string" ? v : "";
       };
-      const own: Record<string, string | undefined> = {};
-      for (const k of ["page", "cards", "text", "accent", "font", "corners"]) own[k] = field(k);
-      await setLook(kit.db, me, field("look") ?? "", own);
-      const done = encodeURIComponent("Your look is saved.");
-      return c.redirect(`/users/edit?note=${done}#look`, 303);
+      await setLook(kit.db, me, field("look"));
+      if (field("keep_lines") !== "yes") await setLines(kit.db, me, field("lines") === "strong");
+      return c.redirect(`/users/edit?note=${encodeURIComponent(LOOK_SAVED)}#look`, 303);
+    });
+
+    // An uploaded style sheet (LNP35): checked, kept, and used as their look straight away.
+    router.post("/look-sheet", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "notifications.choose", { ownerId: me, members: [] }))
+        return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const file = form["sheet"];
+      const back = (note: string) =>
+        c.redirect(`/users/edit?note=${encodeURIComponent(note)}#look`, 303);
+      if (!(file instanceof File) || file.size === 0) return back("Please pick a style sheet.");
+      if (file.size > SHEET_BYTES) return back("A style sheet can be up to 100 KB.");
+      const raw = new TextDecoder().decode(new Uint8Array(await file.arrayBuffer()));
+      const clean = cleanSheet(raw);
+      if (clean.css === "") return back("That file has no style rules in it.");
+      const before = await lookOf(kit.db, me);
+      await keepLook(kit.db, me, { ...before, skin: "sheet", sheet: clean.css });
+      const left =
+        clean.removed.length === 0 ? "" : ` Taken out (not allowed): ${clean.removed.join(", ")}.`;
+      return back(`Your style sheet is your look now.${left}`);
     });
 
     // Save Changes, or Set all: keeps each row's choice, then back to Settings.

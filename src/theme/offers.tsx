@@ -185,36 +185,77 @@ function faded(hex: string, alpha: number): string {
   return `rgba(${rgbOf(hex).join(", ")}, ${alpha})`;
 }
 
-// The look sheet for a person: nothing for the usual look, a named look's files, or their own
-// colors. A dark page brings the dark settings for boxes and menus first.
-export function lookSheet(skin: string, custom: CustomLook): string {
-  const dark = `@import url("/theme/skin-dark.css?v=${STAMP}");`;
-  const named = SKINS.find((k) => k.key === skin);
-  if (named !== undefined)
-    return `${named.dark ? `${dark}\n` : ""}@import url("/theme/skin-${named.key}.css?v=${STAMP}");\n`;
-  if (skin !== "custom") return "";
-  const l = custom;
-  const font = LOOK_FONTS[l.font] ?? LOOK_FONTS["clean"];
-  const corners = LOOK_CORNERS[l.corners] ?? LOOK_CORNERS["soft"];
-  const vars = [
-    `--color-page: ${l.page}`,
-    `--color-card: ${l.cards}`,
-    `--color-card-line: ${faded(l.text, 0.18)}`,
-    `--color-text: ${l.text}`,
-    `--color-heading: ${l.text}`,
-    `--color-muted: ${faded(l.text, 0.68)}`,
-    `--color-line: ${faded(l.text, 0.2)}`,
-    `--color-dash: ${faded(l.text, 0.25)}`,
-    `--color-accent: ${l.accent}`,
-    `--color-accent-text: ${brightness(l.accent) > 0.6 ? "#111111" : "#ffffff"}`,
-    `--color-accent-hover: ${l.accent}`,
-    `--color-accent-soft: ${faded(l.accent, 0.18)}`,
-    `--font-body: ${font?.css ?? "Arial, sans-serif"}`,
-    `--font-heading: ${font?.css ?? "Arial, sans-serif"}`,
-    `--round: ${corners?.button ?? "0.25rem"}`,
-    `--round-card: ${corners?.card ?? "5px"}`,
-  ];
-  return `${brightness(l.page) < 0.4 ? `${dark}\n` : ""}:root {\n  ${vars.join(";\n  ")};\n}\n`;
+// A style sheet a person uploads (LNP35; Tony: "an upload page for people who wanna upload their
+// own style sheet"). It only ever reaches that person's own pages. Taken out: anything that
+// loads other files or other sites (imports, outside addresses), old script tricks, and
+// anything past the size limit. Gives back the sheet and what was taken out.
+export const SHEET_MOST = 100000;
+
+export function cleanSheet(raw: string): { css: string; removed: string[] } {
+  const removed = new Set<string>();
+  let css = raw.slice(0, SHEET_MOST);
+  if (raw.length > SHEET_MOST) removed.add("everything past the first 100,000 letters");
+  css = css.replace(/<\/?(style|script)[^>]*>/gi, () => {
+    removed.add("style or script tags");
+    return "";
+  });
+  css = css.replace(/@(import|charset|namespace)\b[^;]*;?/gi, () => {
+    removed.add("imports of other sheets");
+    return "";
+  });
+  css = css.replace(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi, (all, _q: string, where: string) => {
+    const w = where.trim().toLowerCase();
+    if (w.startsWith("data:image/") || (w.startsWith("/") && !w.startsWith("//"))) return all;
+    removed.add("pictures or fonts from other sites");
+    return "none";
+  });
+  css = css.replace(/expression\s*\(|javascript\s*:|-moz-binding|behavior\s*:/gi, () => {
+    removed.add("old script tricks");
+    return "x-";
+  });
+  return { css: css.trim(), removed: [...removed] };
+}
+
+export type LookChoice = { skin: string; custom: CustomLook; sheet: string; lines: boolean };
+
+// The look sheet for a person: nothing for the usual look, a named look's files, their own
+// colors (made with Yvonne) or their uploaded sheet; with stronger lines if they asked. A dark
+// page brings the dark settings for boxes and menus first.
+export function lookSheet(look: LookChoice): string {
+  const imports: string[] = [];
+  let body = "";
+  const named = SKINS.find((k) => k.key === look.skin);
+  const l = look.custom;
+  const darkPage =
+    named !== undefined ? named.dark : look.skin === "custom" && brightness(l.page) < 0.4;
+  if (darkPage) imports.push("skin-dark");
+  if (named !== undefined) imports.push(`skin-${named.key}`);
+  if (look.lines) imports.push("look-lines");
+  if (look.skin === "custom") {
+    const font = LOOK_FONTS[l.font] ?? LOOK_FONTS["clean"];
+    const corners = LOOK_CORNERS[l.corners] ?? LOOK_CORNERS["soft"];
+    const vars = [
+      `--color-page: ${l.page}`,
+      `--color-card: ${l.cards}`,
+      `--color-card-line: ${faded(l.text, 0.18)}`,
+      `--color-text: ${l.text}`,
+      `--color-heading: ${l.text}`,
+      `--color-muted: ${faded(l.text, 0.68)}`,
+      `--color-line: ${faded(l.text, 0.2)}`,
+      `--color-dash: ${faded(l.text, 0.25)}`,
+      `--color-accent: ${l.accent}`,
+      `--color-accent-text: ${brightness(l.accent) > 0.6 ? "#111111" : "#ffffff"}`,
+      `--color-accent-hover: ${l.accent}`,
+      `--color-accent-soft: ${faded(l.accent, 0.18)}`,
+      `--font-body: ${font?.css ?? "Arial, sans-serif"}`,
+      `--font-heading: ${font?.css ?? "Arial, sans-serif"}`,
+      `--round: ${corners?.button ?? "0.25rem"}`,
+      `--round-card: ${corners?.card ?? "5px"}`,
+    ];
+    body = `:root {\n  ${vars.join(";\n  ")};\n}\n`;
+  } else if (look.skin === "sheet") body = `${cleanSheet(look.sheet).css}\n`;
+  const head = imports.map((f) => `@import url("/theme/${f}.css?v=${STAMP}");\n`).join("");
+  return head + body;
 }
 
 // Changes every time the copy starts, and goes on the end of look and script addresses, so a

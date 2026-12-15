@@ -79,6 +79,8 @@ export const OLD_ADDRESSES: Swap[] = [
     one("admin-history", (id) => `/admin/admin-histories/${id}`),
   ],
   [/^\/users\/edit$/, () => "/notifications/settings"],
+  [/^\/look-guide$/, () => "/notifications/look-guide"],
+  [/^\/look-reset$/, () => "/notifications/look-reset"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],
   [/^\/wall$/, () => "/posts/wall"],
   // The old Search results page, and a post's Layers list (its Layers menu is on the post here).

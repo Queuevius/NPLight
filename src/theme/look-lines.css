@@ -1,0 +1,28 @@
+/* Stronger lines (LNP35), a choice in Your Look: lines between things show more, which helps in
+   the darker looks. Loaded after the person's look. */
+
+:root {
+  --color-line: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --color-card-line: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --color-dash: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --color-box-line: color-mix(in srgb, var(--color-text) 60%, transparent);
+  --color-tool-line: color-mix(in srgb, var(--color-text) 55%, transparent);
+  --color-menu-line: color-mix(in srgb, var(--color-text) 55%, transparent);
+}
+
+main:not(.bare),
+.card {
+  border: 2px solid var(--color-card-line);
+}
+
+header {
+  border-block-end: 2px solid var(--color-card-line);
+}
+
+footer {
+  border-block-start: 2px solid var(--color-card-line);
+}
+
+hr {
+  border-color: var(--color-line);
+}
