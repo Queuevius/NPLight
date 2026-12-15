@@ -3,6 +3,11 @@
 (() => {
   const outer = window.top;
   if (outer === null || outer === window) return;
+  // Some browsers (Firefox) bring a frame back at its last address on reload. Taking the
+  // reload sign off this chat's address first stops the page reloading again and again.
+  const here = new URL(window.location.href);
+  here.searchParams.delete("changed");
+  window.history.replaceState(null, "", here.toString());
   try {
     outer.sessionStorage.setItem("np-keep-place", String(Math.round(outer.scrollY)));
     outer.location.reload();

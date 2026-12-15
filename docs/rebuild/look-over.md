@@ -973,3 +973,16 @@ never blocks text, if there's too much text to fit the text-input section merely
   ([[feed-choices: clear=yes]]) or undo one choice, and the marks are read more loosely
   (spaces, underscores, capitals, quotes, a bare "clear").
 - One older journey changed on purpose: have-want looks for the Edit pencil, not the word.
+
+LNP26d (15 Dec 2026), the look-over before moving on. Tony: a post of about 215 letters still
+showed with a 200 limit ("Looks like it's mostly working and I'm good with "close enough"").
+
+- Found: a value like "longest=200 letters" read as no number, which saved "any length". Feed
+  choices now read the first whole number in a value (commas allowed).
+- A post's length is its text, as on Twitter (it was title plus text); a post with no text
+  counts its title.
+- Firefox brings a frame back at its last address on reload, which would have reloaded the page
+  over and over after Yvonne changed something; reload-page now takes the sign off the chat's
+  address first.
+- A vyybe tap's return address can't start with "/\" either (browsers read that as another site).
+- Deleting an account now deletes its feed choices too.

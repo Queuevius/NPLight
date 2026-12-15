@@ -259,6 +259,22 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.doesNotMatch(own, /\/sad"/);
     to = await send(base, ben, "/assistants/send", { sidebar: "false", body: "Hello there" });
     assert.doesNotMatch(to, /changed=yes/);
+    // Numbers with words after them still count ("200 letters" is 200, not any length).
+    await send(base, ben, "/assistants/send", {
+      sidebar: "false",
+      body: "two hundred [[feed-choices: longest=200 letters]]",
+    });
+    page = await open(base, ben, "/posts/feed");
+    assert.doesNotMatch(page, new RegExp(`id="post-${longId}"`));
+    assert.match(page, new RegExp(`id="post-${shortId}"`));
+    await send(base, ben, "/assistants/send", {
+      sidebar: "false",
+      body: "[[feed-choices: clear]]",
+    });
+    // A tap can't send people to another site.
+    to = await send(base, ben, `/reactions/vyybe/post/${shortId}/hug`, { back: "/\\evil.example" });
+    assert.match(to, /^\/posts\/[0-9a-z]+$/);
+    await send(base, ben, `/reactions/vyybe/post/${shortId}/hug`, { back });
     // Showing everything again works, written the ways models write it.
     for (const mark of ["[[feed-choices: clear=yes]]", "[[ Feed_Choices: clear ]]"]) {
       await send(base, ben, "/assistants/send", {

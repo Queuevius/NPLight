@@ -1763,8 +1763,9 @@ export async function setFeedChoices(
   if (changes["clear"] === "yes") Object.assign(f, NO_CHOICES);
   const has = (k: string) => changes[k] !== undefined;
   const get = (k: string) => (changes[k] ?? "").trim();
-  if (has("longest"))
-    f.longest = Math.max(0, Math.min(100000, Math.floor(Number(get("longest")) || 0)));
+  // The first whole number in a value, so "200 letters" or "1,000" reads as 200 or 1000.
+  const numberIn = (k: string) => Number((get(k).replace(/,/g, "").match(/\d+/) ?? ["NaN"])[0]);
+  if (has("longest")) f.longest = Math.max(0, Math.min(100000, numberIn("longest") || 0));
   if (has("pictures")) {
     const p = get("pictures");
     f.pictures = p === "with" || p === "without" ? p : "all";
@@ -1773,8 +1774,7 @@ export async function setFeedChoices(
   if (has("hide_tags")) f.hideTags = listOf(get("hide_tags"));
   if (has("hide_vyybes"))
     f.hideVyybes = listOf(get("hide_vyybes")).filter((k) => VYYBE_KEYS.has(k));
-  if (has("hide_at"))
-    f.hideAt = Math.max(1, Math.min(1000, Math.floor(Number(get("hide_at")) || 3)));
+  if (has("hide_at")) f.hideAt = Math.max(1, Math.min(1000, numberIn("hide_at") || 3));
   await db.sql`delete from posts_feed_choices where person_id = ${personId}`;
   if (!choicesOn(f)) return;
   await db.sql`
@@ -1818,8 +1818,10 @@ async function byFeedChoices(db: Database, posts: Post[], f: FeedChoices): Promi
   }
   const vyybes = f.hideVyybes.length === 0 ? new Map() : await vyybeTotals(db, "post", ids);
   return posts.filter((p) => {
+    // A post's length is its text, as on Twitter; a post with no text counts its title.
     const words = withoutTokens(p.body).trim();
-    if (f.longest > 0 && words.length + p.title.length > f.longest) return false;
+    const letters = words === "" ? p.title.length : words.length;
+    if (f.longest > 0 && letters > f.longest) return false;
     const hasPicture = pictured.has(p.id) || /<img\b/i.test(p.body);
     if (f.pictures === "with" && !hasPicture) return false;
     if (f.pictures === "without" && hasPicture) return false;
@@ -3034,6 +3036,7 @@ export const room: Room = {
     kit.events.on("accounts.deleted", async (event) => {
       const p = event.data["person"];
       if (typeof p !== "string") return;
+      await kit.db.sql`delete from posts_feed_choices where person_id = ${p}`;
       // Wall, Have and Want posts go (emptied and taken down); wiki posts stay.
       const gone = ["social", "have", "want"];
       const mine = await kit.db.sql<{ id: string }[]>`

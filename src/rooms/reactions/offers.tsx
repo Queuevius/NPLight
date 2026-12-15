@@ -609,7 +609,9 @@ export async function meterForYvonne(db: Database, personId: string): Promise<st
 // A safe place on this site to go back to, or the fallback.
 function backOf(raw: unknown, fallback: string): string {
   const to = typeof raw === "string" ? raw : "";
-  return to.startsWith("/") && !to.startsWith("//") ? to.slice(0, 500) : fallback;
+  // Two slashes, or a slash then a backslash, would lead browsers to another site.
+  const elsewhere = to.startsWith("//") || to.startsWith("/\\");
+  return to.startsWith("/") && !elsewhere ? to.slice(0, 500) : fallback;
 }
 
 export const room: Room = {
