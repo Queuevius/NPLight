@@ -15,7 +15,8 @@ import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
-import { openPost } from "../posts/offers.tsx";
+import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
+import { meterForYvonne, meterOf, setMeter } from "../reactions/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
 import {
   makeTour,
@@ -378,6 +379,53 @@ export async function yvonneSaw(kit: Kit, saw: Saw): Promise<string> {
 
 // The marks Yvonne starts an answer with (see YVONNE_DEFAULT).
 const MARKS = /\[\[(deeper|harm|serious|abuse)\]\]/gi;
+
+// Yvonne changes what a signed-in person sees when they ask: their Friends Feed choices and
+// their Vyybe Meter. She writes a mark in her answer; the page around her chat then reloads.
+const FEED_MARK = /\[\[feed-choices:([^\]]*)\]\]/gi;
+const METER_MARK = /\[\[vyybe-meter:([^\]]*)\]\]/gi;
+
+async function settingsHow(db: Database, personId: string): Promise<string> {
+  return [
+    "\n\nChanging what they see. When the person asks you to change what shows in their",
+    "Friends Feed, or which vyybes (the emoji row under posts) are on their Vyybe Meter, do it",
+    "and say what you changed. For the feed add a line exactly like",
+    "[[feed-choices: longest=280; hide_tags=sports,news]] with only the choices to change:",
+    "longest (the most letters a post may have, 0 for any; 280 is like Twitter), pictures",
+    "(all, with = only posts with pictures, without = only text posts), only_tags and",
+    "hide_tags (tags with commas, empty for none), hide_vyybes (vyybe keys with commas) and",
+    "hide_at (how many of one of those vyybes hides a post), or clear=yes to show everything",
+    "again. For the meter add a line like [[vyybe-meter: updoot, hug]] with every vyybe key",
+    "their meter should have. The page reloads by itself to show the change. Change these",
+    "only when they ask. People can also change them themselves: the gear at the end of the",
+    "emoji row, and the Feed choices button on the Friends Feed.",
+    await feedChoicesForYvonne(db, personId),
+    await meterForYvonne(db, personId),
+  ].join(" ");
+}
+
+// Carries out the setting marks in an answer. True when something was changed.
+async function actOnSettings(db: Database, personId: string, answer: string): Promise<boolean> {
+  let changed = false;
+  for (const m of answer.matchAll(FEED_MARK)) {
+    const changes: Record<string, string> = {};
+    for (const part of (m[1] ?? "").split(";")) {
+      const at = part.indexOf("=");
+      if (at > 0) changes[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
+    }
+    if (Object.keys(changes).length > 0) {
+      await setFeedChoices(db, personId, changes);
+      changed = true;
+    }
+  }
+  for (const m of answer.matchAll(METER_MARK)) {
+    const keys = (m[1] ?? "").split(/[\s,]+/).map((k) => k.trim().toLowerCase());
+    const before = await meterOf(db, personId);
+    const now = await setMeter(db, personId, keys);
+    if (now.join(",") !== before.join(",")) changed = true;
+  }
+  return changed;
+}
 
 function marksOf(answer: string): Set<string> {
   return new Set([...answer.matchAll(MARKS)].map((m) => (m[1] ?? "").toLowerCase()));
@@ -745,6 +793,9 @@ export const room: Room = {
             </p>
           )}
           {chat}
+          {c.req.query("changed") === "yes" ? (
+            <script src={`/browser/reload-page.js?v=${STAMP}`} defer></script>
+          ) : null}
         </>
       );
       return framed(c, "AI helper", body);
@@ -789,10 +840,12 @@ export const room: Room = {
         (await knowledgeFor(kit, c, kind.part, checked.text)) +
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
-        (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour));
+        (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
+        (h.personId === null ? "" : await settingsHow(kit.db, h.personId));
       let answer = "";
       let written = 0;
       let marks = new Set<string>();
+      let changed = false;
       const messages = past.map((m) => ({
         role: m.role === "user" ? ("user" as const) : ("assistant" as const),
         text: m.body,
@@ -809,7 +862,9 @@ export const room: Room = {
           written += d.written * DEEP_COST;
           marks = marksOf(answer);
         }
-        answer = answer.replace(MARKS, "").trim();
+        if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
+        answer = answer.replace(MARKS, "").replace(FEED_MARK, "").replace(METER_MARK, "").trim();
+        if (answer === "" && changed) answer = "Done.";
         if (answer === "" && marks.size > 0) answer = "I can't help with that one.";
       } catch {
         answer = "";
@@ -846,7 +901,7 @@ export const room: Room = {
       await kit.db.sql`
         update assistants_credits set credits = credits - ${free ? 0 : written}, updated_at = now()
         where holder = ${h.key}`;
-      return back();
+      return back(changed ? "changed=yes" : "");
     });
 
     // Deletes one of the person's own chats.

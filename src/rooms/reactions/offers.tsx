@@ -520,8 +520,10 @@ export async function vyybeTotals(
   return out;
 }
 
-// The Vyybe Meter under a post or gig: this person's vyybes as one-tap emoji with how many
-// people gave each, and the gear to change which ones show. back is where a tap returns to.
+// Under a post or gig, two rows. First what everyone gave it: every vyybe it got, most given
+// first, with how many. Then this person's own meter: just the emoji they picked, and the gear
+// to change them. A tap in either row gives that vyybe, or takes it back. back is where a tap
+// returns to.
 export async function vyybeMeter(
   db: Database,
   kind: VyybeKind,
@@ -541,35 +543,65 @@ export async function vyybeMeter(
   }
   const box = `vyybes-${itemId}`;
   const backTo = `${back.split("#")[0] ?? back}#${box}`;
+  const tap = (key: string, count: number | null) => {
+    const name = vyybeName(key);
+    const label = mine.has(key) ? `${name} (yours, tap to take it back)` : name;
+    return (
+      <form method="post" action={`/reactions/vyybe/${kind}/${itemId}/${key}`}>
+        <Hidden name="back" value={backTo} />
+        <button class={mine.has(key) ? "vyybe mine" : "vyybe"} type="submit" title={label}>
+          <span class="vyybe-mark" aria-label={label}>
+            {vyybeMark(key)}
+          </span>
+          {count === null ? null : <span class="vyybe-count">{String(count)}</span>}
+        </button>
+      </form>
+    );
+  };
+  const given = ALL_VYYBES.map((v) => v.key)
+    .filter((key) => (totals.get(key) ?? 0) > 0)
+    .sort((x, y) => (totals.get(y) ?? 0) - (totals.get(x) ?? 0));
   return (
-    <div class="vyybe-meter" id={box}>
-      {meter.map((key) => {
-        const n = totals.get(key) ?? 0;
-        const name = vyybeName(key);
-        const label = mine.has(key) ? `${name} (yours, tap to take it back)` : name;
-        return (
-          <form method="post" action={`/reactions/vyybe/${kind}/${itemId}/${key}`}>
-            <Hidden name="back" value={backTo} />
-            <button class={mine.has(key) ? "vyybe mine" : "vyybe"} type="submit" title={label}>
-              <span class="vyybe-mark" aria-label={label}>
-                {vyybeMark(key)}
-              </span>
-              {n === 0 ? null : <span class="vyybe-count">{String(n)}</span>}
-            </button>
-          </form>
-        );
-      })}
-      {personId === null ? null : (
-        <a
-          class="vyybe-gear"
-          href={`/reactions/meter?back=${encodeURIComponent(backTo)}`}
-          title="Change your Vyybe Meter"
-        >
-          <Icon name="bi-gear" label="Change your Vyybe Meter" />
-        </a>
+    <div class="vyybe-box" id={box}>
+      {given.length === 0 ? null : (
+        <div class="vyybes-given" title="What everyone gave this">
+          {given.map((key) => tap(key, totals.get(key) ?? 0))}
+        </div>
       )}
+      <div class="vyybe-meter">
+        {meter.map((key) => tap(key, null))}
+        {personId === null ? null : (
+          <a
+            class="vyybe-gear"
+            href={`/reactions/meter?back=${encodeURIComponent(backTo)}`}
+            title="Change your Vyybe Meter"
+          >
+            <Icon name="bi-gear" label="Change your Vyybe Meter" />
+          </a>
+        )}
+      </div>
     </div>
   );
+}
+
+// Changes a person's meter to these vyybes, the list's order kept. Unknown ones are dropped;
+// none left keeps the meter as it was. Returns the meter now. Yvonne uses it too.
+export async function setMeter(db: Database, personId: string, keys: string[]): Promise<string[]> {
+  const picked = cleanMeter(keys);
+  if (picked.length > 0) {
+    await db.sql`delete from reactions_meters where person_id = ${personId}`;
+    await db.sql`
+      insert into reactions_meters (person_id, vyybes) values (${personId}, ${picked.join(",")})
+    `;
+  }
+  return meterOf(db, personId);
+}
+
+// The vyybes and their keys, and this person's meter, in words for Yvonne.
+export async function meterForYvonne(db: Database, personId: string): Promise<string> {
+  const all = ALL_VYYBES.map((v) => `${v.key} (${v.name})`).join(", ");
+  const on = (await meterOf(db, personId)).join(", ");
+  return `Vyybes (key and name): ${all}. Their Vyybe Meter now: ${on}.`;
 }
 
 // A safe place on this site to go back to, or the fallback.
@@ -640,13 +672,6 @@ export const room: Room = {
 
     router.get("/meter", (c) => meterPage(c, (c.req.query("note") ?? "").slice(0, 200)));
 
-    const keepMeter = async (personId: string, keys: string[]) => {
-      await kit.db.sql`delete from reactions_meters where person_id = ${personId}`;
-      await kit.db.sql`
-        insert into reactions_meters (person_id, vyybes) values (${personId}, ${keys.join(",")})
-      `;
-    };
-
     router.post("/meter", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
@@ -658,7 +683,7 @@ export const room: Room = {
         const note = encodeURIComponent("Pick at least one vyybe.");
         return c.redirect(`/reactions/meter?back=${encodeURIComponent(back)}&note=${note}`, 303);
       }
-      await keepMeter(actor.personId, picked);
+      await setMeter(kit.db, actor.personId, picked);
       return c.redirect(back, 303);
     });
 

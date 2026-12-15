@@ -927,3 +927,22 @@ vyybe meter so we're less likely to get sued by a patent troll."
   3,000 letters), pictures (all, only with, only text), only these tags, hide these tags, and
   hide posts that got N or more of chosen vyybes. The feed says how many posts the choices hide.
 - Journey: vyybe-meter.
+
+LNP26b (15 Dec 2026), Tony's answers:
+
+- Counts stay: "Oh keep the count, for when there's more than one of a given type. People will
+  wanna know if they got 100 'haha stupids' to 1 'haha clever' or something else."
+- "I guess the post will need to have 2 things for vyybe meters, the thing I described where a
+  user decides what they wanna use, and then the post will need to display what others have
+  added to it." Under each post now: first a row of every vyybe it got, most given first, with
+  counts (tap one to give it too, or take yours back); then the person's own meter, just the
+  emoji and the gear.
+- "several vyybes is fine."
+- "users should have manual controls to choose what kinds of content they'll see in their feed,
+  and Yvonne should e able to adust them for users at their request. Can we enable Yvonne to
+  reload the page so changes will load up for users? They'll wanna keep looking at the same part
+  of it too, so they don't have to scroll back down." Yvonne is told a signed-in person's feed
+  choices and meter, and changes them when asked with [[feed-choices: ...]] or
+  [[vyybe-meter: ...]] in her answer (assistants offers, settingsHow and actOnSettings). The
+  page around her chat then reloads (browser reload-page), and keep-place puts the person back
+  at the same spot with her chat open. On the full /assistants page nothing reloads.

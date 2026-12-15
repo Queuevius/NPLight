@@ -371,7 +371,7 @@ export function helperAddress(
 function Helper(props: { frame: string; signedIn: boolean }) {
   return (
     <li>
-      <details class="drop">
+      <details class="drop" id="helper-drop">
         <summary title="AI helper">
           <Icon name="butler" label="AI helper" size="big" />
         </summary>
@@ -386,6 +386,7 @@ function Helper(props: { frame: string; signedIn: boolean }) {
           <iframe class="helper-frame" src={props.frame} title="AI helper" loading="lazy"></iframe>
         </div>
       </details>
+      <script src={`/browser/keep-place.js?v=${STAMP}`} defer></script>
     </li>
   );
 }

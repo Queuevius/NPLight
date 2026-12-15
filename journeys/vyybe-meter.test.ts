@@ -57,7 +57,13 @@ async function join(base: string, name: string): Promise<Person> {
 function meterOn(page: string, id: string): string {
   const at = page.indexOf(`id="vyybes-${id}"`);
   assert.ok(at >= 0, `a meter for ${id}`);
-  return page.slice(at, page.indexOf("</div>", at));
+  return page.slice(at, page.indexOf("</div></div>", at));
+}
+
+// The row of what everyone gave, inside a meter.
+function givenIn(meter: string): string {
+  const at = meter.indexOf('class="vyybes-given"');
+  return at < 0 ? "" : meter.slice(at, meter.indexOf('class="vyybe-meter"'));
 }
 
 const STARTING = ["updoot", "haha-clever", "haha-stupid", "sad", "source", "boo", "can-help"];
@@ -130,6 +136,23 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.match(meter, /\/hug"/);
     assert.match(meter, /\/boo"/);
     assert.doesNotMatch(meter, /\/updoot"/);
+    // With only Hug on his meter, Ben still sees the Boo everyone gave, counted.
+    assert.equal(
+      await send(
+        base,
+        ben,
+        "/reactions/meter",
+        new URLSearchParams([
+          ["back", back],
+          ["vyybe", "hug"],
+        ]),
+      ),
+      back,
+    );
+    meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
+    assert.match(givenIn(meter), /\/boo"[\s\S]*class="vyybe-count">1</);
+    assert.doesNotMatch(meter.slice(meter.indexOf('class="vyybe-meter"')), /\/boo"/);
+    assert.doesNotMatch(meter.slice(meter.indexOf('class="vyybe-meter"')), /vyybe-count/);
     // Ada's meter is still the starting one, and she sees Ben's Boo counted.
     meter = meterOn(await open(base, ada, `/posts/${shortId}`), shortId);
     assert.match(meter, /\/updoot"/);
@@ -199,6 +222,36 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
       await open(base, ada, gigPath),
       new RegExp(`class="token-row"[\\s\\S]*href="${to}"`),
     );
+
+    // Yvonne changes feed choices and the meter when asked (here the stand-in AI repeats the
+    // message, marks included), and the page around her chat reloads.
+    to = await send(base, ben, "/assistants/send", {
+      sidebar: "false",
+      body: "Short posts only please [[feed-choices: longest=280; hide_vyybes=boo,cringe]]",
+    });
+    assert.match(to, /changed=yes/);
+    page = await open(base, ben, to);
+    assert.match(page, /\/browser\/reload-page\.js/);
+    assert.match(page, /chat-assistant">Stand-in reply to: Short posts only please<\/p>/);
+    page = await open(base, ben, "/posts/feed");
+    assert.doesNotMatch(page, new RegExp(`id="post-${longId}"`));
+    assert.match(page, /\/browser\/keep-place\.js/);
+    assert.match(page, /id="helper-drop"/);
+    page = await open(base, ben, "/posts/feed/choices");
+    assert.match(page, /value="boo" checked/);
+    assert.match(page, /value="cringe" checked/);
+    to = await send(base, ben, "/assistants/send", {
+      sidebar: "false",
+      body: "Just updoots and hugs [[vyybe-meter: updoot, hug]]",
+    });
+    assert.match(to, /changed=yes/);
+    meter = meterOn(await open(base, ben, gigPath), gigId);
+    const own = meter.slice(meter.indexOf('class="vyybe-meter"'));
+    assert.match(own, /\/updoot"/);
+    assert.match(own, /\/hug"/);
+    assert.doesNotMatch(own, /\/sad"/);
+    to = await send(base, ben, "/assistants/send", { sidebar: "false", body: "Hello there" });
+    assert.doesNotMatch(to, /changed=yes/);
 
     // A wiki post keeps the rating and has no meter.
     to = await send(base, ada, "/posts/new", { type: "subject", title: "Housing", body: "Homes" });

@@ -5323,3 +5323,20 @@ body:has(.tour-panel) main {
   margin-inline-start: var(--space-1);
   margin-block: var(--space-1);
 }
+
+/* Under a post: what everyone gave it, then the person's own Vyybe Meter. */
+.vyybe-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.vyybes-given {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.vyybes-given form {
+  display: inline;
+}

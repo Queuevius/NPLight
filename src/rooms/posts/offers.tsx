@@ -1728,6 +1728,53 @@ function choicesOn(f: FeedChoices): boolean {
   );
 }
 
+const VYYBE_KEYS = new Set(VYYBE_GROUPS.flatMap((g) => g.vyybes.map((x) => x.key)));
+
+// Changes some of a person's feed choices and keeps the rest. Each change is a field name with
+// its value as the form sends it: longest, pictures, only_tags, hide_tags, hide_vyybes,
+// hide_at; clear=yes goes back to showing everything. Yvonne uses it too.
+export async function setFeedChoices(
+  db: Database,
+  personId: string,
+  changes: Record<string, string>,
+): Promise<void> {
+  const f = { ...(await feedChoicesOf(db, personId)) };
+  if (changes["clear"] === "yes") Object.assign(f, NO_CHOICES);
+  const has = (k: string) => changes[k] !== undefined;
+  const get = (k: string) => (changes[k] ?? "").trim();
+  if (has("longest"))
+    f.longest = Math.max(0, Math.min(100000, Math.floor(Number(get("longest")) || 0)));
+  if (has("pictures")) {
+    const p = get("pictures");
+    f.pictures = p === "with" || p === "without" ? p : "all";
+  }
+  if (has("only_tags")) f.onlyTags = listOf(get("only_tags"));
+  if (has("hide_tags")) f.hideTags = listOf(get("hide_tags"));
+  if (has("hide_vyybes"))
+    f.hideVyybes = listOf(get("hide_vyybes")).filter((k) => VYYBE_KEYS.has(k));
+  if (has("hide_at"))
+    f.hideAt = Math.max(1, Math.min(1000, Math.floor(Number(get("hide_at")) || 3)));
+  await db.sql`delete from posts_feed_choices where person_id = ${personId}`;
+  if (!choicesOn(f)) return;
+  await db.sql`
+    insert into posts_feed_choices
+      (person_id, longest, pictures, only_tags, hide_tags, hide_vyybes, hide_at)
+    values (${personId}, ${f.longest}, ${f.pictures}, ${f.onlyTags.join(",")},
+      ${f.hideTags.join(",")}, ${f.hideVyybes.join(",")}, ${f.hideAt})
+  `;
+}
+
+// A person's feed choices in words, for Yvonne.
+export async function feedChoicesForYvonne(db: Database, personId: string): Promise<string> {
+  const f = await feedChoicesOf(db, personId);
+  const none = "none";
+  return (
+    `Their feed choices now: longest=${f.longest} (0 is any length); pictures=${f.pictures}; ` +
+    `only_tags=${f.onlyTags.join(",") || none}; hide_tags=${f.hideTags.join(",") || none}; ` +
+    `hide_vyybes=${f.hideVyybes.join(",") || none}; hide_at=${f.hideAt}.`
+  );
+}
+
 // The posts that pass a person's feed choices, in the same order.
 async function byFeedChoices(db: Database, posts: Post[], f: FeedChoices): Promise<Post[]> {
   if (!choicesOn(f) || posts.length === 0) return posts;
@@ -3657,6 +3704,11 @@ export const room: Room = {
                   {label}
                 </option>
               ))}
+              {LONGEST_CHOICES.some(([n]) => n === f.longest) ? null : (
+                <option value={String(f.longest)} selected>
+                  Up to {String(f.longest)} letters
+                </option>
+              )}
             </select>
             <fieldset class="feed-choice">
               <legend>Pictures</legend>
@@ -3738,25 +3790,23 @@ export const room: Room = {
       if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
       const form = await c.req.parseBody({ all: true });
       const one = (k: string) => (typeof form[k] === "string" ? (form[k] as string) : "");
-      await kit.db.sql`delete from posts_feed_choices where person_id = ${actor.personId}`;
-      if (one("clear") !== "yes") {
-        const longest = LONGEST_CHOICES.some(([n]) => String(n) === one("longest"))
-          ? Number(one("longest"))
-          : 0;
-        const pictures = ["with", "without"].includes(one("pictures")) ? one("pictures") : "all";
-        const raw = form["hide_vyybes"];
-        const keys = (Array.isArray(raw) ? raw : [raw]).map((x) => String(x ?? ""));
-        const known = new Set(VYYBE_GROUPS.flatMap((g) => g.vyybes.map((x) => x.key)));
-        const hideVyybes = keys.filter((k) => known.has(k));
-        const hideAt = Math.max(1, Math.min(1000, Number(one("hide_at")) || 3));
-        await kit.db.sql`
-          insert into posts_feed_choices
-            (person_id, longest, pictures, only_tags, hide_tags, hide_vyybes, hide_at)
-          values (${actor.personId}, ${longest}, ${pictures},
-            ${listOf(one("only_tags")).join(",")}, ${listOf(one("hide_tags")).join(",")},
-            ${hideVyybes.join(",")}, ${hideAt})
-        `;
-      }
+      const raw = form["hide_vyybes"];
+      const vyybes = (Array.isArray(raw) ? raw : [raw]).map((x) => String(x ?? "")).join(",");
+      await setFeedChoices(
+        kit.db,
+        actor.personId,
+        one("clear") === "yes"
+          ? { clear: "yes" }
+          : {
+              clear: "yes",
+              longest: one("longest"),
+              pictures: one("pictures"),
+              only_tags: one("only_tags"),
+              hide_tags: one("hide_tags"),
+              hide_vyybes: vyybes,
+              hide_at: one("hide_at"),
+            },
+      );
       return c.redirect("/posts/feed", 303);
     });
 
