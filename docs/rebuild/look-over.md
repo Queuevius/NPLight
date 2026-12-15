@@ -1404,3 +1404,27 @@ too. Props if users are allowed to enter in their own custom look for the site t
 
 **Can't see / not the same yet:** the looks don't change the moving background view (Screen readouts). A person can't yet paste in
 their own style sheet (only the checked settings), and visitors can't pick a look.
+
+## LNP35c (15 Dec 2026): Look examples, your own style sheet, stronger lines
+
+Tony (LNP35): "Instead of showing squares with colors in them, we need to have an example post for
+each one. As a thumbnail users can click on to see a full picture." "I'd like an upload page for
+people who wanna upload their own style sheet. It can have a link to an explainer page about what
+our systems accepts. Most users will simply pass that to an AI and have it make a style sheet."
+""Custom" is a drag and drop section with a button for uploads so people can also use it on
+mobile." "Might also be good to have an option to make lines more prominent too".
+
+- Your Look shows a live, shrunk example post for each look (the usual one and the 13). Click
+  one to see it full size, with Use this look and Back to Settings.
+- Custom: drop a style sheet (.css) on the box, or press Upload a style sheet (phones). It
+  becomes your look straight away. Up to 100 KB. Taken out, and named in the note: imports of
+  other sheets, pictures or fonts from other sites, style and script tags, old script tricks.
+- needpedia.org/look-guide: a public page to hand an AI, with every setting and page part it
+  can style, a sheet to start from, and the 13 looks' own sheets to learn from.
+- Stronger lines: a checkbox in Your Look; lines between things show more (helps dark looks).
+- needpedia.org/look-reset: a plain page that puts the usual look back if a sheet breaks things.
+- Yvonne can turn stronger lines on or off and switch to the uploaded sheet; her color looks
+  show in Your Look as Made with Yvonne. The four-color picker in Settings is gone (Yvonne still
+  makes color looks from a few words).
+
+**Can't see / not the same yet:** examples show one made-up post, not the person's own pages.
