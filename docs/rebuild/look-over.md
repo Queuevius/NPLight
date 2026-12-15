@@ -1428,3 +1428,40 @@ mobile." "Might also be good to have an option to make lines more prominent too"
   makes color looks from a few words).
 
 **Can't see / not the same yet:** examples show one made-up post, not the person's own pages.
+
+## LNP36 (15 Dec 2026): The BCB copied from the Nexus BCB
+
+Tony (LNP35): "This is my BCB? It doesn't look anything like BCBs are supposed to. Please inport
+the code for the BCBs... Wait, that's in a different language isn't it? If so I wanna clone it as
+best as possible." "Also I'm seeing a button saying "Task done - Start New Session?" It presented
+that to me with no clear reason for it, let's just clone the BCBs. I think you can even drag and
+drop files into them."
+
+Read from the Nexus BCB page (~/Needpedia_Nexus/bcb.html) and copied into /BCB, keeping what NP
+Light's BCB already did (greying, what it read, files, links, reading on, look marks, posts):
+
+- Its own dark look, whatever look the person picked, filling the screen under the site bar.
+- Left: New Chat, Keyword Search (lists every chat with the words, bits of text with the words
+  in bold, Clear), Ask Assistant (a question about past chats starts a new chat; the BCB gets
+  what their other chats say about it, shown as Searched your past chats), a back link to
+  Needpedia, then the chats, each with a menu to rename or delete it.
+- Right: Your Threads (Your Interests, What Needpedia and its tech are, Running your own
+  systems).
+- Middle: the settings gear (auto-switch, credits left, Ask Yvonne instead) and the black tabs
+  that fold each side away (remembered on that device). On a phone each side covers the screen
+  and the big <<Back to Chat button closes it.
+- Messages: round pictures, boxes (theirs on the right), the BCB's name on its answers, code in a
+  box with Copy, a file it writes (=== FILE: name === to === END ===) in a card with Download,
+  lines starting # as headings, **bold** and `code`.
+- The typing box: tall, its buttons in a column on the right as black squares (thumbs for Give
+  Feedback, the clip for files, send), a line under it to drag it taller or shorter, and files
+  dropped on it go with the message.
+- Once sent, the message shows at once with a Thinking bubble; its round picture is a red stop
+  sign that stops the AI.
+- Task done, as strict as the Nexus one (BC32c): never before ten messages; no thanks holds it
+  back ten more; pressing it has the BCB write what to carry over, and a new chat named After:
+  (the old name) opens with it.
+
+**Can't see / not the same yet:** the Nexus BCB's thread sessions (Thread chats, Normal chats,
+Symposium), effort levels, the model and web switches, the key money chip, jumping between
+handoffs, thumbs on each answer, and the boxes where threads talk to each other.
