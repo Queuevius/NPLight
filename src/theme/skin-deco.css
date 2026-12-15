@@ -1,0 +1,58 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   15 Art Deco: deep green and gold, serif type, centered titles. */
+
+:root {
+  --color-page: #0a1512;
+  --color-card: #0e1b17;
+  --color-card-line: #b8944a;
+  --color-text: #e8ddc4;
+  --color-heading: #f3e9d2;
+  --color-muted: #9c8a63;
+  --color-line: rgba(184, 148, 74, 0.4);
+  --color-dash: rgba(184, 148, 74, 0.4);
+  --color-accent: #b8944a;
+  --color-accent-text: #0a1512;
+  --color-accent-hover: #e0c27a;
+  --color-accent-soft: #1e2d22;
+  --font-body: Georgia, "Times New Roman", serif;
+  --font-heading: Georgia, "Times New Roman", serif;
+  --font-label: "Courier New", monospace;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: none;
+  --shadow-menu: none;
+}
+
+main,
+.card {
+  outline: 1px solid rgba(184, 148, 74, 0.4);
+  outline-offset: 6px;
+}
+
+header {
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+h1 {
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+h2,
+h3 {
+  font-family: "Courier New", monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+h1::before,
+h1::after {
+  content: " \25C6 ";
+  color: var(--color-accent);
+  font-size: 0.5em;
+  vertical-align: middle;
+}

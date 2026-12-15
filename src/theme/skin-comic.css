@@ -1,0 +1,58 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   40 Comic Book: halftone dots, thick ink lines, yellow and red pops. */
+
+:root {
+  --color-page: #fffbe0;
+  --color-card: #ffffff;
+  --color-card-line: #111111;
+  --color-text: #222222;
+  --color-heading: #111111;
+  --color-muted: #555555;
+  --color-line: #111111;
+  --color-dash: #111111;
+  --color-accent: #ff2b2b;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #c81e1e;
+  --color-accent-soft: #ffe400;
+  --font-body: "Comic Sans MS", "Comic Neue", -apple-system, sans-serif;
+  --font-heading: "Arial Black", sans-serif;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: 10px 10px 0 #111111;
+  --shadow-menu: 0 4px 0 #111111;
+}
+
+main,
+.card {
+  border-width: 5px;
+  background-image: radial-gradient(circle, rgba(0, 0, 0, 0.08) 1px, transparent 1.5px);
+  background-size: 6px 6px;
+}
+
+h1 {
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #ffe400;
+}
+
+h2 {
+  display: inline-block;
+  font-size: 1.1rem;
+  text-transform: uppercase;
+  background: #ff2b2b;
+  color: #ffffff;
+  border: 3px solid #111111;
+  padding: 4px 12px;
+  transform: rotate(-1deg);
+  box-shadow: 3px 3px 0 #111111;
+}
+
+.button {
+  border: 3px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+  font-weight: 700;
+}
+
+.button-main {
+  background: #ffe400;
+  color: #111111;
+}

@@ -1,0 +1,69 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   27 HUD Telemetry: green screen readouts on a dark grid, corner brackets. */
+
+:root {
+  --color-page: #0a1408;
+  --color-card: rgba(10, 20, 8, 0.92);
+  --color-card-line: rgba(120, 255, 120, 0.35);
+  --color-text: #c8ffc8;
+  --color-heading: #e0ffe0;
+  --color-muted: #4a8a4a;
+  --color-line: rgba(128, 255, 128, 0.25);
+  --color-dash: rgba(128, 255, 128, 0.25);
+  --color-accent: #80ff80;
+  --color-accent-text: #0a1408;
+  --color-accent-hover: #c8ffc8;
+  --color-accent-soft: #143014;
+  --font-body: "SF Mono", "Courier New", monospace;
+  --font-heading: "SF Mono", "Courier New", monospace;
+  --font-label: "SF Mono", "Courier New", monospace;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: none;
+  --shadow-menu: none;
+}
+
+body {
+  background-image:
+    linear-gradient(rgba(80, 200, 80, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(80, 200, 80, 0.05) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+main,
+.card {
+  position: relative;
+}
+
+main::before,
+.card::before {
+  content: "";
+  position: absolute;
+  inset-block-start: -1px;
+  inset-inline-start: -1px;
+  inline-size: 24px;
+  block-size: 24px;
+  border-block-start: 2px solid #80ff80;
+  border-inline-start: 2px solid #80ff80;
+  pointer-events: none;
+}
+
+h1 {
+  font-weight: 700;
+  text-shadow: 0 0 12px rgba(128, 255, 128, 0.4);
+}
+
+h2,
+h3 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+h2::before,
+h3::before {
+  content: ">> ";
+  color: var(--color-muted);
+}

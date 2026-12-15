@@ -1,0 +1,44 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   31 Stained Glass: jewel-colored light glowing through black, warm serif type. */
+
+:root {
+  --color-page: #000000;
+  --color-card: rgba(12, 8, 6, 0.86);
+  --color-card-line: rgba(240, 192, 96, 0.4);
+  --color-text: #e8dcc8;
+  --color-heading: #fff8e8;
+  --color-muted: #b8a888;
+  --color-line: rgba(240, 192, 96, 0.3);
+  --color-dash: rgba(240, 192, 96, 0.3);
+  --color-accent: #f0c060;
+  --color-accent-text: #1a1006;
+  --color-accent-hover: #ffe0a0;
+  --color-accent-soft: #3a2a10;
+  --font-body: Georgia, serif;
+  --font-heading: Georgia, serif;
+  --font-label: "Courier New", monospace;
+  --round-card: 4px;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 15% 20%, rgba(200, 16, 46, 0.55) 0%, transparent 45%),
+    radial-gradient(ellipse at 85% 25%, rgba(30, 64, 175, 0.55) 0%, transparent 45%),
+    radial-gradient(ellipse at 50% 55%, rgba(217, 119, 6, 0.4) 0%, transparent 40%),
+    radial-gradient(ellipse at 20% 85%, rgba(5, 150, 105, 0.5) 0%, transparent 45%), #000000;
+  background-attachment: fixed;
+}
+
+h1 {
+  text-shadow: 0 0 30px rgba(255, 200, 100, 0.3);
+}
+
+h2,
+h3 {
+  font-family: "Courier New", monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}

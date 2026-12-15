@@ -1,0 +1,48 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   38 Film Noir: black and white, serif body, typewriter labels. */
+
+:root {
+  --color-page: #000000;
+  --color-card: #0a0a0a;
+  --color-card-line: #333333;
+  --color-text: #cccccc;
+  --color-heading: #ffffff;
+  --color-muted: #888888;
+  --color-line: #333333;
+  --color-dash: #333333;
+  --color-accent: #ffffff;
+  --color-accent-text: #000000;
+  --color-accent-hover: #bbbbbb;
+  --color-accent-soft: #222222;
+  --font-body: Georgia, serif;
+  --font-heading: Georgia, serif;
+  --font-label: "Courier New", monospace;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: 0 2px 20px rgba(0, 0, 0, 0.8);
+  --shadow-menu: none;
+}
+
+body {
+  background-image: repeating-linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.03) 0 2px,
+    transparent 2px 9px
+  );
+}
+
+h1 {
+  font-weight: 700;
+}
+
+h2,
+h3 {
+  display: inline-block;
+  font-family: "Courier New", monospace;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  border: 1px solid #ffffff;
+  padding: 2px 8px;
+}

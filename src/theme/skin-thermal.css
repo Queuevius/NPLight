@@ -1,0 +1,50 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   35 Thermal: heat-camera colors from deep blue to orange, white type. */
+
+:root {
+  --color-page: #000000;
+  --color-card: rgba(20, 0, 50, 0.78);
+  --color-card-line: rgba(255, 128, 0, 0.35);
+  --color-text: #ffffff;
+  --color-heading: #ffffff;
+  --color-muted: #e0b0d0;
+  --color-line: rgba(255, 200, 120, 0.3);
+  --color-dash: rgba(255, 200, 120, 0.3);
+  --color-accent: #ffe080;
+  --color-accent-text: #200060;
+  --color-accent-hover: #fff2c0;
+  --color-accent-soft: #4a1060;
+  --font-body: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --font-heading: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --round-card: 4px;
+  --shadow-card: 0 0 60px -10px rgba(255, 128, 0, 0.4);
+  --shadow-menu: none;
+}
+
+body {
+  background: linear-gradient(
+    180deg,
+    #001040 0%,
+    #200060 30%,
+    #800080 55%,
+    #c04000 80%,
+    #ff8000 100%
+  );
+  background-attachment: fixed;
+}
+
+h1 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.5);
+}
+
+h2,
+h3 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+  text-shadow: 0 0 10px rgba(255, 200, 0, 0.5);
+}

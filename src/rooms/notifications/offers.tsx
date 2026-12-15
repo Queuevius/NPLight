@@ -6,12 +6,157 @@ import type { Database } from "../../core/db/offers.ts";
 import type { HubEvent } from "../../core/events/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { Button, Check, Hidden, Icon, Modal } from "../../theme/offers.tsx";
+import {
+  Button,
+  Check,
+  Hidden,
+  Icon,
+  LOOK_CORNERS,
+  LOOK_FONTS,
+  Modal,
+  SKINS,
+  USUAL_CUSTOM,
+  customLook,
+  lookSheet,
+  type CustomLook,
+} from "../../theme/offers.tsx";
 import { accountSettings, nameOf, screen } from "../accounts/offers.tsx";
 import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
 import { membersOf, personScreen } from "../messages/offers.tsx";
 
 // True when this person tracks this post.
+// Each person's look (LNP35). skin is one of the SKINS keys, custom, or empty for the usual look.
+export type Look = { skin: string; custom: CustomLook };
+
+export async function lookOf(db: Database, personId: string): Promise<Look> {
+  const rows = await db.sql<{ skin: string; custom: string }[]>`
+    select skin, custom from notifications_looks where person_id = ${personId}`;
+  const r = rows[0];
+  let saved: Record<string, string> = {};
+  try {
+    saved =
+      r === undefined || r.custom === "" ? {} : (JSON.parse(r.custom) as Record<string, string>);
+  } catch {
+    saved = {};
+  }
+  return { skin: r?.skin ?? "", custom: customLook(saved) };
+}
+
+// Saves a look: a key from SKINS, custom (with its settings), or anything else for the usual one.
+// True when it changed.
+export async function setLook(
+  db: Database,
+  personId: string,
+  skin: string,
+  custom: Record<string, string | undefined> = {},
+): Promise<boolean> {
+  const before = await lookOf(db, personId);
+  const asked = skin.trim().toLowerCase();
+  const named = SKINS.find((k) => k.key === asked || k.name.toLowerCase() === asked);
+  const key = asked === "custom" ? "custom" : (named?.key ?? "");
+  const own = key === "custom" ? customLook({ ...before.custom, ...custom }) : before.custom;
+  const kept = JSON.stringify(own);
+  await db.sql`
+    insert into notifications_looks (person_id, skin, custom) values (${personId}, ${key}, ${kept})
+    on conflict (person_id) do nothing`;
+  await db.sql`
+    update notifications_looks set skin = ${key}, custom = ${kept}, at = now()
+    where person_id = ${personId}`;
+  return key !== before.skin || JSON.stringify(before.custom) !== kept;
+}
+
+// What Yvonne is told of the looks: the list, and the one this person has now.
+export async function looksForYvonne(db: Database, personId: string): Promise<string> {
+  const now = await lookOf(db, personId);
+  const named = SKINS.find((k) => k.key === now.skin);
+  const has =
+    named !== undefined
+      ? named.name
+      : now.skin === "custom"
+        ? `their own (${JSON.stringify(now.custom)})`
+        : "the usual look";
+  const list = SKINS.map((k) => `${k.key} (${k.name}: ${k.about})`).join("; ");
+  return ` The looks: ${list}. Their look now: ${has}.`;
+}
+
+function LookCard(props: { look: Look }) {
+  const l = props.look;
+  const own = l.skin === "custom" ? l.custom : { ...USUAL_CUSTOM, ...l.custom };
+  const color = (name: keyof CustomLook, label: string) => (
+    <div class="settings-row">
+      <label for={`look-${name}`}>{label}</label>
+      <input id={`look-${name}`} type="color" name={name} value={own[name]} />
+    </div>
+  );
+  return (
+    <div class="card settings-card" id="look">
+      <h2>Your Look</h2>
+      <p class="meta">
+        How Needpedia looks for you, on every page and every device you sign in on. You can also ask
+        Yvonne to change it, or to make you a look from a few words.
+      </p>
+      <form method="post" action="/notifications/look">
+        <div class="look-list">
+          <label class="look-choice">
+            <input type="radio" name="look" value="usual" checked={l.skin === ""} />
+            <span>
+              <strong>Needpedia</strong> - the usual look
+            </span>
+          </label>
+          {SKINS.map((k) => (
+            <label class="look-choice">
+              <input type="radio" name="look" value={k.key} checked={l.skin === k.key} />
+              <span class={`look-swatch look-${k.key}`}>
+                <span class="look-page" />
+                <span class="look-card" />
+                <span class="look-accent" />
+              </span>
+              <span>
+                <strong>{k.name}</strong> - {k.about}
+              </span>
+            </label>
+          ))}
+          <label class="look-choice">
+            <input type="radio" name="look" value="custom" checked={l.skin === "custom"} />
+            <span>
+              <strong>Your own</strong> - pick the colors, letters and corners below
+            </span>
+          </label>
+        </div>
+        <div class="look-own">
+          {color("page", "Page")}
+          {color("cards", "Boxes")}
+          {color("text", "Words")}
+          {color("accent", "Buttons and links")}
+          <div class="settings-row">
+            <label for="look-font">Letters</label>
+            <select id="look-font" name="font">
+              {Object.entries(LOOK_FONTS).map(([k, f]) => (
+                <option value={k} selected={own.font === k}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div class="settings-row">
+            <label for="look-corners">Corners</label>
+            <select id="look-corners" name="corners">
+              {Object.entries(LOOK_CORNERS).map(([k, f]) => (
+                <option value={k} selected={own.corners === k}>
+                  {f.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <button class="button button-main auth-submit" type="submit">
+          Save Look
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export async function isTracking(db: Database, personId: string, postId: string): Promise<boolean> {
   const rows = await db.sql<{ post_id: string }[]>`
     select post_id from notifications_tracks where person_id = ${personId} and post_id = ${postId}
@@ -775,10 +920,45 @@ export const room: Room = {
               </button>
             </form>
           </div>
+          <LookCard look={await lookOf(kit.db, me)} />
           {await accountSettings(c, kit)}
         </div>
       );
       return screen(c, kit, "Settings", body);
+    });
+
+    // Each person's look (LNP35): every page loads this after the site's own look. Nothing for a
+    // visitor or the usual look.
+    router.get("/look.css", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      let css = "";
+      if (actor.personId !== null) {
+        const look = await lookOf(kit.db, actor.personId);
+        css = lookSheet(look.skin, look.custom);
+      }
+      return c.body(css, 200, {
+        "content-type": "text/css; charset=utf-8",
+        "cache-control": "private, no-cache",
+      });
+    });
+
+    // Save Look (LNP35): a named look, their own, or the usual one, then back to Settings.
+    router.post("/look", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      const me = actor.personId;
+      if (me === null) return c.redirect("/accounts/sign-in", 303);
+      if (!allowed(actor, "notifications.choose", { ownerId: me, members: [] }))
+        return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody();
+      const field = (k: string): string | undefined => {
+        const v = form[k];
+        return typeof v === "string" ? v : undefined;
+      };
+      const own: Record<string, string | undefined> = {};
+      for (const k of ["page", "cards", "text", "accent", "font", "corners"]) own[k] = field(k);
+      await setLook(kit.db, me, field("look") ?? "", own);
+      const done = encodeURIComponent("Your look is saved.");
+      return c.redirect(`/users/edit?note=${done}#look`, 303);
     });
 
     // Save Changes, or Set all: keeps each row's choice, then back to Settings.

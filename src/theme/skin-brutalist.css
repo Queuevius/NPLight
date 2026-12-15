@@ -1,0 +1,53 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   14 Neo-Brutalist: cream paper, thick black borders, hard shadows, yellow tags. */
+
+:root {
+  --color-page: #f5f1e6;
+  --color-card: #fffdf5;
+  --color-card-line: #111111;
+  --color-text: #111111;
+  --color-heading: #111111;
+  --color-muted: #444444;
+  --color-line: #111111;
+  --color-dash: #111111;
+  --color-accent: #e0393e;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #b02a2e;
+  --color-accent-soft: #ffd23f;
+  --font-heading: "Arial Black", "Helvetica Neue", sans-serif;
+  --font-label: "Courier New", monospace;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: 10px 10px 0 #111111;
+  --shadow-menu: 0 4px 0 #111111;
+}
+
+main,
+.card {
+  border-width: 4px;
+}
+
+h1,
+h2 {
+  text-transform: uppercase;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  display: inline-block;
+  font-size: 1.1rem;
+  background: #111111;
+  color: #ffd23f;
+  padding: 4px 10px;
+}
+
+.button {
+  border: 3px solid #111111;
+  box-shadow: 4px 4px 0 #111111;
+  font-weight: 700;
+}
+
+.button-main {
+  background: #ffd23f;
+  color: #111111;
+}

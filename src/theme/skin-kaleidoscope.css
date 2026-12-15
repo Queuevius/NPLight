@@ -1,0 +1,55 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   41 Kaleidoscope: a soft rainbow wheel behind frosted glass cards. */
+
+:root {
+  --color-page: #0a0a1a;
+  --color-card: rgba(10, 10, 26, 0.88);
+  --color-card-line: rgba(255, 255, 255, 0.15);
+  --color-text: #e8e0ff;
+  --color-heading: #ffffff;
+  --color-muted: #a8a0c8;
+  --color-line: rgba(255, 255, 255, 0.15);
+  --color-dash: rgba(255, 255, 255, 0.2);
+  --color-accent: #ff2bd6;
+  --color-accent-text: #ffffff;
+  --color-accent-hover: #00e5ff;
+  --color-accent-soft: #2a1040;
+  --font-body: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --font-heading: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --round: 12px;
+  --round-card: 20px;
+  --shadow-card: 0 0 100px -20px rgba(255, 43, 214, 0.35);
+  --shadow-menu: none;
+}
+
+body {
+  background:
+    linear-gradient(rgba(10, 10, 26, 0.85), rgba(10, 10, 26, 0.85)),
+    conic-gradient(
+      from 0deg at 50% 50%,
+      #ff2bd6 0deg,
+      #a020e0 60deg,
+      #00e5ff 120deg,
+      #00ff88 180deg,
+      #ffe400 240deg,
+      #ff6b2b 300deg,
+      #ff2bd6 360deg
+    );
+  background-attachment: fixed;
+}
+
+main,
+.card {
+  backdrop-filter: blur(20px);
+}
+
+h2,
+h3 {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  background: linear-gradient(90deg, #ff2bd6, #00e5ff, #00ff88);
+  background-clip: text;
+  color: transparent;
+}

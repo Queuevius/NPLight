@@ -1,0 +1,49 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   29 Data Art: black with a dot field, bright green tags, bold titles. */
+
+:root {
+  --color-page: #000000;
+  --color-card: #000000;
+  --color-card-line: #1a1a1a;
+  --color-text: #eeeeee;
+  --color-heading: #ffffff;
+  --color-muted: #666666;
+  --color-line: #1a1a1a;
+  --color-dash: #222222;
+  --color-accent: #00ff88;
+  --color-accent-text: #000000;
+  --color-accent-hover: #80ffc4;
+  --color-accent-soft: #00331b;
+  --font-body: "SF Mono", "Courier New", monospace;
+  --font-heading: -apple-system, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: none;
+  --shadow-menu: none;
+}
+
+body {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+h1 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+h2,
+h3 {
+  font-family: "SF Mono", "Courier New", monospace;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+h2::before,
+h3::before {
+  content: "// ";
+  color: #444444;
+}

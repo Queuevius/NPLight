@@ -1,0 +1,53 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   04 Blueprint: navy drafting paper with a light grid, typewriter letters. */
+
+:root {
+  --color-page: #0e2a47;
+  --color-card: #0f3054;
+  --color-card-line: rgba(150, 210, 255, 0.35);
+  --color-text: #cfe6ff;
+  --color-heading: #eaf6ff;
+  --color-muted: #8fbfe0;
+  --color-line: rgba(150, 210, 255, 0.3);
+  --color-dash: rgba(150, 210, 255, 0.4);
+  --color-accent: #6fd3ff;
+  --color-accent-text: #0e2a47;
+  --color-accent-hover: #b5ebff;
+  --color-accent-soft: #15406b;
+  --font-body: "Courier New", monospace;
+  --font-heading: "Courier New", monospace;
+  --font-label: "Courier New", monospace;
+  --round: 0;
+  --round-card: 0;
+  --shadow-card: none;
+  --shadow-menu: none;
+}
+
+body {
+  background-image:
+    linear-gradient(rgba(120, 180, 220, 0.12) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(120, 180, 220, 0.12) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+header {
+  border-block-end: 1px solid var(--color-card-line);
+}
+
+h2,
+h3 {
+  font-size: 0.95rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+  border-inline-start: 3px solid var(--color-accent);
+  padding-inline-start: 8px;
+}
+
+.button-main {
+  background: transparent;
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}

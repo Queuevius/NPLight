@@ -1,0 +1,47 @@
+/* A look a person can pick in Settings (LNP35), from Tony's 13 New Looks:
+   32 Constellation: deep night sky, soft blue glow, light titles. */
+
+:root {
+  --color-page: #02040a;
+  --color-card: rgba(10, 26, 58, 0.55);
+  --color-card-line: rgba(128, 192, 255, 0.25);
+  --color-text: #b8c8e0;
+  --color-heading: #ffffff;
+  --color-muted: #7f90b0;
+  --color-line: rgba(128, 192, 255, 0.2);
+  --color-dash: rgba(128, 192, 255, 0.25);
+  --color-accent: #80c0ff;
+  --color-accent-text: #02040a;
+  --color-accent-hover: #c8e4ff;
+  --color-accent-soft: #10264a;
+  --font-body: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --font-heading: -apple-system, "SF Pro Display", system-ui, sans-serif;
+  --round-card: 8px;
+  --shadow-card: 0 0 40px -10px rgba(128, 192, 255, 0.3);
+  --shadow-menu: none;
+}
+
+body {
+  background:
+    radial-gradient(1px 1px at 20% 30%, #ffffff 50%, transparent 51%),
+    radial-gradient(1px 1px at 70% 15%, #ffffff 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 45% 70%, #cfe4ff 50%, transparent 51%),
+    radial-gradient(1px 1px at 85% 60%, #ffffff 50%, transparent 51%),
+    radial-gradient(1px 1px at 10% 85%, #cfe4ff 50%, transparent 51%),
+    radial-gradient(ellipse at 30% 20%, #0a1a3a 0%, #02040a 70%);
+  background-attachment: fixed;
+}
+
+h1 {
+  font-weight: 300;
+  text-shadow: 0 0 40px rgba(128, 192, 255, 0.5);
+}
+
+h2,
+h3 {
+  font-size: 0.9rem;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}

@@ -26,6 +26,197 @@ export function viewFor(name: string | undefined): string {
   return "plain";
 }
 
+// The looks a person can pick in Settings or ask Yvonne for (LNP35), from Tony's 13 New Looks
+// (LNP20: each user should choose their own look). Each is src/theme/skin-KEY.css; a dark one
+// loads skin-dark.css first.
+export type Skin = { key: string; name: string; about: string; dark: boolean };
+
+export const SKINS: Skin[] = [
+  {
+    key: "blueprint",
+    name: "Blueprint",
+    about: "navy drafting paper with a light grid, typewriter letters",
+    dark: true,
+  },
+  {
+    key: "placard",
+    name: "Museum Placard",
+    about: "quiet gallery white, thin type, lots of room",
+    dark: false,
+  },
+  {
+    key: "brutalist",
+    name: "Neo-Brutalist",
+    about: "cream paper, thick black borders, hard shadows, yellow tags",
+    dark: false,
+  },
+  {
+    key: "deco",
+    name: "Art Deco",
+    about: "deep green and gold, serif type, centered titles",
+    dark: true,
+  },
+  {
+    key: "hud",
+    name: "HUD Telemetry",
+    about: "green screen readouts on a dark grid, corner brackets",
+    dark: true,
+  },
+  {
+    key: "minimal-future",
+    name: "Minimal Future",
+    about: "near-white, big light titles, thin lines, no shadows",
+    dark: false,
+  },
+  {
+    key: "data-art",
+    name: "Data Art",
+    about: "black with a dot field, bright green tags, bold titles",
+    dark: true,
+  },
+  {
+    key: "stained",
+    name: "Stained Glass",
+    about: "jewel-colored light glowing through black, warm serif type",
+    dark: true,
+  },
+  {
+    key: "constellation",
+    name: "Constellation",
+    about: "deep night sky, soft blue glow, light titles",
+    dark: true,
+  },
+  {
+    key: "thermal",
+    name: "Thermal",
+    about: "heat-camera colors from deep blue to orange, white type",
+    dark: true,
+  },
+  {
+    key: "noir",
+    name: "Film Noir",
+    about: "black and white, serif body, typewriter labels",
+    dark: true,
+  },
+  {
+    key: "comic",
+    name: "Comic Book",
+    about: "halftone dots, thick ink lines, yellow and red pops",
+    dark: false,
+  },
+  {
+    key: "kaleidoscope",
+    name: "Kaleidoscope",
+    about: "a soft rainbow wheel behind frosted glass cards",
+    dark: true,
+  },
+];
+
+// Each person's look: the address answers with their chosen look's colors (nothing for the usual
+// one or a visitor). Every page loads it after the site's own look.
+export const LOOK_ADDRESS = "/notifications/look.css";
+
+// A look a person makes themselves (LNP35; Tony: "Props if users are allowed to enter in their
+// own custom look"): four colors, a kind of letters and a kind of corners. Only these are kept,
+// checked, so nothing else can get into the page.
+export type CustomLook = {
+  page: string;
+  cards: string;
+  text: string;
+  accent: string;
+  font: string;
+  corners: string;
+};
+
+export const LOOK_FONTS: Record<string, { label: string; css: string }> = {
+  clean: { label: "Clean (the usual)", css: "Arial, sans-serif" },
+  serif: { label: "Book (with little feet)", css: 'Georgia, "Times New Roman", serif' },
+  typewriter: { label: "Typewriter", css: '"Courier New", monospace' },
+  bold: { label: "Bold poster", css: '"Arial Black", "Helvetica Neue", sans-serif' },
+  playful: { label: "Playful", css: '"Comic Sans MS", "Comic Neue", sans-serif' },
+};
+
+export const LOOK_CORNERS: Record<string, { label: string; button: string; card: string }> = {
+  square: { label: "Square", button: "0", card: "0" },
+  soft: { label: "A little round (the usual)", button: "0.25rem", card: "5px" },
+  round: { label: "Round", button: "12px", card: "20px" },
+};
+
+export const USUAL_CUSTOM: CustomLook = {
+  page: "#f6f6f7",
+  cards: "#ffffff",
+  text: "#333333",
+  accent: "#007bff",
+  font: "clean",
+  corners: "soft",
+};
+
+function hexOr(v: string | undefined, or: string): string {
+  const t = (v ?? "").trim().toLowerCase();
+  if (/^#[0-9a-f]{6}$/.test(t)) return t;
+  if (/^#[0-9a-f]{3}$/.test(t)) return `#${[...t.slice(1)].map((x) => x + x).join("")}`;
+  return or;
+}
+
+export function customLook(raw: Record<string, string | undefined>): CustomLook {
+  const font = raw["font"] ?? "";
+  const corners = raw["corners"] ?? "";
+  return {
+    page: hexOr(raw["page"], USUAL_CUSTOM.page),
+    cards: hexOr(raw["cards"], USUAL_CUSTOM.cards),
+    text: hexOr(raw["text"], USUAL_CUSTOM.text),
+    accent: hexOr(raw["accent"], USUAL_CUSTOM.accent),
+    font: font in LOOK_FONTS ? font : USUAL_CUSTOM.font,
+    corners: corners in LOOK_CORNERS ? corners : USUAL_CUSTOM.corners,
+  };
+}
+
+function rgbOf(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function brightness(hex: string): number {
+  const [r, g, b] = rgbOf(hex);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+function faded(hex: string, alpha: number): string {
+  return `rgba(${rgbOf(hex).join(", ")}, ${alpha})`;
+}
+
+// The look sheet for a person: nothing for the usual look, a named look's files, or their own
+// colors. A dark page brings the dark settings for boxes and menus first.
+export function lookSheet(skin: string, custom: CustomLook): string {
+  const dark = `@import url("/theme/skin-dark.css?v=${STAMP}");`;
+  const named = SKINS.find((k) => k.key === skin);
+  if (named !== undefined)
+    return `${named.dark ? `${dark}\n` : ""}@import url("/theme/skin-${named.key}.css?v=${STAMP}");\n`;
+  if (skin !== "custom") return "";
+  const l = custom;
+  const font = LOOK_FONTS[l.font] ?? LOOK_FONTS["clean"];
+  const corners = LOOK_CORNERS[l.corners] ?? LOOK_CORNERS["soft"];
+  const vars = [
+    `--color-page: ${l.page}`,
+    `--color-card: ${l.cards}`,
+    `--color-card-line: ${faded(l.text, 0.18)}`,
+    `--color-text: ${l.text}`,
+    `--color-heading: ${l.text}`,
+    `--color-muted: ${faded(l.text, 0.68)}`,
+    `--color-line: ${faded(l.text, 0.2)}`,
+    `--color-dash: ${faded(l.text, 0.25)}`,
+    `--color-accent: ${l.accent}`,
+    `--color-accent-text: ${brightness(l.accent) > 0.6 ? "#111111" : "#ffffff"}`,
+    `--color-accent-hover: ${l.accent}`,
+    `--color-accent-soft: ${faded(l.accent, 0.18)}`,
+    `--font-body: ${font?.css ?? "Arial, sans-serif"}`,
+    `--font-heading: ${font?.css ?? "Arial, sans-serif"}`,
+    `--round: ${corners?.button ?? "0.25rem"}`,
+    `--round-card: ${corners?.card ?? "5px"}`,
+  ];
+  return `${brightness(l.page) < 0.4 ? `${dark}\n` : ""}:root {\n  ${vars.join(";\n  ")};\n}\n`;
+}
+
 // Changes every time the copy starts, and goes on the end of look and script addresses, so a
 // browser or Cloudflare holding an old file fetches the new one after every update.
 export const STAMP = Date.now().toString(36);
@@ -61,6 +252,7 @@ export function Page(props: {
         {view === "plain" ? null : (
           <link rel="stylesheet" href={`/theme/view-${view}.css?v=${STAMP}`} />
         )}
+        <link rel="stylesheet" href={`${LOOK_ADDRESS}?v=${STAMP}`} />
       </head>
       <body>
         <header>

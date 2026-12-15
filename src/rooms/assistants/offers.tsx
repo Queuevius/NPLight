@@ -13,9 +13,17 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import type { AiMessage, AiPicture } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { BlockedWord, Button, Hidden, STAMP, SendBox, TextArea } from "../../theme/offers.tsx";
+import {
+  BlockedWord,
+  Button,
+  Hidden,
+  LOOK_ADDRESS,
+  STAMP,
+  SendBox,
+  TextArea,
+} from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
-import { notifyPerson } from "../notifications/offers.tsx";
+import { looksForYvonne, notifyPerson, setLook } from "../notifications/offers.tsx";
 import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
 import { meterForYvonne, meterOf, setMeter } from "../reactions/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
@@ -694,12 +702,15 @@ const MARKS = /\[\[(deeper|harm|serious|abuse)\]\]/gi;
 // Spaces, underscores and capitals are allowed, as models vary them.
 const FEED_MARK = /\[\[\s*feed[\s_-]?choices\s*:([^\]]*)\]\]/gi;
 const METER_MARK = /\[\[\s*vyybe[\s_-]?meter\s*:([^\]]*)\]\]/gi;
+// Their look (LNP35): [[look: deco]], [[look: usual]] or [[look: custom; page=#102030; ...]].
+const LOOK_MARK = /\[\[\s*look\s*:([^\]]*)\]\]/gi;
 
 // An answer as people see it: the setting marks become a short note of what changed.
 function shownAnswer(body: string): string {
   return body
     .replace(FEED_MARK, "\n(Your feed choices were changed.)")
     .replace(METER_MARK, "\n(Your Vyybe Meter was changed.)")
+    .replace(LOOK_MARK, "\n(Your look was changed.)")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -720,6 +731,15 @@ async function settingsHow(db: Database, personId: string): Promise<string> {
     "their meter should have. The page reloads by itself to show the change. Change these",
     "only when they ask. People can also change them themselves: the gear at the end of the",
     "emoji row, and the Feed choices button on the Friends Feed.",
+    "Their look (how the whole site looks for them, LNP35): when they ask for a look, a style,",
+    "colors or dark pages, add a line like [[look: deco]] with one of the look keys below, or",
+    "[[look: usual]] for the usual look. To make their own look from what they describe, write",
+    "[[look: custom; page=#0b1d12; cards=#12301f; text=#e8f5e9; accent=#7bd88f; font=serif;",
+    "corners=round]]: four colors as #rrggbb (page, cards = boxes, text = words, accent =",
+    "buttons and links; keep words easy to read on the boxes), font clean, serif, typewriter,",
+    "bold or playful, corners square, soft or round. They can also pick it in Settings, under",
+    "Your Look.",
+    await looksForYvonne(db, personId),
     await feedChoicesForYvonne(db, personId),
     await meterForYvonne(db, personId),
   ].join(" ");
@@ -742,6 +762,17 @@ async function actOnSettings(db: Database, personId: string, answer: string): Pr
       await setFeedChoices(db, personId, changes);
       changed = true;
     }
+  }
+  for (const m of answer.matchAll(LOOK_MARK)) {
+    const [first = "", ...rest] = (m[1] ?? "").split(/[;\n]/);
+    const own: Record<string, string> = {};
+    for (const raw of rest) {
+      const part = raw.replace(/["'`]/g, "").trim();
+      const at = part.search(/[=:]/);
+      if (at > 0) own[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
+    }
+    const key = first.replace(/["'`]/g, "").trim().toLowerCase();
+    if (await setLook(db, personId, key, own)) changed = true;
   }
   for (const m of answer.matchAll(METER_MARK)) {
     const keys = (m[1] ?? "").split(/[\s,]+/).map((k) => k.trim().toLowerCase());
@@ -1303,6 +1334,7 @@ function framed(c: Context, title: string, body: Child) {
           <link rel="stylesheet" href={`/theme/theme.css?v=${STAMP}`} />
           <link rel="stylesheet" href={`/theme/fonts.css?v=${STAMP}`} />
           <link rel="stylesheet" href={`/theme/look-light.css?v=${STAMP}`} />
+          <link rel="stylesheet" href={`${LOOK_ADDRESS}?v=${STAMP}`} />
         </head>
         <body class="chat-frame-page">{body}</body>
       </html>
@@ -1869,7 +1901,7 @@ export const room: Room = {
         marks = marksOf(answer);
         if (await stopped()) answer = "";
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
-        else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "");
+        else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "").replace(LOOK_MARK, "");
         answer = answer.replace(MARKS, "").trim();
         if (where.bcb) answer = answer.replace(SWITCH_MARK, "").trim();
         if (answer === "" && marks.size > 0 && !(await stopped()))

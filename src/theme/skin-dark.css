@@ -1,0 +1,35 @@
+/* The dark settings for the dark looks a person can pick (LNP35): the same values as dark mode.
+   Each dark look loads this first, then its own colors. */
+
+:root {
+  --color-box-line: #334155;
+  --color-box-text: #e5e7eb;
+  --color-tool: #1e293b;
+  --color-tool-line: #334155;
+  --color-tool-button: #172033;
+  --color-tool-hover: #23324a;
+  --color-tool-text: #e5e7eb;
+  --color-tick-frame: #e5e7eb;
+  --color-picker-line: #334155;
+  --color-picker-text: #e5e7eb;
+  --color-chip: #23324a;
+  --color-page: #0f172a;
+  --color-card: #172033;
+  --color-card-line: #23324a;
+  --color-text: #e5e7eb;
+  --color-heading: #ffffff;
+  --color-muted: #94a3b8;
+  --color-line: #23324a;
+  --color-dash: #334155;
+  --color-accent: #60a5fa;
+  --color-accent-text: #0f172a;
+  --color-accent-hover: #bfdbfe;
+  --color-accent-soft: #1b3475;
+  --color-danger: #fca5a5;
+  --color-danger-soft: #7f1d1d;
+  --color-info-soft: #12324a;
+  --color-warning-soft: #4a3b10;
+  --color-warning-text: #fde68a;
+  --color-focus: #bfdbfe;
+  --color-mark: #4a3b10;
+}
