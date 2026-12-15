@@ -10,7 +10,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
 import { postAddress, postIdFor } from "../posts/offers.tsx";
-import { screen } from "../accounts/offers.tsx";
+import { fediverseName, screen } from "../accounts/offers.tsx";
 import { gigHolder } from "../bartering/offers.tsx";
 
 export type Summary = {
@@ -394,7 +394,8 @@ export async function itemFlagCounts(db: Database, postId: string): Promise<Map<
 
 // The Vyybe Meter. Each vyybe has a short key (kept in the tables), the name people see, and its
 // emoji written as character numbers, since code holds English letters only.
-export type VyybeKind = "post" | "gig";
+// A far one is a post from another server, kept for the Fediverse feed.
+export type VyybeKind = "post" | "gig" | "far";
 type Vyybe = { key: string; name: string; marks: number[] };
 const V = (key: string, name: string, ...marks: number[]): Vyybe => ({ key, name, marks });
 // Picture characters that ask to be drawn in colour need this mark after them.
@@ -700,15 +701,40 @@ export const room: Room = {
     });
 
     // One tap on the meter: gives that vyybe, or takes it back when it was already given.
+    // A post from another server hears of the first vyybe this person still gives it, as a like
+    // with its emoji; none left takes the like back. Sent while the page goes on.
+    const sendFarLike = async (personId: string, itemId: string, objectId: string) => {
+      const rows = await kit.db.sql<{ vyybe: string }[]>`
+        select vyybe from reactions_vyybes
+        where item_kind = 'far' and item_id = ${itemId} and person_id = ${personId}
+        order by at limit 1
+      `;
+      const first = rows[0]?.vyybe;
+      const name = await fediverseName(kit.db, personId);
+      if (name === null) return;
+      const emoji = first === undefined ? null : vyybeMark(first);
+      void kit.fediverse.react(name, objectId, emoji).catch((e: unknown) => {
+        console.log(`Vyybe not sent to the fediverse: ${String(e)}`);
+      });
+    };
+
     router.post("/vyybe/:kind/:id/:vyybe", async (c) => {
       const kind = c.req.param("kind");
       const key = c.req.param("vyybe");
-      if ((kind !== "post" && kind !== "gig") || !VYYBE_BY_KEY.has(key)) return c.notFound();
+      if ((kind !== "post" && kind !== "gig" && kind !== "far") || !VYYBE_BY_KEY.has(key))
+        return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
       let itemId = "";
       let home = "";
-      if (kind === "post") {
+      let far: { objectId: string } | null = null;
+      if (kind === "far") {
+        far = await kit.fediverse.farPost(c.req.param("id"));
+        if (far !== null) {
+          itemId = c.req.param("id");
+          home = "/fediverse/feed";
+        }
+      } else if (kind === "post") {
         itemId = (await postIdFor(kit.db, c.req.param("id"))) ?? "";
         if (isId(itemId)) home = await postAddress(kit.db, itemId);
       } else {
@@ -718,7 +744,7 @@ export const room: Room = {
           home = gig.address;
         }
       }
-      if (!isId(itemId)) return c.notFound();
+      if (!isId(itemId) && far === null) return c.notFound();
       const form = await c.req.parseBody();
       if (allowed(actor, "reactions.react")) {
         const gone = await kit.db.sql`
@@ -736,6 +762,7 @@ export const room: Room = {
           const by = { personId: actor.personId, throughAssistant: false };
           await kit.events.emit("reactions.vyybed", by, null, { kind, itemId, vyybe: key });
         }
+        if (far !== null) await sendFarLike(actor.personId, itemId, far.objectId);
       }
       return c.redirect(backOf(form["back"], home), 303);
     });

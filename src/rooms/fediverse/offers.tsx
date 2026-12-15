@@ -2,11 +2,18 @@
 // /fediverse): a card with a box for someone's address on another server (user@domain), Send
 // Follow Request and Go Back, then the people followed there, each Active or Pending.
 // Also the old Fediverse Feed (home/fediverse_feed, at /fediverse/feed): posts from the people
-// followed on other servers, newest first, with a search box, ten to a page.
-import type { Room } from "../../core/room-kit/offers.ts";
+// followed on other servers, newest first, with a search box, ten to a page. Under each post,
+// the Vyybe Meter (a vyybe goes to the writer's server as a like with its emoji) and a box to
+// reply (the reply goes to the writer's server). A deleted account says goodbye to the servers
+// that follow it.
+import type { Child } from "hono/jsx";
+import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import { FEED_PAGE } from "../../core/federation/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
+import { fromPlainText } from "../../core/post-text/offers.ts";
+import { Hidden } from "../../theme/offers.tsx";
 import { fediverseName, screen } from "../accounts/offers.tsx";
+import { vyybeMeter } from "../reactions/offers.tsx";
 import { ago } from "../sections/offers.tsx";
 
 // A date as the old feed wrote it: 05-12-2026.
@@ -18,6 +25,41 @@ function dayMonthYear(d: Date): string {
 function text(form: Record<string, unknown>, key: string): string {
   const v = form[key];
   return typeof v === "string" ? v : "";
+}
+
+// Under a post kept from another server: the Vyybe Meter, then a box to reply to it (for
+// signed-in people). BACK is the page to come back to. ID is the post's short ID here.
+export async function farPostTools(
+  kit: Kit,
+  id: string,
+  personId: string | null,
+  back: string,
+): Promise<Child> {
+  const meter = await vyybeMeter(kit.db, "far", id, personId, back);
+  if (personId === null) return meter;
+  return (
+    <>
+      {meter}
+      <form class="fedi-reply" method="post" action={`/fediverse/reply/${id}`}>
+        <Hidden name="back" value={back.split("#")[0] ?? back} />
+        <textarea
+          id={`reply-${id}`}
+          name="body"
+          rows={2}
+          placeholder="Write a reply"
+          aria-label="Reply"
+        ></textarea>
+        <button class="button button-main small" type="submit">
+          Reply
+        </button>
+      </form>
+    </>
+  );
+}
+
+// Where a reply's page goes back to: this copy's own pages only.
+function backTo(raw: string): string {
+  return /^[/](?![/])[^\s]*$/.test(raw) ? raw : "/fediverse/feed";
 }
 
 export const room: Room = {
@@ -105,6 +147,35 @@ export const room: Room = {
       return screen(c, kit, "Fediverse", body, { bare: true });
     });
 
+    // A reply to a post from another server, sent to the writer's server.
+    router.post("/reply/:id", async (c) => {
+      const name = await me(c);
+      if (name === null) return c.redirect("/accounts/sign-in", 303);
+      const far = await kit.fediverse.farPost(c.req.param("id"));
+      if (far === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const back = backTo(text(form, "back"));
+      const words = text(form, "body").trim().slice(0, 5000);
+      const where = `${back}${back.includes("?") ? "&" : "?"}reply=`;
+      const spot = `#post-${c.req.param("id")}`;
+      if (words === "") return c.redirect(back + spot, 303);
+      const checked = await kit.doorIn.takeIn(words, "site");
+      if (!checked.ok) return c.redirect(`${where}failed${spot}`, 303);
+      const ok = await kit.fediverse.reply(name, far.objectId, fromPlainText(checked.text));
+      return c.redirect(`${where}${ok ? "sent" : "failed"}${spot}`, 303);
+    });
+
+    // A deleted account tells the servers that know it, before the account is gone (they read
+    // its key to check the goodbye is real). Takes a few seconds at most.
+    kit.events.on("accounts.deleted", async (event) => {
+      const p = event.data["person"];
+      if (typeof p !== "string") return;
+      const name = await fediverseName(kit.db, p);
+      if (name === null) return;
+      const n = await kit.fediverse.farewell(name);
+      console.log(`Fediverse goodbye for ${name} went to ${n} servers`);
+    });
+
     router.get("/feed", async (c) => {
       const name = await me(c);
       if (name === null) return c.redirect("/accounts/sign-in", 303);
@@ -112,13 +183,24 @@ export const room: Room = {
       const page = Math.max(1, Math.min(10000, Number(c.req.query("page")) || 1));
       const { posts, total } = await kit.fediverse.feed(name, search, page);
       const pages = Math.max(1, Math.ceil(total / FEED_PAGE));
-      const link = (n: number) => {
+      const personId = (await actorOf(kit.db, c)).personId;
+      const here = link(page);
+      const tools = new Map<string, Child>();
+      for (const p of posts) tools.set(p.id, await farPostTools(kit, p.id, personId, here));
+      const sent = c.req.query("reply");
+      const said =
+        sent === "sent"
+          ? "Your reply was sent."
+          : sent === "failed"
+            ? "Your reply could not be sent. Their server may be down; please try again later."
+            : "";
+      function link(n: number): string {
         const q = new URLSearchParams();
         if (search !== "") q.set("search", search);
         if (n > 1) q.set("page", String(n));
         const t = q.toString();
         return t === "" ? "/fediverse/feed" : `/fediverse/feed?${t}`;
-      };
+      }
       const tagLink = (tag: string) => `/fediverse/feed?search=${encodeURIComponent(`#${tag}`)}`;
       const title = search === "" ? "Fediverse Feed" : `Following Search: ${search}`;
       const empty =
@@ -129,6 +211,7 @@ export const room: Room = {
         <div class="fedi-feed">
           <h1 class="center">{title}</h1>
           <p class="center">Posts from the Fediverse (ActivityPub network)</p>
+          {said === "" ? null : <p class="notice center">{said}</p>}
           <form class="fedi-search" method="get" action="/fediverse/feed">
             <div class="fedi-search-row">
               <input
@@ -159,7 +242,7 @@ export const room: Room = {
             <p class="notice center">{empty}</p>
           ) : (
             posts.map((p) => (
-              <div class="card fedi-post">
+              <div class="card fedi-post" id={`post-${p.id}`}>
                 <h5>
                   <a href={p.url} target="_blank" rel="noopener noreferrer">
                     Subject: Post from Fediverse
@@ -181,6 +264,7 @@ export const room: Room = {
                     ))}
                   </p>
                 )}
+                {tools.get(p.id)}
               </div>
             ))
           )}

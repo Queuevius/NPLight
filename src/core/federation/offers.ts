@@ -4,14 +4,20 @@
 // Every public post goes out: each person's outbox lists theirs, new, changed and gone posts
 // are sent to their followers, and one group account named after this copy's address shares
 // every public post here, so another instance can follow the whole site at once.
+// Likes, boosts and replies other servers send about posts here are kept or passed on: likes
+// and boosts counted here, replies told to the rooms as news (fediverse.replied and friends),
+// so the posts room shows them as comments. People here can like (with a vyybe's emoji) and
+// reply to posts kept for their Fediverse feed, and a deleted account is said goodbye to.
 // Built on @fedify/fedify. Keys live in core_federation_keys and never leave; the library's
 // own cache lives in core_federation_kv. Anything this piece doesn't answer goes on unchanged.
+import { createHash } from "node:crypto";
 import {
   createFederation,
   exportJwk,
   generateCryptoKeyPair,
   importJwk,
   type Context,
+  type SenderKeyPair,
 } from "@fedify/fedify";
 import {
   Accept,
@@ -19,10 +25,15 @@ import {
   Article,
   Create,
   Delete,
+  Document,
+  EmojiReact,
   Follow,
   Group,
+  Image,
+  Like,
   Note,
   Page,
+  Undo,
   Update,
   isActor,
   Person as Actor,
@@ -30,6 +41,7 @@ import {
 import { PostgresKvStore } from "@fedify/postgres";
 import type { MiddlewareHandler } from "hono";
 import type { Database } from "../db/offers.ts";
+import type { Events } from "../events/offers.ts";
 import { newId } from "../ids/offers.ts";
 import { cleanHtml } from "../post-text/offers.ts";
 import { SHEET_PATH, SHEET_VERSION, sheet } from "./sheet.ts";
@@ -75,7 +87,12 @@ export type Groups = {
 export const GROUP_OUTBOX = 50;
 // One public post as the fediverse gets it: a Page with its title (wiki posts) or a Note (Wall,
 // Have and Want posts), with its #tags.
-export type PostItem = GroupItem & { kind: "Page" | "Note"; tags: string[] };
+// Its pictures go along as attachments: each one's address and file type.
+export type PostItem = GroupItem & {
+  kind: "Page" | "Note";
+  tags: string[];
+  pictures?: { url: string; type: string }[];
+};
 // The public posts made here, read from the posts room.
 export type Posts = {
   // The newest public posts of the person with this account name, newest first; null for
@@ -90,6 +107,8 @@ export type FediverseOptions = {
   findPerson: FindPerson;
   groups?: Groups;
   posts?: Posts;
+  // Where replies from other servers are told to the rooms.
+  events?: Events;
   allowPrivateAddress?: boolean;
 };
 // How long sending to one server may take before it is given up on.
@@ -103,6 +122,9 @@ export type Followed = { actorUrl: string; status: "accepted" | "pending" };
 export type FollowResult = { ok: true; account: string } | { ok: false; problem: string };
 // One post kept from someone followed on another server, as the Fediverse feed shows it.
 export type FeedPost = {
+  // Its short ID here (for vyybes and replies), and its address on its own server.
+  id: string;
+  objectId: string;
   url: string;
   author: string;
   content: string;
@@ -134,7 +156,62 @@ export type Fediverse = {
   retract(name: string, id: string): Promise<number>;
   // The site's group account name: this copy's address without its port (needpedia.org).
   site: string;
+  // Likes and boosts other servers sent for these posts here, by each post's address.
+  reactionsOn(ids: string[]): Promise<Map<string, Reactions>>;
+  // A post kept for the Fediverse feed, by its short ID: its address there, and its page.
+  farPost(shortId: string): Promise<{ objectId: string; url: string } | null>;
+  // Tells a kept post's writer that NAME likes it, with EMOJI (Mastodon shows a star, Misskey
+  // and friends the emoji); a new emoji takes the last like back first, null just takes it back.
+  react(name: string, objectId: string, emoji: string | null): Promise<boolean>;
+  // Sends NAME's reply (post text) to a kept post's writer.
+  reply(name: string, objectId: string, html: string): Promise<boolean>;
+  // Tells every server following NAME that the account is gone, then forgets its keys and
+  // follows. Gives how many servers took it.
+  farewell(name: string): Promise<number>;
 };
+
+// What other servers gave one post: likes (with how many of each emoji, for sites that send
+// one) and boosts.
+export type Reactions = { likes: number; boosts: number; emoji: Record<string, number> };
+
+// Most pictures kept from one post from another server.
+export const MOST_PICTURES = 4;
+
+// A short ID made from an address, always the same for the same one: the first 26 letters of
+// its MD5, as the database makes it for kept posts (core_federation_posts.short_id).
+export function shortId(text: string): string {
+  return createHash("md5").update(text).digest("hex").slice(0, 26);
+}
+
+// What a reply from another server tells the rooms (fediverse.replied): the reply's address,
+// the number of the post here it belongs to, the reply it answers (null for the post itself),
+// who wrote it (their account address, @name@server and shown name), its words as post text,
+// and its page there.
+export type ReplyNews = {
+  object: string;
+  post: string;
+  parent: string | null;
+  actor: string;
+  handle: string;
+  name: string;
+  html: string;
+  url: string;
+};
+
+// What a promise gives, or null when it fails or takes longer than MS.
+async function inTime<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((yes) => {
+    timer = setTimeout(() => yes(null), ms);
+  });
+  try {
+    return await Promise.race([work, late]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // Words made safe to put inside a web page.
 export function escapeHtml(text: string): string {
@@ -228,12 +305,23 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
         name: `#${t}`,
         href: `${origin}/posts?tag=${encodeURIComponent(t)}`,
       })),
+      ...((item.pictures ?? []).length === 0
+        ? {}
+        : {
+            attachment: (item.pictures ?? []).map((pic) => ({
+              type: "Document",
+              mediaType: pic.type,
+              url: pic.url,
+              name: "",
+            })),
+          }),
     };
   };
   const loaders = (ctx: Context<void>) => ({
     documentLoader: ctx.documentLoader,
     contextLoader: ctx.contextLoader,
   });
+  type Loaders = ReturnType<typeof loaders>;
   // Reads other servers signed as NAME (or the site group), as servers that only show their
   // accounts to known servers want (mastodon.social and others). Unsigned when that fails.
   const signedAs = async (ctx: Context<void>, name: string | null) => {
@@ -331,6 +419,29 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     ];
   };
 
+  // Reading without signing, for the pictures a post brings along (they come inside it).
+  const ctxLoaders = () => loaders(federation.createContext(new URL(origin), undefined));
+  // The pictures a post brings along (at most four), as picture tags after its words.
+  const picturesOf = async (note: Note | Page | Article, how: Loaders): Promise<string> => {
+    let out = "";
+    let n = 0;
+    try {
+      for await (const a of note.getAttachments(how)) {
+        if (n >= MOST_PICTURES) break;
+        if (!(a instanceof Document || a instanceof Image)) continue;
+        if (!(a.mediaType ?? "image/").startsWith("image/")) continue;
+        const link = a.url;
+        const src = link instanceof URL ? link.href : (link?.href?.href ?? "");
+        if (!/^https:[/][/]/.test(src) && !src.startsWith("http:")) continue;
+        const alt = escapeHtml(String(a.name ?? "").slice(0, 200));
+        out += `<p><img src="${escapeHtml(src)}" alt="${alt}"></p>`;
+        n++;
+      }
+    } catch (e) {
+      console.log(`Fediverse: could not read a post's pictures: ${String(e)}`);
+    }
+    return out;
+  };
   // A post others write: a Note, or a Page or Article with its title (Needpedia wiki posts,
   // Lemmy threads).
   type Writing = Note | Page | Article;
@@ -343,7 +454,11 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     if (note.attributionId !== null && note.attributionId.href !== writer) return;
     const title = note instanceof Note ? "" : String(note.name ?? "").trim();
     const head = title === "" ? "" : `<p><b>${escapeHtml(title.slice(0, 300))}</b></p>`;
-    const content = cleanHtml(head + String(note.content ?? "")).slice(0, 20000);
+    const words = String(note.content ?? "");
+    const content = cleanHtml(head + words + (await picturesOf(note, ctxLoaders()))).slice(
+      0,
+      20000,
+    );
     const link = note.url;
     const url = link instanceof URL ? link.href : (link?.href?.href ?? note.id.href);
     const when = note.published ?? note.updated;
@@ -381,6 +496,100 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     const object = await announce.getObject(await signedAs(ctx, follower));
     if (!isWriting(object) || object.attributionId === null) return;
     await keepNote(object, object.attributionId.href, by);
+  };
+
+  // Tells the rooms some news from another server.
+  const tell = async (kind: string, data: Record<string, unknown>): Promise<void> => {
+    if (options.events === undefined) return;
+    await options.events.emit(kind, { personId: null, throughAssistant: false }, null, data);
+  };
+  // The number of a public post here, when ADDRESS is one; null otherwise.
+  const postHere = async (address: URL | null): Promise<string | null> => {
+    if (address === null || options.posts === undefined) return null;
+    if (address.origin !== new URL(origin).origin) return null;
+    const number = POST_PATH.exec(address.pathname)?.[1];
+    if (number === undefined) return null;
+    return (await options.posts.one(number)) === null ? null : number;
+  };
+  // An emoji a like or reaction brings: short words, or null.
+  const emojiIn = (said: unknown): string | null => {
+    const text = said === null || said === undefined ? "" : String(said).trim();
+    return text === "" || text.length > 40 ? null : text;
+  };
+  // Keeps one like or boost, once.
+  const keepReaction = async (
+    id: URL | null,
+    object: URL | null,
+    by: string,
+    kind: "like" | "boost",
+    emoji: string | null,
+  ): Promise<void> => {
+    if (id === null || object === null) return;
+    await db.sql`
+      insert into core_federation_reactions (activity_id, object_id, actor_url, kind, emoji)
+      values (${id.href}, ${object.href}, ${by}, ${kind}, ${emoji})
+      on conflict (activity_id) do nothing`;
+  };
+  // A reply to a post here, or to a reply kept here, written by BY: kept (or changed) and told
+  // to the rooms.
+  const keepReply = async (ctx: Context<void>, note: Note, by: string): Promise<void> => {
+    const to = note.replyTargetId;
+    if (note.id === null || to === null) return;
+    if (note.attributionId !== null && note.attributionId.href !== by) return;
+    let post = await postHere(to);
+    let parent: string | null = null;
+    if (post === null) {
+      const row = (
+        await db.sql<{ post_number: string }[]>`
+          select post_number from core_federation_replies where object_id = ${to.href}`
+      )[0];
+      if (row === undefined) return;
+      post = row.post_number;
+      parent = to.href;
+    }
+    const kept = await db.sql<{ actor_url: string }[]>`
+      select actor_url from core_federation_replies where object_id = ${note.id.href}`;
+    if (kept[0] !== undefined && kept[0].actor_url !== by) return;
+    let handle = `${nameInUrl(by)}@${new URL(by).host}`;
+    let name = handle;
+    try {
+      const who = await ctx.lookupObject(by, await signedAs(ctx, null));
+      if (isActor(who)) {
+        const user = String(who.preferredUsername ?? "").trim();
+        if (user !== "") handle = `${user}@${new URL(by).host}`;
+        name = String(who.name ?? "").trim() || handle;
+      }
+    } catch (e) {
+      console.log(`Fediverse: could not read who wrote a reply (${by}): ${String(e)}`);
+    }
+    const words = cleanHtml(String(note.content ?? "")).slice(0, 20000);
+    const html = words + (await picturesOf(note, await signedAs(ctx, null)));
+    const link = note.url;
+    const url = link instanceof URL ? link.href : (link?.href?.href ?? note.id.href);
+    await db.sql`
+      insert into core_federation_replies (object_id, actor_url, post_number)
+      values (${note.id.href}, ${by}, ${post})
+      on conflict (object_id) do nothing`;
+    const news: ReplyNews = {
+      object: note.id.href,
+      post,
+      parent,
+      actor: by,
+      handle: handle.slice(0, 120),
+      name: name.slice(0, 120),
+      html,
+      url,
+    };
+    await tell("fediverse.replied", news);
+  };
+  // An account on another server was deleted: its likes, boosts, replies and kept posts go,
+  // and it no longer follows anyone here.
+  const forgetAccount = async (by: string): Promise<void> => {
+    await db.sql`delete from core_federation_reactions where actor_url = ${by}`;
+    await db.sql`delete from core_federation_replies where actor_url = ${by}`;
+    await db.sql`delete from core_federation_posts where actor_url = ${by} or author_url = ${by}`;
+    await db.sql`delete from core_federation_followers where actor_url = ${by}`;
+    await tell("fediverse.account-gone", { actor: by });
   };
 
   federation
@@ -487,33 +696,86 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       }
     })
     // A new post from someone followed here is kept for the feed; changed and deleted posts
-    // change or go too. Posts from people nobody here follows are not kept.
+    // change or go too. Posts from people nobody here follows are not kept. A reply to a post
+    // here (or to a reply kept here) goes to the rooms, whoever wrote it.
     .on(Create, async (ctx, create) => {
       const by = create.actorId?.href;
-      if (by !== undefined) await keepCreate(ctx, create, by);
+      if (by === undefined) return;
+      await keepCreate(ctx, create, by);
+      const object = await create.getObject(await signedAs(ctx, null));
+      if (object instanceof Note) await keepReply(ctx, object, by);
     })
+    // A boost of a post here is counted; any other is a group account sharing a post.
     .on(Announce, async (ctx, announce) => {
       const by = announce.actorId?.href;
-      if (by !== undefined) await keepAnnounce(ctx, announce, by);
+      if (by === undefined) return;
+      if ((await postHere(announce.objectId)) !== null) {
+        await keepReaction(announce.id, announce.objectId, by, "boost", null);
+        return;
+      }
+      await keepAnnounce(ctx, announce, by);
+    })
+    // A like of a post here (Mastodon's star; Misskey and friends send an emoji in it), or an
+    // emoji reaction.
+    .on(Like, async (_ctx, like) => {
+      const by = like.actorId?.href;
+      if (by === undefined || (await postHere(like.objectId)) === null) return;
+      await keepReaction(like.id, like.objectId, by, "like", emojiIn(like.content));
+    })
+    .on(EmojiReact, async (_ctx, react) => {
+      const by = react.actorId?.href;
+      if (by === undefined || (await postHere(react.objectId)) === null) return;
+      const emoji = emojiIn(react.content) ?? emojiIn(react.name);
+      await keepReaction(react.id, react.objectId, by, "like", emoji);
+    })
+    // Taking back a like, a boost or a follow.
+    .on(Undo, async (ctx, undo) => {
+      const by = undo.actorId?.href;
+      const what = undo.objectId?.href;
+      if (by === undefined || what === undefined) return;
+      await db.sql`
+        delete from core_federation_reactions where activity_id = ${what} and actor_url = ${by}`;
+      let inner: unknown = null;
+      try {
+        inner = await undo.getObject(await signedAs(ctx, null));
+      } catch {
+        return;
+      }
+      if (!(inner instanceof Follow) || inner.objectId === null) return;
+      const target = ctx.parseUri(inner.objectId);
+      if (target?.type !== "actor") return;
+      await db.sql`
+        delete from core_federation_followers
+        where name = ${target.identifier} and actor_url = ${by}`;
     })
     // Changes and deletes come from the post's writer, or from the account it was followed by.
     .on(Update, async (ctx, update) => {
       const by = update.actorId?.href;
       if (by === undefined) return;
-      const object = await update.getObject(ctx);
+      const object = await update.getObject(await signedAs(ctx, null));
       if (!isWriting(object) || object.id === null) return;
       const found = await db.sql`
         select 1 from core_federation_posts
         where object_id = ${object.id.href} and (actor_url = ${by} or author_url = ${by})`;
       if (found.length > 0) await keepNote(object, by);
+      if (object instanceof Note) await keepReply(ctx, object, by);
     })
+    // A deleted post or reply goes; a deleted account takes everything it sent with it.
     .on(Delete, async (_ctx, del) => {
       const by = del.actorId?.href;
       const id = del.objectId?.href;
       if (by === undefined || id === undefined) return;
+      if (id === by) {
+        await forgetAccount(by);
+        return;
+      }
       await db.sql`
         delete from core_federation_posts
         where object_id = ${id} and (actor_url = ${by} or author_url = ${by})`;
+      const gone = await db.sql`
+        delete from core_federation_replies where object_id = ${id} and actor_url = ${by}
+        returning object_id`;
+      if (gone.length > 0) await tell("fediverse.reply-gone", { object: id, actor: by });
     });
   federation.setNodeInfoDispatcher("/nodeinfo/2.1", () => ({
     software: { name: SOFTWARE, version: SOFTWARE_VERSION },
@@ -672,9 +934,19 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     page: number,
   ): Promise<{ posts: FeedPost[]; total: number }> => {
     const rows = await db.sql<
-      { url: string; author: string; content: string; hashtags: string[]; published: Date }[]
+      {
+        id: string;
+        objectId: string;
+        url: string;
+        author: string;
+        content: string;
+        hashtags: string[];
+        published: Date;
+      }[]
     >`
-      select p.url, p.author, p.content, p.hashtags, p.published from core_federation_posts p
+      select p.short_id as id, p.object_id as "objectId", p.url, p.author, p.content, p.hashtags,
+        p.published
+      from core_federation_posts p
       where p.actor_url in (
         select actor_url from core_federation_follows where name = ${name} and status = 'accepted')
       order by p.published desc, p.object_id limit 2000`;
@@ -705,9 +977,9 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
   // Sends an activity, signed by FROM, to each server on its own, so one that is down or slow
   // doesn't stop the others. Gives how many took it.
   const sendEach = async (
-    from: string,
+    from: string | SenderKeyPair[],
     to: To[],
-    activity: Create | Update | Delete | Announce,
+    activity: Create | Update | Delete | Announce | Like | Undo,
   ): Promise<number> => {
     const ctx = federation.createContext(new URL(origin), undefined);
     const one = async (t: To): Promise<boolean> => {
@@ -717,7 +989,9 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       });
       try {
         await Promise.race([
-          ctx.sendActivity({ identifier: from }, t, activity, { immediate: true }),
+          typeof from === "string"
+            ? ctx.sendActivity({ identifier: from }, t, activity, { immediate: true })
+            : ctx.sendActivity(from, t, activity, { immediate: true }),
           late,
         ]);
         return true;
@@ -784,8 +1058,208 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     }
   };
 
+  const reactionsOn = async (ids: string[]): Promise<Map<string, Reactions>> => {
+    const out = new Map<string, Reactions>();
+    if (ids.length === 0) return out;
+    const rows = await db.sql<
+      { object_id: string; kind: string; emoji: string | null; n: number }[]
+    >`
+      select object_id, kind, emoji, count(*)::int as n from core_federation_reactions
+      where object_id in ${db.sql(ids)} and actor_url not like ${`${origin}/%`}
+      group by object_id, kind, emoji`;
+    for (const r of rows) {
+      const got = out.get(r.object_id) ?? { likes: 0, boosts: 0, emoji: {} };
+      if (r.kind === "boost") got.boosts += r.n;
+      else {
+        got.likes += r.n;
+        if (r.emoji !== null) got.emoji[r.emoji] = (got.emoji[r.emoji] ?? 0) + r.n;
+      }
+      out.set(r.object_id, got);
+    }
+    return out;
+  };
+
+  const farPost = async (id: string): Promise<{ objectId: string; url: string } | null> => {
+    if (!/^[0-9a-f]{26}$/.test(id)) return null;
+    const row = (
+      await db.sql<{ object_id: string; url: string }[]>`
+        select object_id, url from core_federation_posts where short_id = ${id} limit 1`
+    )[0];
+    return row === undefined ? null : { objectId: row.object_id, url: row.url };
+  };
+
+  // The server account that wrote a kept post, looked up signed as NAME: where to send to it.
+  const writerOf = async (name: string, objectId: string): Promise<To | null> => {
+    const row = (
+      await db.sql<{ actor_url: string; author_url: string | null }[]>`
+        select actor_url, author_url from core_federation_posts where object_id = ${objectId}`
+    )[0];
+    if (row === undefined) return null;
+    const ctx = federation.createContext(new URL(origin), undefined);
+    try {
+      const them = await ctx.lookupObject(
+        row.author_url ?? row.actor_url,
+        await signedAs(ctx, name),
+      );
+      if (!isActor(them) || them.id === null || them.inboxId === null) return null;
+      return { id: them.id, inboxId: them.inboxId };
+    } catch (e) {
+      console.log(`Fediverse: could not find who wrote ${objectId}: ${String(e)}`);
+      return null;
+    }
+  };
+
+  const react = async (name: string, objectId: string, emoji: string | null): Promise<boolean> => {
+    if ((await known(name)) === null) return false;
+    const me = `${origin}/users/${name}`;
+    const had = (
+      await db.sql<{ activity_id: string; emoji: string | null }[]>`
+        select activity_id, emoji from core_federation_reactions
+        where actor_url = ${me} and object_id = ${objectId} and kind = 'like'`
+    )[0];
+    if ((had?.emoji ?? null) === emoji) return true;
+    const writer = await writerOf(name, objectId);
+    if (writer === null) return false;
+    const ctx = federation.createContext(new URL(origin), undefined);
+    const json = (id: string, said: string | null) => ({
+      id,
+      type: "Like",
+      actor: me,
+      object: objectId,
+      ...(said === null ? {} : { content: said }),
+    });
+    try {
+      if (had !== undefined) {
+        const undo = await Undo.fromJsonLd(
+          {
+            "@context": "https://www.w3.org/ns/activitystreams",
+            id: `${had.activity_id}#undo`,
+            type: "Undo",
+            actor: me,
+            object: json(had.activity_id, had.emoji),
+          },
+          loaders(ctx),
+        );
+        await sendEach(name, [writer], undo);
+        await db.sql`delete from core_federation_reactions where activity_id = ${had.activity_id}`;
+      }
+      if (emoji === null) return true;
+      const id = `${me}#likes/${newId()}`;
+      const like = await Like.fromJsonLd(
+        { "@context": "https://www.w3.org/ns/activitystreams", ...json(id, emoji) },
+        loaders(ctx),
+      );
+      if ((await sendEach(name, [writer], like)) === 0) return false;
+      await db.sql`
+        insert into core_federation_reactions (activity_id, object_id, actor_url, kind, emoji)
+        values (${id}, ${objectId}, ${me}, 'like', ${emoji})
+        on conflict (activity_id) do nothing`;
+      return true;
+    } catch (e) {
+      console.log(`Fediverse: could not send a like for ${objectId}: ${String(e)}`);
+      return false;
+    }
+  };
+
+  const reply = async (name: string, objectId: string, html: string): Promise<boolean> => {
+    if ((await known(name)) === null) return false;
+    const writer = await writerOf(name, objectId);
+    if (writer === null) return false;
+    const me = `${origin}/users/${name}`;
+    const id = `${me}/replies/${newId()}`;
+    const ctx = federation.createContext(new URL(origin), undefined);
+    try {
+      const create = await Create.fromJsonLd(
+        {
+          "@context": "https://www.w3.org/ns/activitystreams",
+          id: `${id}#create`,
+          type: "Create",
+          actor: me,
+          to: [PUBLIC],
+          cc: [writer.id.href],
+          object: {
+            id,
+            type: "Note",
+            attributedTo: me,
+            inReplyTo: objectId,
+            content: cleanHtml(html).slice(0, 20000),
+            to: [PUBLIC],
+            cc: [writer.id.href],
+            published: new Date().toISOString(),
+            tag: [{ type: "Mention", href: writer.id.href }],
+          },
+        },
+        loaders(ctx),
+      );
+      return (await sendEach(name, [writer], create)) > 0;
+    } catch (e) {
+      console.log(`Fediverse: could not send a reply to ${objectId}: ${String(e)}`);
+      return false;
+    }
+  };
+
+  const farewell = async (name: string): Promise<number> => {
+    if (!NAME.test(name)) return 0;
+    const row = (
+      await db.sql<KeyRow[]>`
+        select rsa_private, rsa_public, ed_private, ed_public from core_federation_keys
+        where name = ${name}`
+    )[0];
+    if (row === undefined) return 0;
+    const me = `${origin}/users/${name}`;
+    const keys: SenderKeyPair[] = [
+      { privateKey: await importJwk(row.rsa_private, "private"), keyId: new URL(`${me}#main-key`) },
+      { privateKey: await importJwk(row.ed_private, "private"), keyId: new URL(`${me}#key-2`) },
+    ];
+    const ctx = federation.createContext(new URL(origin), undefined);
+    let n = 0;
+    try {
+      const del = await Delete.fromJsonLd(
+        {
+          "@context": "https://www.w3.org/ns/activitystreams",
+          id: `${me}#delete`,
+          type: "Delete",
+          actor: me,
+          to: [PUBLIC],
+          object: me,
+        },
+        loaders(ctx),
+      );
+      // Their followers, and the servers of the people they follow (where their likes and
+      // replies went), each inbox once.
+      const to = await followersOf([name]);
+      const seen = new Set(to.map((t) => t.inboxId.href));
+      const followed = await db.sql<{ actor_url: string }[]>`
+        select actor_url from core_federation_follows where name = ${name} limit 200`;
+      const signed = await signedAs(ctx, name);
+      const found = await Promise.all(
+        followed.map((f) => inTime(ctx.lookupObject(f.actor_url, signed), SEND_WAIT)),
+      );
+      for (const them of found) {
+        if (!isActor(them) || them.id === null || them.inboxId === null) continue;
+        const inbox = them.endpoints?.sharedInbox ?? them.inboxId;
+        if (seen.has(inbox.href)) continue;
+        seen.add(inbox.href);
+        to.push({ id: them.id, inboxId: inbox });
+      }
+      n = await sendEach(keys, to, del);
+    } catch (e) {
+      console.log(`Fediverse: could not say goodbye for ${name}: ${String(e)}`);
+    }
+    await db.sql`delete from core_federation_reactions where actor_url = ${me}`;
+    await db.sql`delete from core_federation_followers where name = ${name}`;
+    await db.sql`delete from core_federation_follows where name = ${name}`;
+    await db.sql`delete from core_federation_keys where name = ${name}`;
+    return n;
+  };
+
   return {
     middleware,
+    reactionsOn,
+    farPost,
+    react,
+    reply,
+    farewell,
     follow,
     following,
     feed,

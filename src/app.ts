@@ -112,6 +112,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     findPerson,
     posts,
     groups: oldSiteGroup(db, settings.publicUrl),
+    events,
     allowPrivateAddress: settings.testRig,
   });
   app.use("*", fediverse.middleware);

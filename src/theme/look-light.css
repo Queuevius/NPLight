@@ -2990,7 +2990,7 @@ form.inline {
 }
 
 .chat-list {
-  flex: 0 0 16rem;
+  flex: 0 0 clamp(9rem, 28%, 16rem);
   overflow-y: auto;
   border-inline-end: 1px solid var(--color-line);
   padding-inline-end: var(--space-3);
@@ -3066,7 +3066,9 @@ form.inline {
   white-space: pre-wrap;
 }
 
-@media (max-width: 700px) {
+/* Past chats stay on the left, as in most AI chat windows; only a phone's narrow screen puts
+   them above the chat. */
+@media (max-width: 480px) {
   .chat-page {
     flex-direction: column;
   }
@@ -3995,6 +3997,27 @@ a.pill:hover {
 
 .fedi-post {
   margin-block-end: var(--space-4);
+}
+
+/* The box under a post from another server for replying to it. */
+.fedi-reply {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-end;
+  margin-block-start: var(--space-2);
+}
+
+.fedi-reply textarea {
+  flex: 1;
+  min-width: 0;
+}
+
+/* What other servers gave a post here: likes, emoji and boosts. */
+.fedi-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block: var(--space-2);
 }
 
 .fedi-post h5 a {

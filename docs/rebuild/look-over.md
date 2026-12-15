@@ -1108,3 +1108,30 @@ with the AI in more than 2 hours."
   the full page all use /AI. The room's own addresses still work.
 - With no chat asked for, the page (and the small helper) opens the last chat only if it changed
   in the last two hours; otherwise an empty chat, with past chats on the left.
+
+## LNP29 (15 Dec 2026): Fediverse likes and replies
+
+Tony approved the core change ("1 okay"). On /AI: "It's good but it's displaying the previous
+convos at the top, and I want those on the left. Like it is on most AI chat windows."
+
+- /AI keeps past chats on the left down to phone size (480 pixels wide); it used to put them on
+  top below 700, which a half-screen browser window is.
+- Core (src/core/federation): likes, emoji reactions and boosts of posts here are counted
+  (core_federation_reactions), and taken back when undone; an unfollow is heard too. Replies to
+  posts here, and to replies kept here, are told to the rooms (fediverse.replied, reply-gone,
+  account-gone). A deleted account on another server takes its likes, replies and posts here.
+- Replies show as comments by a stand-in person named @user@server (no sign-in), counted new
+  when they arrive so mod aids read them, held like any comment when a mod aid holds. The post
+  writer (and the writer of the comment answered) is told. Banned words keep a reply out.
+- A post page shows "From the Fediverse:" with likes, each emoji and boosts, under the vyybes.
+- Fediverse feed posts (the feed page and the Wall's Fediverse tab) get the Vyybe Meter and a
+  reply box. Each person sends one like per post: the emoji of the first vyybe they still give
+  it; taking that one back sends the next one's emoji instead; none left takes the like back.
+  Could instead send one emoji reaction per vyybe, but Mastodon and Misskey keep one per person.
+- Pictures (up to four, not the ones inside the text) go out with posts as attachments, and
+  pictures in posts and replies from other servers come in (a reply's as "Picture: address").
+- Deleting an account here says goodbye to its followers and the servers of people it
+  follows before the account goes (they check the goodbye with its key); the delete waits a
+  few seconds at most.
+- Not built yet: relays; boosting from here; a reply here showing in the person's own feed.
+- Journey: fediverse-likes-and-replies.

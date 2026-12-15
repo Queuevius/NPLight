@@ -21,9 +21,11 @@ import {
   STAMP,
   SendBox,
 } from "../../theme/offers.tsx";
-import type { PostItem } from "../../core/federation/offers.ts";
+import { shortId, type PostItem, type ReplyNews } from "../../core/federation/offers.ts";
+import { farPostTools } from "../fediverse/offers.tsx";
 import {
   fediverseName,
+  personFromAfar,
   needsCheck,
   nameOf,
   peopleMatching,
@@ -130,6 +132,103 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
 // Posts people write for themselves, not the wiki: each gets the Vyybe Meter and the Tokens
 // row. Wiki posts (Subjects, Problems, Ideas) keep the rating and the layers.
 export const USER_TYPES: readonly PostType[] = ["quick", "have", "want", "social", "geomaxing"];
+
+// What other servers (Mastodon and friends) gave a post made here: likes, with how many of each
+// emoji the ones that send one gave, and boosts. Nothing when there are none.
+async function fediverseCounts(kit: Kit, post: Post): Promise<Child> {
+  if (post.home !== kit.home) return null;
+  const id = `${kit.home}/posts/${post.number}`;
+  const got = (await kit.fediverse.reactionsOn([id])).get(id);
+  if (got === undefined || got.likes + got.boosts === 0) return null;
+  const star = String.fromCodePoint(9733);
+  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+  return (
+    <p class="fedi-reactions" title="Likes and boosts from Mastodon and other Fediverse sites">
+      <span>From the Fediverse:</span>
+      {got.likes === 0 ? null : (
+        <span>
+          {star} {plural(got.likes, "like")}
+        </span>
+      )}
+      {Object.entries(got.emoji).map(([e, n]) => (
+        <span>
+          {e} {String(n)}
+        </span>
+      ))}
+      {got.boosts === 0 ? null : <span>{plural(got.boosts, "boost")}</span>}
+    </p>
+  );
+}
+
+// A reply from another server, kept as a comment on the post it answers. Its writer is a
+// stand-in person here named by their fediverse address (no sign-in: their account lives on
+// their own server). It counts as new when it arrives, so the group mod aid reads it.
+async function keepFediverseReply(kit: Kit, r: ReplyNews): Promise<void> {
+  const post = (
+    await kit.db.sql<
+      { id: string; number: string; title: string; owner_id: string; group_id: string | null }[]
+    >`
+      select id, number, title, owner_id, group_id from posts_posts
+      where number = ${r.post} and deleted_at is null and purged_at is null`
+  )[0];
+  if (post === undefined) return;
+  const id = shortId(`fediverse-reply:${r.object}`);
+  const words = textOf(r.html).trim();
+  const pictures = [...r.html.matchAll(/<img src="([^"]+)"/g)].map((m) => `Picture: ${m[1] ?? ""}`);
+  const body = [words, ...pictures]
+    .filter((w) => w !== "")
+    .join("\n\n")
+    .slice(0, 20000);
+  const was = await kit.db.sql<{ id: string }[]>`select id from posts_comments where id = ${id}`;
+  if (was.length > 0) {
+    await kit.db.sql`
+      update posts_comments set body = ${body}, edited_at = now()
+      where id = ${id} and body <> ${body}`;
+    return;
+  }
+  const checked = await kit.doorIn.takeIn(body, "federation");
+  if (!checked.ok) return;
+  const personId = await personFromAfar(kit.db, {
+    uuid: "",
+    id: shortId(`fediverse-person:${r.actor}`),
+    name: `@${r.handle}`,
+  });
+  // A reply to a reply sits under that reply's top comment, as only top comments take replies.
+  let parentId: string | null = null;
+  let parentGroup: string | null = null;
+  let parentWriter: string | null = null;
+  if (r.parent !== null) {
+    const above = (
+      await kit.db.sql<
+        { id: string; parent_id: string | null; group_id: string | null; person_id: string }[]
+      >`
+        select id, parent_id, group_id, person_id from posts_comments
+        where id = ${shortId(`fediverse-reply:${r.parent}`)} and post_id = ${post.id}`
+    )[0];
+    if (above !== undefined) {
+      parentId = above.parent_id ?? above.id;
+      parentGroup = above.group_id;
+      parentWriter = above.person_id;
+    }
+  }
+  const writer: Actor = { personId, level: "person", throughAssistant: false };
+  const holder =
+    kit.ai === null ? null : await aidHolds(kit.db, [post.group_id, parentGroup], writer);
+  await kit.db.sql`
+    insert into posts_comments (id, post_id, person_id, body, parent_id, aid, aid_group)
+    values (${id}, ${post.id}, ${personId}, ${checked.text}, ${parentId},
+      ${holder === null ? "" : "held"}, ${holder})
+    on conflict (id) do nothing`;
+  const to = [post.owner_id, ...(parentWriter === null || holder !== null ? [] : [parentWriter])];
+  const says = `@${r.handle} replied from the Fediverse on ${post.title}`;
+  for (const person of [...new Set(to)].filter((p) => p !== personId)) {
+    await kit.events.emit("posts.notice", { personId, throughAssistant: false }, null, {
+      to: person,
+      says,
+      link: `/posts/${post.number}#comments`,
+    });
+  }
+}
 
 // The Vyybe Meter under a post people write. back is where a tap returns to; after goes at the
 // end of the meter's row.
@@ -3167,6 +3266,9 @@ async function fediverseItem(db: Database, home: string, row: Row): Promise<Post
   const typed = await db.sql<{ tag: string }[]>`
     select tag from posts_tags where post_id = ${post.id}`;
   const tags = [...new Set([...typed.map((t) => t.tag), ...tagsIn(textOf(post.body))])];
+  const pics = await db.sql<{ id: string; file_type: string }[]>`
+    select id, file_type from posts_pictures where post_id = ${post.id} and not in_text order by at
+    limit 4`;
   return {
     id: `${home}/posts/${post.number}`,
     kind: NOTE_TYPES.includes(post.type) ? "Note" : "Page",
@@ -3177,6 +3279,7 @@ async function fediverseItem(db: Database, home: string, row: Row): Promise<Post
     published: post.createdAt,
     updated: post.updatedAt,
     tags: tags.slice(0, 30),
+    pictures: pics.map((p) => ({ url: `${home}/posts/picture/${p.id}`, type: p.file_type })),
   };
 }
 
@@ -3214,6 +3317,37 @@ export async function postForFediverse(
 export const room: Room = {
   key: "posts",
   mount(router, kit) {
+    // Replies from Mastodon and other servers: kept as comments (a changed one changes), gone
+    // ones go, and a deleted account takes its replies with it.
+    kit.events.on("fediverse.replied", async (event) => {
+      const d = event.data;
+      const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
+      if (str("object") === "" || str("post") === "" || str("actor") === "") return;
+      await keepFediverseReply(kit, {
+        object: str("object"),
+        post: str("post"),
+        parent: str("parent") === "" ? null : str("parent"),
+        actor: str("actor"),
+        handle: str("handle"),
+        name: str("name"),
+        html: str("html"),
+        url: str("url"),
+      });
+    });
+    kit.events.on("fediverse.reply-gone", async (event) => {
+      const object = event.data["object"];
+      if (typeof object !== "string") return;
+      await kit.db.sql`
+        update posts_comments set body = '', deleted_at = coalesce(deleted_at, now())
+        where id = ${shortId(`fediverse-reply:${object}`)}`;
+    });
+    kit.events.on("fediverse.account-gone", async (event) => {
+      const actor = event.data["actor"];
+      if (typeof actor !== "string") return;
+      await kit.db.sql`
+        update posts_comments set body = '', deleted_at = coalesce(deleted_at, now())
+        where person_id = ${shortId(`fediverse-person:${actor}`)}`;
+    });
     // Delete account: this room's share of what the person made goes.
     kit.events.on("accounts.deleted", async (event) => {
       const p = event.data["person"];
@@ -4045,6 +4179,10 @@ export const room: Room = {
         const fediName = (await fediverseName(kit.db, personId)) ?? "";
         const { posts } = await kit.fediverse.feed(fediName, "", 1);
         const few = posts.slice(0, 5);
+        const tools = new Map<string, Child>();
+        const viewer = (await actorOf(kit.db, c)).personId;
+        const tab = `${c.req.path}?${new URLSearchParams(c.req.query()).toString()}`;
+        for (const p of few) tools.set(p.id, await farPostTools(kit, p.id, viewer, tab));
         pane = (
           <div class="feed-pane">
             <div class="card wall-search feed-search">
@@ -4069,7 +4207,7 @@ export const room: Room = {
             ) : (
               <>
                 {few.map((p) => (
-                  <div class="card fedi-post">
+                  <div class="card fedi-post" id={`post-${p.id}`}>
                     <h5>
                       <a href={p.url} target="_blank" rel="noopener noreferrer">
                         Subject: Post from Fediverse
@@ -4094,6 +4232,7 @@ export const room: Room = {
                         ))}
                       </p>
                     )}
+                    {tools.get(p.id)}
                   </div>
                 ))}
                 <p class="center">
@@ -4548,6 +4687,7 @@ export const room: Room = {
               {USER_TYPES.includes(post.type)
                 ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
                 : null}
+              {await fediverseCounts(kit, post)}
               <div class="older-actions">
                 <ReportShare
                   postId={post.id}
@@ -4763,6 +4903,7 @@ export const room: Room = {
             {USER_TYPES.includes(post.type)
               ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
               : null}
+            {await fediverseCounts(kit, post)}
             <div class="post-actions">
               <ReportShare postId={post.id} summary={summary} shares={shares} signedIn={signedIn} />
               {signedIn ? (
