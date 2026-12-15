@@ -832,3 +832,8 @@ Tony: "I want all posts to federate."
 - Not yet: pictures in posts; telling servers when a whole account is deleted; relays.
 - Journey: every-post-federates (two copies: follow a person, follow the site group, public
   posts arrive, private ones don't, outbox, post lookup, edit, delete).
+- LNP24b: following clearcrow@mastodon.social said "Could not find ActivityPub endpoint". Many
+  servers (mastodon.social among them) only show their accounts to servers that sign their
+  requests. Looking someone up, reading their newest posts and reading shared posts are now
+  signed as the person here (or the site group), with an unsigned try after; failures are
+  written to the server's log with the reason.

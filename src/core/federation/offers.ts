@@ -26,7 +26,6 @@ import {
   Update,
   isActor,
   Person as Actor,
-  type Object as ApObject,
 } from "@fedify/fedify/vocab";
 import { PostgresKvStore } from "@fedify/postgres";
 import type { MiddlewareHandler } from "hono";
@@ -235,6 +234,28 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     documentLoader: ctx.documentLoader,
     contextLoader: ctx.contextLoader,
   });
+  // Reads other servers signed as NAME (or the site group), as servers that only show their
+  // accounts to known servers want (mastodon.social and others). Unsigned when that fails.
+  const signedAs = async (ctx: Context<void>, name: string | null) => {
+    const who = name ?? (options.posts === undefined ? null : site);
+    if (who !== null) {
+      try {
+        return {
+          documentLoader: await ctx.getDocumentLoader({ identifier: who }),
+          contextLoader: ctx.contextLoader,
+        };
+      } catch (e) {
+        console.log(`Fediverse: no signed reading as ${who}: ${String(e)}`);
+      }
+    }
+    return loaders(ctx);
+  };
+  // The account here that follows the account at URL, for signing what is read from it.
+  const followerHere = async (url: string): Promise<string | null> =>
+    (
+      await db.sql<{ name: string }[]>`
+        select name from core_federation_follows where actor_url = ${url} and status = 'accepted' limit 1`
+    )[0]?.name ?? null;
   // A Create (new) or Update (changed) of a post, by the account BY.
   const activityOf = async (
     ctx: Context<void>,
@@ -342,28 +363,22 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
   };
 
   // Keeps the post a Create brings, when someone here follows its writer.
-  const keepCreate = async (
-    ctx: Parameters<ApObject["getAttribution"]>[0],
-    create: Create,
-    by: string,
-  ): Promise<void> => {
-    const followed = await db.sql`
-      select 1 from core_federation_follows where actor_url = ${by} and status = 'accepted' limit 1`;
-    if (followed.length === 0) return;
-    const object = await create.getObject(ctx);
+  const keepCreate = async (ctx: Context<void>, create: Create, by: string): Promise<void> => {
+    const follower = await followerHere(by);
+    if (follower === null) return;
+    const object = await create.getObject(await signedAs(ctx, follower));
     if (isWriting(object)) await keepNote(object, by);
   };
   // Keeps the post an Announce passes on (a group account sharing someone's post), when someone
   // here follows the account that passed it on.
   const keepAnnounce = async (
-    ctx: Parameters<ApObject["getAttribution"]>[0],
+    ctx: Context<void>,
     announce: Announce,
     by: string,
   ): Promise<void> => {
-    const followed = await db.sql`
-      select 1 from core_federation_follows where actor_url = ${by} and status = 'accepted' limit 1`;
-    if (followed.length === 0) return;
-    const object = await announce.getObject(ctx);
+    const follower = await followerHere(by);
+    if (follower === null) return;
+    const object = await announce.getObject(await signedAs(ctx, follower));
     if (!isWriting(object) || object.attributionId === null) return;
     await keepNote(object, object.attributionId.href, by);
   };
@@ -454,18 +469,20 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       // Read their newest posts once, so the feed isn't empty until they next post. A server
       // that is slow or says no only means fewer posts at the start.
       try {
-        const them = await ctx.lookupObject(by);
+        const signed = await signedAs(ctx, String(done[0]?.["name"] ?? ""));
+        const them = await ctx.lookupObject(by, signed);
         if (!isActor(them)) return;
-        const outbox = await them.getOutbox(ctx);
+        const outbox = await them.getOutbox(signed);
         if (outbox === null) return;
         let n = 0;
-        for await (const item of ctx.traverseCollection(outbox)) {
+        for await (const item of ctx.traverseCollection(outbox, signed)) {
           if (n >= FIRST_READ) break;
           n++;
           if (item instanceof Create) await keepCreate(ctx, item, by);
           else if (item instanceof Announce) await keepAnnounce(ctx, item, by);
         }
-      } catch {
+      } catch (e) {
+        console.log(`Fediverse: could not read the newest posts of ${by}: ${String(e)}`);
         return;
       }
     })
@@ -599,11 +616,15 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     if (href === null) return nowhere;
     const ctx = federation.createContext(new URL(origin), undefined);
     const me = ctx.getActorUri(name);
-    let target;
-    try {
-      target = await ctx.lookupObject(href);
-    } catch {
-      target = null;
+    let target = null;
+    for (const signed of [true, false]) {
+      try {
+        target = await ctx.lookupObject(href, signed ? await signedAs(ctx, name) : loaders(ctx));
+      } catch (e) {
+        console.log(`Fediverse: looking up ${href} (signed ${signed}) failed: ${String(e)}`);
+        target = null;
+      }
+      if (isActor(target)) break;
     }
     if (!isActor(target) || target.id === null || target.inboxId === null) return nowhere;
     const actorUrl = target.id.href;
