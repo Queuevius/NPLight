@@ -986,3 +986,51 @@ showed with a 200 limit ("Looks like it's mostly working and I'm good with "clos
   address first.
 - A vyybe tap's return address can't start with "/\" either (browsers read that as another site).
 - Deleting an account now deletes its feed choices too.
+
+## LNP27 (14 Dec 2026): mod aids, every group's own AI helper
+
+Tony: "People who run group accounts on social media always get abusive language from people, I
+want to make group accounts have their own AI assistant with a KB from Needpedia that
+superceeds everything else, and a KB from people running groups that lets them add their own
+instructions. These are moderator aids, or mod aids for short. When someone creates a group for
+the first time a generic robot picture pops up with a description that anyone running a group
+gets their own assistant with it's own instructions on how you like to do things and what you
+want help with. This includes: -filtering out abusive comments -giving you updates on key
+activities -automatic replies using your own (potentially complex) instructions -guarding your
+space in various ways."
+
+Asked what happens to abusive comments, how replies go out, and who pays, Tony: "The admin
+chooses", "The mod decides everything about their aid, I want to give them options", and "I do.
+When we make limits for user access to AI tokens, we'll need to add an option that lets people
+plug in their own API keys to continue."
+
+- The mod aid lives in the groups room (src/rooms/groups/mod-aid.tsx, tables groups_aid*), so no
+  new room (a new room needs a core change). Page /groups/ID/mod-aid, for the group's owner and
+  admins (and site admins); a layer's mod aid is its group's. A Mod aid button sits by Edit.
+- What it reads: comments on posts the group wrote (posts made while speaking for the group,
+  layers included) and replies to the group's own comments. Not read: the group's own comments,
+  comments from people who run the group, and Talk (members only). Every 15 seconds, with the
+  quick model; Needpedia pays, up to 500 readings per group per day (then comments go in unread).
+- Needpedia's rules come first and win: ModAid on the AI Prompts page (MODAID_DEFAULT until the
+  master admin saves one) and Knowledge pieces for "Mod aids". A first version to adjust, which
+  says criticism of a group is not abuse on its own unless the group's instructions keep it out,
+  and a group can't have comments hidden for who someone is. Groups see these rules on the page.
+- The group's own instructions: titled pieces (up to 40, the AI gets the first 12,000 letters).
+- Abusive comments, admin's choice: hide at once (default; the writer and the group's admins
+  still see it, greyed, with Put it back), hold every new comment until it has been read (held
+  ones go in after an hour if the AI is down), or leave it up and tell the admins at once with a
+  Hide button. Put back by an admin, the mod aid leaves that comment alone; hidden stays hidden
+  when edited.
+- Automatic replies, admin's choice: off (default), drafts the admins send (and can edit), or
+  straight out as the group, marked "written by the group's mod aid". Replies pass the banned
+  words check and go under the top comment, as only top comments take replies.
+- Updates: once a day (default; one notice per admin), right away, or off; all of it is listed
+  on the page either way. A new notice kind, mod-aid, in notice settings.
+- Guarding: blocked people (by name, or the Block link in the log), web links from people not in
+  the group, floods (more than 8 comments in an hour); these go the same way as abusive comments
+  and cost no AI. Anything else goes in the instructions.
+- The pop-up (Tony's words): the first time a person who runs a group opens it, the page opens
+  the pop-up with a robot (an original drawing, RobotPicture in the theme) and Set up your mod
+  aid. Once per person, so people already running groups see it once too.
+- Choice: every group's mod aid starts on (hiding abuse); an admin can turn it off.
+- Journey: mod-aids.

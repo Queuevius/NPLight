@@ -60,7 +60,7 @@ import {
   type Summary,
 } from "../reactions/offers.tsx";
 import { TrackButton, trackChoices } from "../notifications/offers.tsx";
-import { actingGroup, groupNames, groupsOf } from "../groups/offers.tsx";
+import { actingGroup, aidHolds, groupNames, groupsOf, runsGroup } from "../groups/offers.tsx";
 import {
   KINDS,
   SectionPanel,
@@ -1455,18 +1455,36 @@ type CommentRow = {
   parent_id: string | null;
   group_id: string | null;
   edited_at: Date | null;
+  aid: string;
+  aid_group: string | null;
 };
 
-// A post's comments, newest first: the first few top comments and every reply to them.
+// A post's comments, newest first: the first few top comments and every reply to them. A
+// comment a group's mod aid kept out is seen only by its writer and the people who run the
+// group, who may put it back (canPutBack).
 async function commentsOf(
   db: Database,
   postId: string,
   shown: number,
-): Promise<{ entries: Entry[]; total: number; all: number }> {
-  const rows = await db.sql<CommentRow[]>`
-    select id, person_id, body, at, parent_id, group_id, edited_at from posts_comments
+  actor: Actor,
+): Promise<{ entries: Entry[]; total: number; all: number; canPutBack: Set<string> }> {
+  const all = await db.sql<CommentRow[]>`
+    select id, person_id, body, at, parent_id, group_id, edited_at, aid, aid_group
+    from posts_comments
     where post_id = ${postId} and deleted_at is null order by at desc
   `;
+  const runs = new Map<string, boolean>();
+  const canPutBack = new Set<string>();
+  const rows: CommentRow[] = [];
+  for (const r of all) {
+    if (r.aid === "hidden" || r.aid === "held") {
+      const g = r.aid_group ?? "";
+      if (!runs.has(g)) runs.set(g, await runsGroup(db, actor, g));
+      if (runs.get(g) === true) canPutBack.add(r.id);
+      else if (actor.personId !== r.person_id) continue;
+    }
+    rows.push(r);
+  }
   const top = rows.filter((r) => r.parent_id === null);
   const keep = new Set(top.slice(0, shown).map((r) => r.id));
   const entries = rows
@@ -1479,8 +1497,9 @@ async function commentsOf(
       body: r.body,
       at: r.at,
       editedAt: r.edited_at,
+      aid: r.aid,
     }));
-  return { entries, total: top.length, all: rows.length };
+  return { entries, total: top.length, all: rows.length, canPutBack };
 }
 
 // What an edit changed, for the Recent page: the words between the part the old and new text
@@ -1535,7 +1554,7 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
   const canWrite = allowed(actor, "posts.create") && me !== null;
   const cards = [];
   for (const p of posts) {
-    const comments = await commentsOf(kit.db, p.id, COMMENT_PAGE);
+    const comments = await commentsOf(kit.db, p.id, COMMENT_PAGE, actor);
     const names = await namesFor(kit.db, [
       p.ownerId,
       ...comments.entries.map((x) => x.personId),
@@ -1658,6 +1677,7 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
           placeholder="Add Comment"
           flagged={await myItemFlags(kit.db, p.id, me)}
           flagCounts={await itemFlagCounts(kit.db, p.id)}
+          canPutBack={comments.canPutBack}
           noAddBox
           urls={{
             add: `/posts/${p.number}/comment`,
@@ -1665,6 +1685,7 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
             remove: (id) => `/posts/${p.number}/comment/${id}/delete`,
             flag: (id) => `/reactions/${p.id}/item/comment/${id}`,
             unflag: (id) => `/reactions/${p.id}/item/comment/${id}/unflag`,
+            putBack: (id) => `/groups/comments/${id}/put-back`,
           }}
         />
         {comments.total > COMMENT_PAGE ? (
@@ -2487,6 +2508,7 @@ export async function adminLinks(
   const comments = (
     await db.sql<{ person_id: string; body: string }[]>`
       select person_id, body from posts_comments where post_id = ${post.id} and deleted_at is null
+        and aid not in ('hidden', 'held')
       order by at, id
     `
   ).map((r) => ({ personId: r.person_id, body: r.body }));
@@ -2711,6 +2733,166 @@ export async function removeComment(db: Database, id: string): Promise<void> {
     update posts_comments set deleted_at = now()
     where (id = ${id} or parent_id = ${id}) and deleted_at is null
   `;
+}
+
+// ---- For the groups room's mod aids ----
+
+// A comment in a group's space, as a mod aid reads it: on a post the group wrote, or a reply
+// to one of the group's comments. When is when it was written or last edited.
+export type AidComment = {
+  id: string;
+  postId: string;
+  postNumber: string;
+  postTitle: string;
+  postText: string;
+  postGroup: string | null;
+  parentId: string | null;
+  parentGroup: string | null;
+  parentText: string;
+  personId: string;
+  groupId: string | null;
+  body: string;
+  aid: string;
+  aidGroup: string | null;
+  when: Date;
+};
+
+type AidRow = {
+  id: string;
+  post_id: string;
+  number: string;
+  title: string;
+  post_body: string;
+  post_group: string | null;
+  parent_id: string | null;
+  parent_group: string | null;
+  parent_body: string | null;
+  person_id: string;
+  group_id: string | null;
+  body: string;
+  aid: string;
+  aid_group: string | null;
+  at: Date;
+};
+
+function aidComment(r: AidRow): AidComment {
+  return {
+    id: r.id,
+    postId: r.post_id,
+    postNumber: r.number,
+    postTitle: r.title,
+    postText: textOf(r.post_body).slice(0, 1500),
+    postGroup: r.post_group,
+    parentId: r.parent_id,
+    parentGroup: r.parent_group,
+    parentText: r.parent_body ?? "",
+    personId: r.person_id,
+    groupId: r.group_id,
+    body: r.body,
+    aid: r.aid,
+    aidGroup: r.aid_group,
+    when: r.at,
+  };
+}
+
+// Comments in any group's space written or edited after a moment, oldest first.
+export async function commentsForAids(db: Database, after: Date): Promise<AidComment[]> {
+  const rows = await db.sql<AidRow[]>`
+    select c.id, c.post_id, coalesce(p.number, p.id) as number, p.title, p.body as post_body,
+      p.group_id as post_group, c.parent_id, t.group_id as parent_group, t.body as parent_body,
+      c.person_id, c.group_id, c.body, c.aid, c.aid_group,
+      greatest(c.at, coalesce(c.edited_at, c.at)) as at
+    from posts_comments c
+    join posts_posts p on p.id = c.post_id
+    left join posts_comments t on t.id = c.parent_id
+    where greatest(c.at, coalesce(c.edited_at, c.at)) > ${after} and c.deleted_at is null
+      and (p.group_id is not null or t.group_id is not null)
+    order by greatest(c.at, coalesce(c.edited_at, c.at)) limit 100
+  `;
+  return rows.map(aidComment);
+}
+
+// One comment still there, as a mod aid reads it, or null.
+export async function commentForAid(db: Database, id: string): Promise<AidComment | null> {
+  if (!isId(id)) return null;
+  const rows = await db.sql<AidRow[]>`
+    select c.id, c.post_id, coalesce(p.number, p.id) as number, p.title, p.body as post_body,
+      p.group_id as post_group, c.parent_id, t.group_id as parent_group, t.body as parent_body,
+      c.person_id, c.group_id, c.body, c.aid, c.aid_group, c.at
+    from posts_comments c
+    join posts_posts p on p.id = c.post_id
+    left join posts_comments t on t.id = c.parent_id
+    where c.id = ${id} and c.deleted_at is null
+  `;
+  const r = rows[0];
+  return r === undefined ? null : aidComment(r);
+}
+
+// Keeps a comment out of a group's space (hidden or held), or lets it back in ("").
+export async function setCommentAid(
+  db: Database,
+  id: string,
+  aid: "" | "hidden" | "held",
+  groupId: string | null,
+): Promise<void> {
+  await db.sql`
+    update posts_comments set aid = ${aid}, aid_group = ${aid === "" ? null : groupId}
+    where id = ${id} and aid <> 'reply'
+  `;
+}
+
+// A reply a group's mod aid writes for the group, under the comment it answers (or under that
+// comment's top comment, as only top comments take replies). Returns the post's number.
+export async function addAidReply(
+  db: Database,
+  commentId: string,
+  groupId: string,
+  personId: string,
+  words: string,
+): Promise<string | null> {
+  const c = await commentForAid(db, commentId);
+  if (c === null) return null;
+  await db.sql`
+    insert into posts_comments (id, post_id, person_id, body, parent_id, group_id, aid)
+    values (${newId()}, ${c.postId}, ${personId}, ${words.slice(0, 5000)},
+      ${c.parentId ?? c.id}, ${groupId}, 'reply')
+  `;
+  return c.postNumber;
+}
+
+// How many comments one person wrote in a group's space in the last hour.
+export async function commentsInLastHour(
+  db: Database,
+  personId: string,
+  groupIds: string[],
+): Promise<number> {
+  if (groupIds.length === 0) return 0;
+  const rows = await db.sql<{ n: number }[]>`
+    select count(*)::int as n from posts_comments c
+    join posts_posts p on p.id = c.post_id
+    left join posts_comments t on t.id = c.parent_id
+    where c.person_id = ${personId} and c.at > now() - interval '1 hour'
+      and (p.group_id in ${db.sql(groupIds)} or t.group_id in ${db.sql(groupIds)})
+  `;
+  return rows[0]?.n ?? 0;
+}
+
+// Lets in comments still held after an hour (their mod aid never read them, as when the AI
+// could not be reached). Returns them.
+export async function releaseStaleHeld(
+  db: Database,
+): Promise<{ id: string; groupId: string | null }[]> {
+  const rows = await db.sql<{ id: string; aid_group: string | null }[]>`
+    select id, aid_group from posts_comments
+    where aid = 'held' and greatest(at, coalesce(edited_at, at)) < now() - interval '1 hour'
+    limit 200
+  `;
+  for (const r of rows) {
+    await db.sql`
+      update posts_comments set aid = '', aid_group = null where id = ${r.id} and aid = 'held'
+    `;
+  }
+  return rows.map((r) => ({ id: r.id, groupId: r.aid_group }));
 }
 
 // Puts an older text back on a post after an admin destroyed its newest version, as the old
@@ -3468,7 +3650,7 @@ export const room: Room = {
         }[]
       >`
         select id, post_id, person_id, at, body, parent_id from posts_comments
-        where deleted_at is null order by at desc limit 40
+        where deleted_at is null and aid not in ('hidden', 'held') order by at desc limit 40
       `;
       const items: Item[] = [
         ...made.map((r) => {
@@ -4178,7 +4360,7 @@ export const room: Room = {
       const trail = await trailOf(kit.db, main);
       const map = await mapAround(kit.db, v, main, trail);
       const pages = Math.max(1, Math.min(100, Number(c.req.query("comments") ?? "1") || 1));
-      const comments = await commentsOf(kit.db, post.id, pages * COMMENT_PAGE);
+      const comments = await commentsOf(kit.db, post.id, pages * COMMENT_PAGE, actor);
       const sections = await sectionsOf(kit.db, post.id);
       const allEntries = [...comments.entries, ...[...sections.values()].flat()];
       const versions = await versionsOf(kit.db, post.id);
@@ -4407,6 +4589,7 @@ export const room: Room = {
                 placeholder="Add Comment"
                 flagged={flagged}
                 flagCounts={flagCounts}
+                canPutBack={comments.canPutBack}
                 noAddBox
                 urls={{
                   add: `/posts/${post.number}/comment`,
@@ -4414,6 +4597,7 @@ export const room: Room = {
                   remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                   flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
                   unflag: (id) => `/reactions/${post.id}/item/comment/${id}/unflag`,
+                  putBack: (id) => `/groups/comments/${id}/put-back`,
                 }}
               />
               {comments.total > pages * COMMENT_PAGE ? (
@@ -4660,12 +4844,14 @@ export const room: Room = {
                   placeholder="Add Comment"
                   flagged={flagged}
                   flagCounts={flagCounts}
+                  canPutBack={comments.canPutBack}
                   urls={{
                     add: `/posts/${post.number}/comment`,
                     edit: (id) => `/posts/${post.number}/comment/${id}/edit`,
                     remove: (id) => `/posts/${post.number}/comment/${id}/delete`,
                     flag: (id) => `/reactions/${post.id}/item/comment/${id}`,
                     unflag: (id) => `/reactions/${post.id}/item/comment/${id}/unflag`,
+                    putBack: (id) => `/groups/comments/${id}/put-back`,
                   }}
                 />
                 {comments.total > pages * COMMENT_PAGE ? (
@@ -5033,21 +5219,28 @@ export const room: Room = {
       }
       const parentRaw = text(form, "parent");
       let parentId: string | null = null;
+      let parentGroup: string | null = null;
       if (isId(parentRaw)) {
-        const found = await kit.db.sql<{ id: string }[]>`
-          select id from posts_comments where id = ${parentRaw} and post_id = ${post.id}
+        const found = await kit.db.sql<{ id: string; group_id: string | null }[]>`
+          select id, group_id from posts_comments where id = ${parentRaw} and post_id = ${post.id}
         `;
         parentId = found[0]?.id ?? null;
+        parentGroup = found[0]?.group_id ?? null;
       }
       const groupId = await actingGroup(kit.db, actor.personId);
+      // A group whose mod aid holds new comments in its space until it has read them.
+      const holder =
+        kit.ai === null ? null : await aidHolds(kit.db, [post.groupId, parentGroup], actor);
       await kit.db.sql`
-        insert into posts_comments (id, post_id, person_id, body, parent_id, group_id)
-        values (${newId()}, ${post.id}, ${actor.personId}, ${checked.text}, ${parentId}, ${groupId})
+        insert into posts_comments (id, post_id, person_id, body, parent_id, group_id, aid, aid_group)
+        values (${newId()}, ${post.id}, ${actor.personId}, ${checked.text}, ${parentId}, ${groupId},
+          ${holder === null ? "" : "held"}, ${holder})
       `;
       // As on the old site: the post's writer hears of a new comment; a reply goes to the
-      // comment's writer, everyone else who replied to it, and the post's writer.
+      // comment's writer, everyone else who replied to it, and the post's writer. A held
+      // comment goes only to the post's writer until the mod aid lets it in.
       let to: string[] = [];
-      if (parentId === null) to = [post.ownerId];
+      if (parentId === null || holder !== null) to = [post.ownerId];
       else {
         const rows = await kit.db.sql<{ person_id: string }[]>`
           select person_id from posts_comments
@@ -5108,6 +5301,19 @@ export const room: Room = {
       await kit.db.sql`
         update posts_comments set body = ${checked.text}, edited_at = now() where id = ${row.id}
       `;
+      // An edited comment in a holding group's space waits for its mod aid again.
+      const place = await kit.db.sql<{ group_id: string | null; aid: string }[]>`
+        select t.group_id, c.aid from posts_comments c
+        left join posts_comments t on t.id = c.parent_id where c.id = ${row.id}
+      `;
+      const again =
+        kit.ai === null || place[0]?.aid !== ""
+          ? null
+          : await aidHolds(kit.db, [post.groupId, place[0]?.group_id ?? null], actor);
+      if (again !== null)
+        await kit.db.sql`
+          update posts_comments set aid = 'held', aid_group = ${again} where id = ${row.id}
+        `;
       // As on the old site, people who replied to a comment hear when its writer edits it.
       const repliers = await kit.db.sql<{ person_id: string }[]>`
         select person_id from posts_comments where parent_id = ${row.id} and deleted_at is null

@@ -41,6 +41,8 @@ export type Entry = {
   body: string;
   at: Date;
   editedAt: Date | null;
+  // Comments only: hidden or held by a group's mod aid, or reply when its mod aid wrote it.
+  aid?: string;
 };
 
 type Row = {
@@ -112,6 +114,8 @@ export type ThreadUrls = {
   remove: (id: string) => string;
   flag?: (id: string) => string;
   unflag?: (id: string) => string;
+  // Puts a comment a group's mod aid kept out back in the group's space.
+  putBack?: (id: string) => string;
 };
 
 export type ThreadProps = {
@@ -127,6 +131,8 @@ export type ThreadProps = {
   flagCounts?: Map<string, number>;
   // When the page shows the box to write in somewhere else, as the old Problem page does.
   noAddBox?: boolean;
+  // Comments kept out by a mod aid that this person may put back (they run the group).
+  canPutBack?: Set<string>;
 };
 
 // A date as the old site wrote it: 05-12-2026.
@@ -155,14 +161,32 @@ function OneEntry(props: ThreadProps & { entry: Entry; replies: Entry[] }) {
   const top = e.parentId === null;
   const flagUrl = props.urls.flag;
   const unflagUrl = props.urls.unflag;
+  const out = e.aid === "hidden" || e.aid === "held";
+  const putBack = props.urls.putBack;
   return (
-    <div class="media-box" id={`entry-${e.id}`}>
+    <div class={out ? "media-box aid-out" : "media-box"} id={`entry-${e.id}`}>
       <h5 class="media-heading">{who}</h5>
       {group === undefined ? null : (
         <span class="as-group">
           as a group (<a href={`/groups/${e.groupId}`}>{group}</a>)
         </span>
       )}
+      {e.aid === "reply" ? <span class="aid-reply">written by the group's mod aid</span> : null}
+      {out ? (
+        <div class="aid-note">
+          {e.aid === "held"
+            ? "Waiting for the group's mod aid to read it. "
+            : "Hidden by the group's mod aid. "}
+          Only the writer and the group's admins see this.
+          {putBack !== undefined && props.canPutBack?.has(e.id) === true ? (
+            <form class="inline" method="post" action={putBack(e.id)}>
+              <button class="as-link" type="submit">
+                Put it back
+              </button>
+            </form>
+          ) : null}
+        </div>
+      ) : null}
       <Longer text={e.body} />
       <ul class="media-detail">
         <li>

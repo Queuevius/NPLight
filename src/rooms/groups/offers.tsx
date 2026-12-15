@@ -5,6 +5,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
+import { AidHello, aidHolds, greetAid, mountModAid } from "./mod-aid.tsx";
 import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
 import { postsOfGroup } from "../posts/offers.tsx";
 import { latestTopics, topicCount, topicsSection } from "../topics/offers.tsx";
@@ -147,6 +148,9 @@ async function membersOf(db: Database, groupId: string): Promise<Member[]> {
 }
 
 // The admins of a group: members the owner chose (the owner is not listed here).
+// The mod aids (LNP27, in mod-aid.tsx): the posts room asks whether a group holds new comments.
+export { aidHolds };
+
 export async function adminIdsOf(db: Database, groupId: string): Promise<string[]> {
   const rows = await db.sql<{ person_id: string }[]>`
     select person_id from groups_members where group_id = ${groupId} and status = 'member' and admin
@@ -486,7 +490,15 @@ export const room: Room = {
       await kit.db.sql`delete from groups_notices where person_id = ${p}`;
       await kit.db.sql`delete from groups_flags where person_id = ${p}`;
       await kit.db.sql`delete from groups_visits where person_id = ${p}`;
+      await kit.db.sql`delete from groups_aid_blocks where person_id = ${p}`;
+      await kit.db.sql`delete from groups_aid_greeted where person_id = ${p}`;
+      await kit.db.sql`
+        update groups_aid_log set said = '', person_id = null where person_id = ${p}
+      `;
     });
+
+    // Each group's mod aid: its page, its settings and its reading of new comments.
+    mountModAid(router, kit);
 
     // The Group List, as on the old site: a table of groups and their admins. Signed in, it
     // shows the groups other people run (or My Groups), with join, leave and log in as the group.
@@ -958,6 +970,11 @@ export const room: Room = {
       const isMember = mine?.status === "member";
       const isLayer = group.parentId !== null;
       const runs = await runsGroup(kit.db, actor, group.id);
+      // The first time someone who runs a group opens it, the pop-up about mod aids opens.
+      if (runs && !isLayer && me !== null && (await greetAid(kit.db, me))) {
+        const here = new URL(c.req.url);
+        return c.redirect(`${here.pathname}${here.search}#mod-aid-hello`, 303);
+      }
       const joined = members.filter((m) => m.status === "member");
       const asking = members.filter((m) => m.status === "requested");
       const invite = me === null ? undefined : (await invitesOf(kit.db, group.id)).get(me);
@@ -1098,6 +1115,11 @@ export const room: Room = {
               {runs ? (
                 <a class="button button-main" href={`${base}/edit`}>
                   {isLayer ? "Edit Layer" : "Edit"}
+                </a>
+              ) : null}
+              {runs ? (
+                <a class="button button-main" href={`/groups/${top?.id ?? group.id}/mod-aid`}>
+                  Mod aid
                 </a>
               ) : null}
               <details class="drop">
@@ -1420,6 +1442,7 @@ export const room: Room = {
               </ul>
             </Modal>
           ) : null}
+          {runs ? <AidHello groupId={top?.id ?? group.id} /> : null}
         </div>
       );
       return screen(c, kit, group.name, body, { bare: true });

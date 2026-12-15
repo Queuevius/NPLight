@@ -354,6 +354,35 @@ export function NoPicture() {
   );
 }
 
+// A friendly robot, the picture of a group's mod aid (LNP27): a round head with an antenna,
+// two eyes and a smile, on a body with a shield, for guarding the group's space.
+export function RobotPicture(props: { size?: "small" | "big" }) {
+  return (
+    <svg
+      class={`robot-picture robot-${props.size ?? "big"}`}
+      viewBox="0 0 120 140"
+      role="img"
+      aria-label="A robot, your mod aid"
+    >
+      <line class="robot-line" x1="60" y1="8" x2="60" y2="24" />
+      <circle class="robot-light" cx="60" cy="8" r="6" />
+      <rect class="robot-ear" x="12" y="38" width="10" height="22" rx="4" />
+      <rect class="robot-ear" x="98" y="38" width="10" height="22" rx="4" />
+      <rect class="robot-head" x="20" y="24" width="80" height="52" rx="18" />
+      <rect class="robot-face" x="30" y="34" width="60" height="32" rx="12" />
+      <circle class="robot-eye" cx="47" cy="47" r="6" />
+      <circle class="robot-eye" cx="73" cy="47" r="6" />
+      <path class="robot-smile" d="M 48 57 Q 60 65 72 57" />
+      <rect class="robot-neck" x="52" y="76" width="16" height="8" rx="2" />
+      <rect class="robot-body" x="28" y="84" width="64" height="46" rx="14" />
+      <path class="robot-shield" d="M 60 92 L 74 97 V 108 Q 74 118 60 124 Q 46 118 46 108 V 97 Z" />
+      <path class="robot-check" d="M 53 108 L 58 113 L 67 102" />
+      <rect class="robot-arm" x="14" y="90" width="12" height="30" rx="6" />
+      <rect class="robot-arm" x="94" y="90" width="12" height="30" rx="6" />
+    </svg>
+  );
+}
+
 // A round letter badge, as on the old site's Note (N), Question (?) and Debate (D) buttons.
 export function Letter(props: { letter: string }) {
   return <span class="letter">{props.letter}</span>;

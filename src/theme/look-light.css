@@ -5415,3 +5415,91 @@ body:has(.tour-panel) main {
 .list-post-tags {
   margin-block: 0 var(--space-2);
 }
+
+/* LNP27: the mod aids. The robot picture of a group's mod aid. */
+.robot-picture {
+  display: block;
+  margin: 0 auto 1rem;
+}
+.robot-big {
+  width: 140px;
+  height: auto;
+}
+.robot-small {
+  width: 56px;
+  height: auto;
+  margin: 0 1rem 0 0;
+  float: left;
+}
+.robot-head,
+.robot-body,
+.robot-ear,
+.robot-arm,
+.robot-neck {
+  fill: var(--color-accent);
+}
+.robot-face {
+  fill: var(--color-accent-soft);
+}
+.robot-eye {
+  fill: var(--color-heading);
+}
+.robot-light {
+  fill: var(--color-success);
+}
+.robot-line,
+.robot-smile,
+.robot-check {
+  fill: none;
+  stroke: var(--color-heading);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.robot-line {
+  stroke: var(--color-accent);
+}
+.robot-shield {
+  fill: var(--color-card);
+}
+.robot-check {
+  stroke: var(--color-success);
+}
+/* A comment a group's mod aid kept out, as its writer and the group's admins see it. */
+.media-box.aid-out {
+  opacity: 0.65;
+  border-left: 3px solid var(--color-danger);
+  padding-left: 0.5rem;
+}
+.aid-note {
+  color: var(--color-danger);
+  font-size: var(--text-small);
+  margin: 0.25rem 0;
+}
+.aid-reply {
+  color: var(--color-muted);
+  font-size: var(--text-small);
+  margin-left: 0.5rem;
+}
+.aid-hello {
+  text-align: center;
+}
+.aid-hello ul {
+  text-align: left;
+  display: inline-block;
+}
+.aid-page section {
+  margin-bottom: 1.5rem;
+}
+.aid-log-item {
+  border-bottom: 1px solid var(--color-line);
+  padding: 0.5rem 0;
+}
+.aid-log-said {
+  color: var(--color-muted);
+  white-space: pre-wrap;
+}
+.aid-rules-text {
+  white-space: pre-wrap;
+  font-size: var(--text-small);
+}

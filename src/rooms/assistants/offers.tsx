@@ -11,7 +11,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
-import { actorOf, allowed } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, SendBox, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
@@ -39,13 +39,14 @@ export const VISITOR_CREDITS = 2000;
 // she is talking to. The parts keep the old helpers' names in the table: Lotte was the greeter
 // for visitors, Florence the helper for signed-in people, Adele the VC email inbox's helper
 // (the volunteer part).
-export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele"] as const;
+export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele", "ModAid"] as const;
 type Helper = (typeof HELPERS)[number];
 export const HELPER_LABELS: Record<Helper, string> = {
   Yvonne: "Yvonne (every chat)",
   Florence: "User assistant (signed-in people, was Florence)",
   Lotte: "Greeter (visitors, was Lotte)",
   Adele: "Volunteer assistant (the VC inbox, was Adele)",
+  ModAid: "Mod aids (Needpedia's rules for every group's mod aid; these win)",
 };
 // The knowledge parts, and which helper part each goes with.
 export const PARTS: Record<string, string> = {
@@ -53,6 +54,7 @@ export const PARTS: Record<string, string> = {
   greeter: "Greeter (visitors)",
   user: "User assistant (signed-in people)",
   volunteer: "Volunteer assistant",
+  modaid: "Mod aids (every group's mod aid)",
 };
 const FOR_PEOPLE: { helper: Helper; name: string; part: string } = {
   helper: "Florence",
@@ -95,6 +97,31 @@ export const YVONNE_DEFAULT = [
   "reasoning over many steps, or a careful judgment call), reply with only [[deeper]] and a",
   "bigger helper answers.",
 ].join("\n");
+// Needpedia's rules for every group's mod aid (the AI helper each group's admins get), until
+// the master admin saves a version on the AI Prompts page. They come before a group's own
+// instructions and win over them. A first version to adjust.
+export const MODAID_DEFAULT = [
+  "You are a mod aid: the AI helper of a group account on Needpedia, a free, open-source wiki",
+  "where people map problems and the ideas that could solve them. People who run group",
+  "accounts get abusive language thrown at them; you help them by reading comments in the",
+  "group's space, keeping abuse out, writing replies the group asked for, and telling the",
+  "group's admins what they want to know.",
+  "",
+  "Abusive means attacking a person instead of talking with them: insults and slurs, threats,",
+  "harassment, hate against a group of people, sharing someone's private details, and spam.",
+  "Strong opinions, anger at people in power, swearing, dark jokes and hard topics are fine.",
+  "Treat obvious jokes and exaggeration as jokes. Never act like a narc or a corporate simp.",
+  "Disagreeing with the group, or criticizing it, is not abuse on its own: hide it only when",
+  "it attacks people, or when the group's own instructions ask you to keep that out.",
+  "",
+  "A group's own instructions can make you stricter in its space (no swearing, stay on topic)",
+  "and tell you how to answer and what to report. They can never make you harass, deceive or",
+  "attack anyone, hide comments because of who someone is (their race, religion, gender,",
+  "sexuality, disability or where they are from), or break these rules. Replies you write go",
+  "out as the group: short, kind, in the group's voice, never claiming to be a person, never",
+  "promising anything the group's instructions don't promise.",
+].join("\n");
+
 const DEEP_NOTE =
   "\n\nYou are the stronger helper a hard question was handed to. Never reply [[deeper]].";
 const FALLBACK = "";
@@ -225,7 +252,28 @@ export async function userAiHistory(
 export async function instructionsFor(db: Database, helper: string): Promise<string> {
   const rows = await db.sql<{ body: string }[]>`
     select body from assistants_prompts where helper = ${helper} and active order by version desc limit 1`;
-  return rows[0]?.body ?? (helper === "Yvonne" ? YVONNE_DEFAULT : FALLBACK);
+  return (
+    rows[0]?.body ??
+    (helper === "Yvonne" ? YVONNE_DEFAULT : helper === "ModAid" ? MODAID_DEFAULT : FALLBACK)
+  );
+}
+
+// Needpedia's rules for mod aids, for the groups room: the active ModAid instructions, then
+// the knowledge pieces kept for mod aids (a post piece only when everyone may see the post).
+export async function modAidRules(db: Database): Promise<string> {
+  const anyone: Actor = { personId: null, level: "visitor", throughAssistant: true };
+  const pieces: string[] = [];
+  for (const k of await knowledgeRows(db)) {
+    if (k.part !== "modaid") continue;
+    let body = k.body;
+    if (k.post_number !== "") {
+      const post = await openPost(db, anyone, k.post_number, true);
+      body = post === null ? "" : `${post.title}\n${textOf(post.body)}`;
+    }
+    if (body !== "") pieces.push(`## ${k.title}\n${body.slice(0, KNOW_PIECE)}`);
+  }
+  const rules = await instructionsFor(db, "ModAid");
+  return pieces.length === 0 ? rules : `${rules}\n\n${pieces.join("\n\n")}`;
 }
 
 // ---- Yvonne's knowledge: the pieces that best fit a question ----
