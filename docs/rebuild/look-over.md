@@ -1234,3 +1234,27 @@ src/rooms/assistants/bcb.tsx), so a saved version on AI Prompts can't lose them.
   Conversations page, each with Read the chat.
 - Also: the chat page now shows its note (for example "The AI helper did not answer"), which it
   was sent but never displayed. Journey: journeys/bcb-moves.test.ts.
+
+## LNP32b (15 Dec 2026): Stop really cuts the AI off; auto-switch off by default
+
+Tony (15 Dec 2026): "autoswitching for BCBs needs to be switched off by default, it's buggy and
+I don't have time to fix it rn." Tony (NPA4) on Stop: "Not being able to stop AI on mobile gets
+expensive... it would completely fuck over an ultra poor person."
+
+- Stop now cuts off the AI call that's running. AiRequest has an optional stop signal (core
+  change in src/core/adapters/offers.ts, OK'd by Tony). With it the request to OpenRouter (or
+  Claude) streams, because only a streamed answer actually stops, and stops being billed, when
+  the line is cut; an ordinary request keeps running on the AI company's side. /send keeps a
+  cut-off switch per message in memory (same server); /assistants/stop flips it, so the call
+  ends at once and nothing is saved or charged, as before. Chats without a Stop name don't
+  stream and work as before.
+- The BCB switching threads by itself is off unless the person turns it on: "Auto-switch
+  threads: Off / Turn on (still buggy)" under the pinned chats on /BCB (table
+  assistants_auto_switch, a row means on). Off, it isn't told about other threads at all, and a
+  switch mark is ignored. Greying out and Task done still work.
+- The stand-in AI waits 20 seconds when a message holds [[stand-in-wait]], unless stopped, so
+  journeys/bcb-moves.test.ts checks the cut-off; it also checks auto-switch starts Off.
+
+**Can't see / not the same yet:** OpenRouter says stopping a stream ends billing only for some
+AI companies; for others the part written before Stop may still be billed to us (the person is
+never charged). Auto-switch still has its bugs when turned on.
