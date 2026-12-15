@@ -11,6 +11,8 @@ import { cleanHtml, textOf } from "../../core/post-text/offers.ts";
 import { NoPicture } from "../../theme/offers.tsx";
 import { needsCheck, nameOf, screen } from "../accounts/offers.tsx";
 import type { Database } from "../../core/db/offers.ts";
+import { vyybeMeter } from "../reactions/offers.tsx";
+import { tokenRow } from "../tokens/offers.tsx";
 
 type Gig = {
   id: string;
@@ -130,6 +132,29 @@ async function gigById(db: Database, id: string): Promise<Gig | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<Gig[]>`select * from bartering_gigs where id = ${id}`;
   return rows[0] ?? null;
+}
+
+// A gig as other rooms need it (the Vyybe Meter, tokens): its title, its page, who offered it
+// and whether admins switched it off. Null when there is no such gig.
+export async function gigHolder(
+  db: Database,
+  id: string,
+): Promise<{
+  id: string;
+  title: string;
+  address: string;
+  ownerId: string;
+  disabled: boolean;
+} | null> {
+  const gig = await gigById(db, id);
+  if (gig === null) return null;
+  return {
+    id: gig.id,
+    title: gig.title,
+    address: `/bartering/gigs/${gig.id}`,
+    ownerId: gig.person_id,
+    disabled: gig.disabled,
+  };
 }
 
 // The kind of picture file, read from its first bytes, or null when it is not JPEG or PNG.
@@ -639,6 +664,10 @@ export const room: Room = {
                 ))}
               </div>
             )}
+            <div class="user-post-bar">
+              {await vyybeMeter(kit.db, "gig", gig.id, personId, `/bartering/gigs/${gig.id}`)}
+              {await tokenRow(kit.db, "gig", gig.id, "", true)}
+            </div>
             <div class="gig-actions">
               {award === null && !mine ? (
                 accepted ? (

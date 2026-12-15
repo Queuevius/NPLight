@@ -1,0 +1,212 @@
+// Uses the Vyybe Meter, the Tokens row and the feed choices the way people would: the starting
+// meter under posts people write and under time bank gigs, a tap gives a vyybe and a second
+// takes it back, the gear changes one person's meter only, readers add tokens, and the Friends
+// Feed hides posts by length, tags and vyybes. Wiki posts keep the rating, with no meter.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
+
+type Person = { jar: Map<string, string> };
+
+function cookie(p: Person): string {
+  return [...p.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+function keep(p: Person, r: Response): void {
+  for (const line of r.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    const at = (pair ?? "").indexOf("=");
+    if (at > 0) p.jar.set((pair ?? "").slice(0, at), (pair ?? "").slice(at + 1));
+  }
+}
+
+async function send(
+  base: string,
+  p: Person,
+  path: string,
+  form: Record<string, string> | URLSearchParams,
+) {
+  const r = await fetch(base + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie(p) },
+    body: (form instanceof URLSearchParams ? form : new URLSearchParams(form)).toString(),
+  });
+  keep(p, r);
+  return r.headers.get("location") ?? "";
+}
+
+async function open(base: string, p: Person, path: string): Promise<string> {
+  const r = await fetch(base + path, { headers: { cookie: cookie(p) } });
+  return r.text();
+}
+
+async function join(base: string, name: string): Promise<Person> {
+  const p: Person = { jar: new Map() };
+  await send(base, p, "/accounts/sign-up", {
+    name,
+    email: `${name}@example.org`,
+    password: `Aa1!${randomBytes(18).toString("base64url")}`,
+  });
+  return p;
+}
+
+// The meter of one post or gig on a page, as the person sees it.
+function meterOn(page: string, id: string): string {
+  const at = page.indexOf(`id="vyybes-${id}"`);
+  assert.ok(at >= 0, `a meter for ${id}`);
+  return page.slice(at, page.indexOf("</div>", at));
+}
+
+const STARTING = ["updoot", "haha-clever", "haha-stupid", "sad", "source", "boo", "can-help"];
+
+test("the Vyybe Meter, the Tokens row and feed choices", async () => {
+  const rig = await startRig();
+  const base = rig.a.url;
+  const db = openDatabase(rig.a.databaseUrl);
+  try {
+    const ada = await join(base, "ada");
+    const ben = await join(base, "ben");
+    await db.sql`insert into accounts_checks (person_id, checked_at) select person_id, now() from accounts_people`;
+
+    let to = await send(base, ada, "/posts/new", {
+      type: "social",
+      title: "short and sweet",
+      body: "Hello neighbours",
+      tags: "pdx",
+    });
+    const shortId = to.split("#post-").pop() ?? "";
+    to = await send(base, ada, "/posts/new", {
+      type: "social",
+      title: "a long one",
+      body: "Words about the news. ".repeat(40),
+      tags: "news",
+    });
+    const longId = to.split("#post-").pop() ?? "";
+    assert.match(shortId, /^[0-9a-z]{26}$/);
+    assert.match(longId, /^[0-9a-z]{26}$/);
+
+    // The starting meter: just the emoji and the gear, one tap each.
+    let page = await open(base, ben, "/posts/feed");
+    let meter = meterOn(page, shortId);
+    for (const key of STARTING) assert.match(meter, new RegExp(`/post/${shortId}/${key}"`));
+    assert.doesNotMatch(meter, /\/hug"/);
+    assert.match(meter, /class="vyybe-gear"/);
+    assert.doesNotMatch(meter, /class="vyybe-count"/);
+
+    // A tap gives the vyybe and comes back to the same post; a second tap takes it back.
+    const back = `/posts/feed#vyybes-${shortId}`;
+    to = await send(base, ben, `/reactions/vyybe/post/${shortId}/updoot`, { back });
+    assert.equal(to, back);
+    meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
+    assert.match(meter, /class="vyybe mine"[^>]*title="Updoot \(yours/);
+    assert.match(meter, /class="vyybe-count">1</);
+    await send(base, ben, `/reactions/vyybe/post/${shortId}/updoot`, { back });
+    meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
+    assert.doesNotMatch(meter, /vyybe mine/);
+    await send(base, ben, `/reactions/vyybe/post/${shortId}/boo`, { back });
+    to = await send(base, ben, `/reactions/vyybe/post/${shortId}/not-a-vyybe`, { back });
+    assert.equal(to, "", "an unknown vyybe is refused");
+
+    // The gear: every vyybe with its emoji and name; Ben keeps only Hug and Boo.
+    page = await open(base, ben, `/reactions/meter?back=${encodeURIComponent(back)}`);
+    assert.equal((page.match(/name="vyybe"/g) ?? []).length, 29);
+    assert.match(page, /Haha clever/);
+    assert.match(page, /Laughing crying/);
+    assert.match(page, /value="updoot" checked/);
+    assert.doesNotMatch(page, /value="hug" checked/);
+    to = await send(base, ben, "/reactions/meter", { back, vyybe: "" });
+    assert.match(to, /^\/reactions\/meter\?/);
+    assert.match(await open(base, ben, to), /Pick at least one vyybe/);
+    const two = new URLSearchParams([
+      ["back", back],
+      ["vyybe", "hug"],
+      ["vyybe", "boo"],
+    ]);
+    assert.equal(await send(base, ben, "/reactions/meter", two), back);
+    meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
+    assert.match(meter, /\/hug"/);
+    assert.match(meter, /\/boo"/);
+    assert.doesNotMatch(meter, /\/updoot"/);
+    // Ada's meter is still the starting one, and she sees Ben's Boo counted.
+    meter = meterOn(await open(base, ada, `/posts/${shortId}`), shortId);
+    assert.match(meter, /\/updoot"/);
+    assert.match(meter, /title="Boo"><span[^>]*>[^<]*<\/span><span class="vyybe-count">1</);
+    await send(base, ben, "/reactions/meter/start", { back });
+    meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
+    assert.match(meter, /\/updoot"/);
+
+    // A reader adds a Question token to Ada's post; it shows in the Tokens row.
+    to = await send(base, ben, `/tokens/add/post/${shortId}/question`, {});
+    assert.match(to, /^\/tokens\/[0-9a-z]{26}$/);
+    await send(base, ben, `${to}/write`, { body: "Which neighbours?" });
+    page = await open(base, ada, `/posts/${shortId}`);
+    assert.match(page, new RegExp(`class="token-row"[\\s\\S]*href="${to}"`));
+    assert.match(await open(base, ada, to), /Which neighbours\?/);
+
+    // Feed choices: short posts only, then hidden tags, then a lot of Boos.
+    page = await open(base, ben, "/posts/feed/choices");
+    assert.match(page, /like Twitter/);
+    assert.match(page, /Only text posts/);
+    const choose = async (form: Record<string, string>) => {
+      await send(base, ben, "/posts/feed/choices", form);
+      return open(base, ben, "/posts/feed");
+    };
+    page = await choose({ longest: "280", pictures: "all", hide_at: "3" });
+    assert.match(page, new RegExp(`id="post-${shortId}"`));
+    assert.doesNotMatch(page, new RegExp(`id="post-${longId}"`));
+    assert.match(page, /hiding 1 posts/);
+    page = await choose({ longest: "0", pictures: "all", hide_tags: "#PDX", hide_at: "3" });
+    assert.doesNotMatch(page, new RegExp(`id="post-${shortId}"`));
+    assert.match(page, new RegExp(`id="post-${longId}"`));
+    page = await choose({ longest: "0", pictures: "all", only_tags: "pdx", hide_at: "3" });
+    assert.match(page, new RegExp(`id="post-${shortId}"`));
+    assert.doesNotMatch(page, new RegExp(`id="post-${longId}"`));
+    page = await choose({ longest: "0", pictures: "all", hide_vyybes: "boo", hide_at: "1" });
+    assert.doesNotMatch(page, new RegExp(`id="post-${shortId}"`));
+    assert.match(page, new RegExp(`id="post-${longId}"`));
+    page = await choose({ clear: "yes" });
+    assert.match(page, new RegExp(`id="post-${shortId}"`));
+    assert.match(page, new RegExp(`id="post-${longId}"`));
+    assert.doesNotMatch(page, /hiding/);
+
+    // Time bank gigs get the meter and the Tokens row too.
+    await send(base, ada, "/bartering/gigs", {
+      title: "Garden help",
+      area_tag: "Portland",
+      body: "Pull weeds",
+      amount: "1",
+    });
+    page = await open(base, ada, "/bartering/gigs");
+    const gigPath = (page.match(/href="(\/bartering\/gigs\/[0-9a-z]{26})"/) ?? [])[1] ?? "";
+    const gigId = gigPath.split("/").pop() ?? "";
+    assert.match(gigId, /^[0-9a-z]{26}$/);
+    meter = meterOn(await open(base, ben, gigPath), gigId);
+    assert.match(meter, /\/updoot"/);
+    assert.match(meter, new RegExp(`name="back" value="${gigPath}#vyybes-${gigId}"`));
+    const gigBack = `${gigPath}#vyybes-${gigId}`;
+    to = await send(base, ben, `/reactions/vyybe/gig/${gigId}/can-help`, { back: gigBack });
+    assert.equal(to, `${gigPath}#vyybes-${gigId}`);
+    meter = meterOn(await open(base, ada, gigPath), gigId);
+    assert.match(meter, /class="vyybe-count">1</);
+    to = await send(base, ben, `/tokens/add/gig/${gigId}/note`, {});
+    assert.match(to, /^\/tokens\/[0-9a-z]{26}$/);
+    page = await open(base, ben, to);
+    assert.match(page, new RegExp(`href="${gigPath}"[^>]*>\\s*Back`));
+    assert.match(
+      await open(base, ada, gigPath),
+      new RegExp(`class="token-row"[\\s\\S]*href="${to}"`),
+    );
+
+    // A wiki post keeps the rating and has no meter.
+    to = await send(base, ada, "/posts/new", { type: "subject", title: "Housing", body: "Homes" });
+    page = await open(base, ada, to);
+    assert.match(page, /Housing/);
+    assert.doesNotMatch(page, /vyybe-meter/);
+  } finally {
+    await db.close();
+    await rig.stop();
+  }
+});

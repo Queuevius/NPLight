@@ -890,3 +890,40 @@ LNP25b (15 Dec 2026), Tony's answers:
   master admins now never run out and are not charged.
 - Models: "Yeah we def want that, and for it to switch to Pro (0813) when it sees a task that's
   better for that AI system." Quick: DeepSeek V4.1 Flash; deep: V4 Pro 0813.
+
+## LNP26 (15 Dec 2026): the Vyybe Meter, tokens on every user post, feed choices
+
+Tony (LNP25): "All posts by users on Needpedia should have a vibe meter. Facebook gives users a
+range of emojis but you have to open a mini menu and they don't give you enough different
+emotions. This is for the people so you should be able to Boo posts." Then (LNP26): "What if
+instead of everyone getting the same vibes meter on every post, a user instead set their own
+vibe meter and that's what they saw on posts. They could make it as short as 1 vibe, or as long
+as they want. Then if user just wants to either "Updoot" or "Hug" every post that's the vibe
+meter they'd see. There should be a little gear icon on the vibe meter. ALso let's call it the
+vyybe meter so we're less likely to get sued by a patent troll."
+
+- The Vyybe Meter (reactions room): under every post people write (Quick share, Have, Want,
+  Social Media, Geomaxing), in lists and on the post's page, and under every time bank gig. A
+  row of emoji, one tap gives that vyybe and a second tap takes it back; a person can give one
+  post several vyybes; the number beside an emoji is how many people gave it. Hovering shows the
+  vyybe's name. Wiki posts (Subjects, Problems, Ideas, Layers) keep the 0 to 5 rating and get no
+  meter.
+- Tony's list of 29 vyybes in six groups (VYYBE_GROUPS). Laughing crying is the face with tears
+  of joy. Emoji are written as character numbers in the code (code holds English letters only).
+- Each person's own meter: the gear opens /reactions/meter, every vyybe with its emoji and name,
+  grouped, in a scrolling list to tick. At least one. "Back to the starting meter" undoes it.
+  Starting meter, Tony's: Updoot, Haha clever, Haha stupid, Sad, Source?, Boo, I can help.
+  Visitors see the starting meter; a tap sends them to sign in.
+- Choice: a meter shows only the vyybes on that person's meter, so a Boo is not seen by someone
+  whose meter has no Boo. The meter keeps the list's order, not the order ticked.
+- Tokens on every user post and gig (tokens room): a Tokens row under them shows the tokens not
+  already inside the text, with + Note, + Question and + Debate for anyone signed in (before,
+  only the post's writer could add tokens, by editing). Tokens can sit on a gig (column
+  tokens_tokens.item_kind). List cards now show tokens inside the text too.
+- Feed choices (Tony: "users should be able to choose what kind of social media posts they're
+  into. That include character length, (to get a more twitter like experience), filtering out
+  all image or all text posts, filtering posts based on tags and vyybes."): /posts/feed/choices,
+  from the Feed choices button on the Friends Feed. Length (any, 280 like Twitter, 500, 1,000,
+  3,000 letters), pictures (all, only with, only text), only these tags, hide these tags, and
+  hide posts that got N or more of chosen vyybes. The feed says how many posts the choices hide.
+- Journey: vyybe-meter.

@@ -1,7 +1,9 @@
 // Room 11: Tokens. Notes, Questions and Debates people pin to a post, or to a few words of it.
 // A question collects answers and a debate collects arguments for, against or neither;
-// people vote each one up or down, once.
+// people vote each one up or down, once. Anyone signed in can add one to a post people write
+// or to a time bank gig with the Tokens row under it.
 import type { Context } from "hono";
+import type { Child } from "hono/jsx";
 import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
@@ -11,6 +13,7 @@ import { nameOf, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 import { openPost, postLines, postAddress } from "../posts/offers.tsx";
 import { personScreen } from "../messages/offers.tsx";
+import { gigHolder } from "../bartering/offers.tsx";
 
 export const TOKEN_KINDS = ["note", "question", "debate"] as const;
 export type TokenKind = (typeof TOKEN_KINDS)[number];
@@ -26,6 +29,8 @@ export type Token = {
   postId: string;
   personId: string;
   kind: TokenKind;
+  // What it sits on: a post, or a time bank gig (then postId is the gig's ID).
+  itemKind: "post" | "gig";
   quote: string;
   body: string;
   at: Date;
@@ -36,6 +41,7 @@ type Row = {
   post_id: string;
   person_id: string;
   kind: string;
+  item_kind: string;
   quote: string;
   body: string;
   at: Date;
@@ -47,16 +53,17 @@ function fromRow(r: Row): Token {
     postId: r.post_id,
     personId: r.person_id,
     kind: (TOKEN_KINDS as readonly string[]).includes(r.kind) ? (r.kind as TokenKind) : "note",
+    itemKind: r.item_kind === "gig" ? "gig" : "post",
     quote: r.quote,
     body: r.body,
     at: r.at,
   };
 }
 
-// Every token on a post, oldest first.
+// Every token on a post (or a gig), oldest first.
 export async function tokensOf(db: Database, postId: string): Promise<Token[]> {
   const rows = await db.sql<Row[]>`
-    select id, post_id, person_id, kind, quote, body, at from tokens_tokens
+    select id, post_id, person_id, kind, item_kind, quote, body, at from tokens_tokens
     where post_id = ${postId} and deleted_at is null order by at
   `;
   return rows.map(fromRow);
@@ -65,7 +72,7 @@ export async function tokensOf(db: Database, postId: string): Promise<Token[]> {
 async function tokenById(db: Database, id: string): Promise<Token | null> {
   if (!isId(id)) return null;
   const rows = await db.sql<Row[]>`
-    select id, post_id, person_id, kind, quote, body, at from tokens_tokens
+    select id, post_id, person_id, kind, item_kind, quote, body, at from tokens_tokens
     where id = ${id} and deleted_at is null
   `;
   const row = rows[0];
@@ -111,6 +118,64 @@ async function repliesOf(db: Database, tokenId: string, me: string | null): Prom
     downs: r.downs,
     myVote: r.mine,
   }));
+}
+
+// The page a token sits on, if this person may see it; with forActivity, null as well when
+// admins switched it off. Gigs are for signed-in people only, as their pages are.
+async function holderOf(
+  db: Database,
+  actor: Awaited<ReturnType<typeof actorOf>>,
+  token: { postId: string; itemKind: "post" | "gig" },
+  forActivity: boolean,
+): Promise<{ address: string } | null> {
+  if (token.itemKind === "gig") {
+    const gig = await gigHolder(db, token.postId);
+    if (gig === null || actor.personId === null || (forActivity && gig.disabled)) return null;
+    return { address: gig.address };
+  }
+  const post = await openPost(db, actor, token.postId, forActivity);
+  return post === null ? null : { address: `/posts/${post.number}` };
+}
+
+const LETTERS: Record<TokenKind, string> = { note: "N", question: "?", debate: "D" };
+
+// The Tokens row under a post people write, or a gig: the tokens not already placed in its
+// text, and buttons to add a Note, a Question or a Debate. body is the text, to know which
+// tokens already show inside it.
+export async function tokenRow(
+  db: Database,
+  kind: "post" | "gig",
+  itemId: string,
+  body: string,
+  signedIn: boolean,
+): Promise<Child> {
+  const loose = (await tokensOf(db, itemId)).filter(
+    (t) => t.itemKind === kind && !body.includes(`[[token:${t.id}]]`),
+  );
+  if (!signedIn && loose.length === 0) return null;
+  return (
+    <div class="token-row">
+      <strong>Tokens:</strong>
+      {loose.map((t) => (
+        <a class="token-icon" href={`/tokens/${t.id}`} title={`${TOKEN_NAMES[t.kind]} Token`}>
+          <span class="letter">{LETTERS[t.kind]}</span>
+        </a>
+      ))}
+      {signedIn
+        ? TOKEN_KINDS.map((k) => (
+            <form method="post" action={`/tokens/add/${kind}/${itemId}/${k}`}>
+              <button
+                class="button button-plain small"
+                type="submit"
+                title={`Add a ${TOKEN_NAMES[k]}`}
+              >
+                + {TOKEN_NAMES[k]}
+              </button>
+            </form>
+          ))
+        : null}
+    </div>
+  );
 }
 
 const SIDES: { side: string; title: string; add: string }[] = [
@@ -173,7 +238,7 @@ export const room: Room = {
       if (token === null) return c.notFound();
       if (!allowed(actor, "tokens.edit-own", { ownerId: token.personId, members: [] }))
         return c.redirect(`/tokens/${token.id}`, 303);
-      if ((await openPost(kit.db, actor, token.postId, true)) === null) return c.notFound();
+      if ((await holderOf(kit.db, actor, token, true)) === null) return c.notFound();
       const form = await c.req.parseBody();
       const checked = await kit.doorIn.takeIn(
         typeof form["body"] === "string" ? form["body"] : "",
@@ -227,7 +292,7 @@ export const room: Room = {
 
     const tokenPage = async (c: Context, token: Token) => {
       const actor = await actorOf(kit.db, c);
-      const post = await openPost(kit.db, actor, token.postId, false);
+      const post = await holderOf(kit.db, actor, token, false);
       if (post === null) return c.notFound();
       const replies = await repliesOf(kit.db, token.id, actor.personId);
       const canWrite = actor.personId !== null && allowed(actor, "tokens.write");
@@ -297,7 +362,7 @@ export const room: Room = {
             <b>{TOKEN_NAMES[token.kind]}</b>
           </h1>
           <div class="toolbar">
-            <a class="button button-main" href={`/posts/${post.number}`}>
+            <a class="button button-main" href={post.address}>
               Back
             </a>
           </div>
@@ -348,7 +413,7 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       const token = await tokenById(kit.db, c.req.param("id"));
       if (token === null) return c.notFound();
-      if ((await openPost(kit.db, actor, token.postId, true)) === null) return c.notFound();
+      if ((await holderOf(kit.db, actor, token, true)) === null) return c.notFound();
       if (actor.personId === null || !allowed(actor, "tokens.write"))
         return c.redirect("/accounts/sign-in", 303);
       const form = await c.req.parseBody();
@@ -400,7 +465,7 @@ export const room: Room = {
       const tokenId = rows[0]?.token_id;
       if (tokenId === undefined) return c.notFound();
       const token = await tokenById(kit.db, tokenId);
-      if (token === null || (await openPost(kit.db, actor, token.postId, true)) === null)
+      if (token === null || (await holderOf(kit.db, actor, token, true)) === null)
         return c.notFound();
       const form = await c.req.parseBody();
       await kit.db.sql`
@@ -417,7 +482,25 @@ export const room: Room = {
       if (!allowed(actor, "tokens.edit-own", { ownerId: token.personId, members: [] }))
         return c.redirect(`/tokens/${token.id}`, 303);
       await kit.db.sql`update tokens_tokens set deleted_at = now() where id = ${token.id}`;
-      return c.redirect(await postAddress(kit.db, token.postId), 303);
+      const back =
+        token.itemKind === "gig"
+          ? `/bartering/gigs/${token.postId}`
+          : await postAddress(kit.db, token.postId);
+      return c.redirect(back, 303);
+    });
+
+    // The Tokens row's buttons: an empty token on the post or gig, then its page to write it.
+    router.post("/add/:holder/:id/:kind", async (c) => {
+      const kind = TOKEN_KINDS.find((k) => k === c.req.param("kind"));
+      const holder = c.req.param("holder");
+      if (kind === undefined || (holder !== "post" && holder !== "gig")) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "tokens.write"))
+        return c.redirect("/accounts/sign-in", 303);
+      const id = c.req.param("id");
+      const place = { postId: id, itemKind: holder } as const;
+      if (!isId(id) || (await holderOf(kit.db, actor, place, true)) === null) return c.notFound();
+      return c.redirect(`/tokens/${await newToken(kit.db, id, actor.personId, kind, holder)}`, 303);
     });
   },
 };
@@ -429,11 +512,12 @@ export async function newToken(
   postId: string,
   personId: string,
   kind: TokenKind,
+  itemKind: "post" | "gig" = "post",
 ): Promise<string> {
   const id = newId();
   await db.sql`
-    insert into tokens_tokens (id, post_id, person_id, kind, body)
-    values (${id}, ${postId}, ${personId}, ${kind}, '')
+    insert into tokens_tokens (id, post_id, person_id, kind, item_kind, body)
+    values (${id}, ${postId}, ${personId}, ${kind}, ${itemKind}, '')
   `;
   return id;
 }

@@ -53,6 +53,10 @@ import {
   sharedBy,
   sharesOf,
   summaryOf,
+  VYYBE_GROUPS,
+  vyybeMark,
+  vyybeMeter,
+  vyybeTotals,
   type Summary,
 } from "../reactions/offers.tsx";
 import { TrackButton, trackChoices } from "../notifications/offers.tsx";
@@ -68,7 +72,14 @@ import {
   sectionsOf,
   type Entry,
 } from "../sections/offers.tsx";
-import { TOKEN_KINDS, TOKEN_NAMES, newToken, tokensOf, type Token } from "../tokens/offers.tsx";
+import {
+  TOKEN_KINDS,
+  TOKEN_NAMES,
+  newToken,
+  tokenRow,
+  tokensOf,
+  type Token,
+} from "../tokens/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -123,6 +134,20 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
   social: null,
   geomaxing: null,
 };
+// Posts people write for themselves, not the wiki: each gets the Vyybe Meter and the Tokens
+// row. Wiki posts (Subjects, Problems, Ideas) keep the rating and the layers.
+export const USER_TYPES: readonly PostType[] = ["quick", "have", "want", "social", "geomaxing"];
+
+// The Vyybe Meter and Tokens row under a post people write. back is where a tap returns to.
+async function userPostBar(kit: Kit, post: Post, personId: string | null, back: string) {
+  return (
+    <div class="user-post-bar">
+      {await vyybeMeter(kit.db, "post", post.id, personId, back)}
+      {await tokenRow(kit.db, "post", post.id, post.body, personId !== null)}
+    </div>
+  );
+}
+
 const TYPE_NAMES: Record<PostType, string> = {
   subject: "Subject",
   problem: "Problem",
@@ -1570,12 +1595,13 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
             ))}
           </p>
         )}
-        <Body body={p.body} />
+        <Body body={p.body} tokens={await tokensOf(kit.db, p.id)} />
         <div class="list-post-pictures">
           {pictures.map((x, i) => (
             <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
           ))}
         </div>
+        {USER_TYPES.includes(p.type) ? await userPostBar(kit, p, me, here) : null}
         <div class="list-post-flags">
           {mine && !p.editingOff ? <a href={`/posts/${p.number}/edit`}>Edit</a> : null}
           {summary.mine.flagged ? (
@@ -1629,6 +1655,113 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
     );
   }
   return cards;
+}
+
+// What a person wants in their Friends Feed (posts_feed_choices).
+type FeedChoices = {
+  longest: number;
+  pictures: "all" | "with" | "without";
+  onlyTags: string[];
+  hideTags: string[];
+  hideVyybes: string[];
+  hideAt: number;
+};
+const NO_CHOICES: FeedChoices = {
+  longest: 0,
+  pictures: "all",
+  onlyTags: [],
+  hideTags: [],
+  hideVyybes: [],
+  hideAt: 3,
+};
+// The lengths offered: 280 letters is about what a Twitter post holds.
+const LONGEST_CHOICES: [number, string][] = [
+  [0, "Any length"],
+  [280, "Short, up to 280 letters (like Twitter)"],
+  [500, "Up to 500 letters"],
+  [1000, "Up to 1,000 letters"],
+  [3000, "Up to 3,000 letters"],
+];
+
+function listOf(raw: string): string[] {
+  return raw
+    .split(",")
+    .map((t) => t.trim().replace(/^#/, "").toLowerCase())
+    .filter((t) => t !== "")
+    .slice(0, 50);
+}
+
+async function feedChoicesOf(db: Database, personId: string | null): Promise<FeedChoices> {
+  if (personId === null) return NO_CHOICES;
+  const rows = await db.sql<
+    {
+      longest: number;
+      pictures: string;
+      only_tags: string;
+      hide_tags: string;
+      hide_vyybes: string;
+      hide_at: number;
+    }[]
+  >`
+    select longest, pictures, only_tags, hide_tags, hide_vyybes, hide_at
+    from posts_feed_choices where person_id = ${personId}
+  `;
+  const r = rows[0];
+  if (r === undefined) return NO_CHOICES;
+  return {
+    longest: r.longest,
+    pictures: r.pictures === "with" || r.pictures === "without" ? r.pictures : "all",
+    onlyTags: listOf(r.only_tags),
+    hideTags: listOf(r.hide_tags),
+    hideVyybes: listOf(r.hide_vyybes),
+    hideAt: Math.max(1, r.hide_at),
+  };
+}
+
+function choicesOn(f: FeedChoices): boolean {
+  return (
+    f.longest > 0 ||
+    f.pictures !== "all" ||
+    f.onlyTags.length > 0 ||
+    f.hideTags.length > 0 ||
+    f.hideVyybes.length > 0
+  );
+}
+
+// The posts that pass a person's feed choices, in the same order.
+async function byFeedChoices(db: Database, posts: Post[], f: FeedChoices): Promise<Post[]> {
+  if (!choicesOn(f) || posts.length === 0) return posts;
+  const ids = posts.map((p) => p.id);
+  const pictured = new Set(
+    (
+      await db.sql<{ post_id: string }[]>`
+        select distinct post_id from posts_pictures where post_id in ${db.sql(ids)}
+      `
+    ).map((r) => r.post_id),
+  );
+  const tags = new Map<string, Set<string>>();
+  const tagRows = await db.sql<{ post_id: string; tag: string }[]>`
+    select post_id, tag from posts_tags where post_id in ${db.sql(ids)}
+  `;
+  for (const r of tagRows) {
+    const set = tags.get(r.post_id) ?? new Set<string>();
+    set.add(r.tag.toLowerCase());
+    tags.set(r.post_id, set);
+  }
+  const vyybes = f.hideVyybes.length === 0 ? new Map() : await vyybeTotals(db, "post", ids);
+  return posts.filter((p) => {
+    const words = withoutTokens(p.body).trim();
+    if (f.longest > 0 && words.length + p.title.length > f.longest) return false;
+    const hasPicture = pictured.has(p.id) || /<img\b/i.test(p.body);
+    if (f.pictures === "with" && !hasPicture) return false;
+    if (f.pictures === "without" && hasPicture) return false;
+    const mine = tags.get(p.id) ?? new Set<string>();
+    if (f.onlyTags.length > 0 && !f.onlyTags.some((t) => mine.has(t))) return false;
+    if (f.hideTags.some((t) => mine.has(t))) return false;
+    const got = vyybes.get(p.id);
+    if (got !== undefined && f.hideVyybes.some((k) => (got.get(k) ?? 0) >= f.hideAt)) return false;
+    return true;
+  });
 }
 
 // Posts on one Wall page, as on the old site.
@@ -3504,6 +3637,129 @@ export const room: Room = {
     // The old site's Feed (profile/feed): the Friends Feed tab lists every public post but Ideas
     // and Layers, newest first, 10 a page, with a search box that opens the Wall. The Fediverse
     // tab (?tab=fediverse) shows the first five posts from people followed on other servers.
+    // Feed choices: what this person wants in their Friends Feed.
+    router.get("/feed/choices", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
+      const f = await feedChoicesOf(kit.db, actor.personId);
+      const hidden = new Set(f.hideVyybes);
+      const body = (
+        <div class="card feed-choices">
+          <h1 class="center">Your Feed Choices</h1>
+          <p>Pick what you want to see in your Friends Feed. Only you see these choices.</p>
+          <form method="post" action="/posts/feed/choices">
+            <label for="feed-longest">
+              <b>Post length</b>
+            </label>
+            <select id="feed-longest" name="longest">
+              {LONGEST_CHOICES.map(([n, label]) => (
+                <option value={String(n)} selected={f.longest === n}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <fieldset class="feed-choice">
+              <legend>Pictures</legend>
+              {(
+                [
+                  ["all", "All posts"],
+                  ["with", "Only posts with pictures"],
+                  ["without", "Only text posts (no pictures)"],
+                ] as const
+              ).map(([value, label]) => (
+                <label class="feed-radio">
+                  <input
+                    type="radio"
+                    name="pictures"
+                    value={value}
+                    checked={f.pictures === value}
+                  />{" "}
+                  {label}
+                </label>
+              ))}
+            </fieldset>
+            <Field
+              label="Only show posts with these tags (separated by commas; empty shows all)"
+              name="only_tags"
+              value={f.onlyTags.join(", ")}
+            />
+            <Field
+              label="Hide posts with these tags (separated by commas)"
+              name="hide_tags"
+              value={f.hideTags.join(", ")}
+            />
+            <fieldset class="feed-choice">
+              <legend>Hide posts that got a lot of these vyybes</legend>
+              <label for="feed-hide-at">How many make it a lot</label>
+              <select id="feed-hide-at" name="hide_at">
+                {[1, 2, 3, 5, 10, 20].map((n) => (
+                  <option value={String(n)} selected={f.hideAt === n}>
+                    {String(n)} or more
+                  </option>
+                ))}
+              </select>
+              <div class="vyybe-list">
+                {VYYBE_GROUPS.map((g) => (
+                  <div class="vyybe-group">
+                    <b>{g.title}</b>
+                    {g.vyybes.map((x) => (
+                      <label class="vyybe-choice">
+                        <input
+                          type="checkbox"
+                          name="hide_vyybes"
+                          value={x.key}
+                          checked={hidden.has(x.key)}
+                        />
+                        <span class="vyybe-mark">{vyybeMark(x.key)}</span> <span>{x.name}</span>
+                      </label>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </fieldset>
+            <div class="row">
+              <Button label="Save" />
+              <a class="button button-plain" href="/posts/feed">
+                Back
+              </a>
+            </div>
+          </form>
+          <form method="post" action="/posts/feed/choices">
+            <Hidden name="clear" value="yes" />
+            <Button label="Show everything again" kind="plain" />
+          </form>
+        </div>
+      );
+      return screen(c, kit, "Your Feed Choices", body);
+    });
+
+    router.post("/feed/choices", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody({ all: true });
+      const one = (k: string) => (typeof form[k] === "string" ? (form[k] as string) : "");
+      await kit.db.sql`delete from posts_feed_choices where person_id = ${actor.personId}`;
+      if (one("clear") !== "yes") {
+        const longest = LONGEST_CHOICES.some(([n]) => String(n) === one("longest"))
+          ? Number(one("longest"))
+          : 0;
+        const pictures = ["with", "without"].includes(one("pictures")) ? one("pictures") : "all";
+        const raw = form["hide_vyybes"];
+        const keys = (Array.isArray(raw) ? raw : [raw]).map((x) => String(x ?? ""));
+        const known = new Set(VYYBE_GROUPS.flatMap((g) => g.vyybes.map((x) => x.key)));
+        const hideVyybes = keys.filter((k) => known.has(k));
+        const hideAt = Math.max(1, Math.min(1000, Number(one("hide_at")) || 3));
+        await kit.db.sql`
+          insert into posts_feed_choices
+            (person_id, longest, pictures, only_tags, hide_tags, hide_vyybes, hide_at)
+          values (${actor.personId}, ${longest}, ${pictures},
+            ${listOf(one("only_tags")).join(",")}, ${listOf(one("hide_tags")).join(",")},
+            ${hideVyybes.join(",")}, ${hideAt})
+        `;
+      }
+      return c.redirect("/posts/feed", 303);
+    });
+
     router.get("/feed", async (c) => {
       const actor = await actorOf(kit.db, c);
       const v = viewerOf(actor);
@@ -3587,8 +3843,10 @@ export const room: Room = {
             and ${seeable(kit.db, v)}
           order by created_at desc limit 1000
         `;
-        const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
-        const shown = rows.slice((page - 1) * HAVE_PAGE, page * HAVE_PAGE).map(fromRow);
+        const choices = await feedChoicesOf(kit.db, actor.personId);
+        const kept = await byFeedChoices(kit.db, rows.map(fromRow), choices);
+        const pages = Math.max(1, Math.ceil(kept.length / HAVE_PAGE));
+        const shown = kept.slice((page - 1) * HAVE_PAGE, page * HAVE_PAGE);
         const link = (n: number) => {
           const s = new URLSearchParams();
           if (uuid !== "") s.set("uuid", uuid);
@@ -3604,6 +3862,19 @@ export const room: Room = {
                 <Icon name="search" label="Search" />
               </button>
             </form>
+            {actor.personId === null ? null : (
+              <p class="feed-choices-line">
+                <a class="button button-plain small" href="/posts/feed/choices">
+                  <Icon name="bi-gear" /> Feed choices
+                </a>
+                {choicesOn(choices) ? (
+                  <span class="meta">
+                    {" "}
+                    Your feed choices are hiding {String(rows.length - kept.length)} posts.
+                  </span>
+                ) : null}
+              </p>
+            )}
             <div id="content">
               {await listCards(kit, actor, shown, link(page))}
               {rows.length === 0 ? (
@@ -4003,6 +4274,9 @@ export const room: Room = {
                   <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
                 ))}
               </div>
+              {USER_TYPES.includes(post.type)
+                ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
+                : null}
               <div class="older-actions">
                 <ReportShare
                   postId={post.id}
@@ -4213,6 +4487,9 @@ export const room: Room = {
                 />
               ) : null}
             </div>
+            {USER_TYPES.includes(post.type)
+              ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
+              : null}
             <div class="post-actions">
               <ReportShare postId={post.id} summary={summary} shares={shares} signedIn={signedIn} />
               {signedIn ? (
