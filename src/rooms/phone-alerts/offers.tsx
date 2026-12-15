@@ -71,6 +71,9 @@ export const KINDS: Record<string, string> = {
   "yvonne-serious":
     "Yvonne saw something extremely illegal or dangerous and asked the writer what they " +
     "meant. Plays once with a pop-up; never wakes anyone.",
+  leapfrog:
+    "Project Leapfrog: a teacher joined, or a teacher space used 80, 90, 95 or 100 percent of " +
+    "its AI credit.",
   "ai-check-failing": "The AI check could not reach the AI three times in a row.",
   "ai-check-behind": "More new writing than the AI check's hourly limit; it catches up later.",
   "old-site-visitors": "The old site has visitors.",
@@ -764,6 +767,14 @@ export const room: Room = {
         `Yvonne: a chat with her may need a look (${tier === "serious" ? "serious" : "harm"}).`,
         { link: link.startsWith("/") ? link : "" },
       );
+    });
+
+    // Project Leapfrog teacher spaces: a new teacher, and their AI money meter's warnings.
+    kit.events.on("assistants.leapfrog", async (event) => {
+      const link = String(event.data["link"] ?? "");
+      await alert(kit.db, "leapfrog", 0, 0, String(event.data["said"] ?? "Leapfrog"), {
+        link: link.startsWith("/") ? link : "",
+      });
     });
 
     router.get("/", (c) => c.redirect("/phone-alerts/activity"));

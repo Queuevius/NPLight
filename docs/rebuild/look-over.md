@@ -1135,3 +1135,35 @@ convos at the top, and I want those on the left. Like it is on most AI chat wind
   few seconds at most.
 - Not built yet: relays; boosting from here; a reply here showing in the person's own feed.
 - Journey: fediverse-likes-and-replies.
+
+## LNP30 (15 Dec 2026): Project Leapfrog teacher spaces
+
+Tony: "just throw something together and we adjust it from there". Built inside the AI
+assistants room (src/rooms/assistants/leapfrog.tsx), so no new room and no core change; it can
+move to a room of its own with Tony's say.
+
+- /leapfrog: what Project Leapfrog is, the agreement (kid codes; "Our tools cannot be used to
+  persecute anyone on the basis of their race, gender, religion, or orientation"; chats are
+  public; data line), and the join form: name and email (only when not signed in), school, town
+  and country, what they teach, phone or WhatsApp (optional), a note, a screencast tick, and the
+  tick that signs. A signed-in person joins with their own account.
+- Joining makes an account with a password nobody knows, signs them in, emails their return
+  link (/leapfrog/ and a 22-letter code that signs them in, no password), starts four chats
+  (Start here, Kid codes, Stories in English and your own language, Your own AI setup later)
+  and alerts Tony (alert kind leapfrog).
+- On /AI a teacher sees a box above their chats: AI credit left in dollars, their return link,
+  the reminders and five one-click examples. Yvonne gets the Teacher part of her instructions
+  (editable on AI Prompts; default TEACHER_DEFAULT) and what they teach.
+- The meter counts each answer's real cost in dollars (what the AI service reports), not
+  credits. $10 to start; at $8, $9 and $9.50 a warning in the chat and an alert; at $10, Tony's
+  words "This space has used its $10 of AI credit. Please ask Anthony to add more." and no box.
+  Could instead have used the credits every person has; dollars match what Tony decided.
+- /leapfrog/chats: anyone can read teachers' chats started since they joined; pictures are left
+  out (children could be in them). /leapfrog/admin (master admin): every teacher, details,
+  meter, return link, and Add $10 (kept in the admin record; warnings start again).
+- Leapfrog's idea post and group are linked on the old site (o.needpedia.org/posts/686 and
+  /groups/18).
+- The Fediverse likes journey failed now and then in the gate: it liked the first post on Anna's
+  feed, which was sometimes Bob's newer photo post, then looked for the like on the garden post.
+  It now waits for both posts and likes the garden post by its title (and waits up to 90 seconds
+  for things to arrive).

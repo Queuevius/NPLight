@@ -52,7 +52,8 @@ async function join(base: string, name: string): Promise<Person> {
 // Opens a page until WANTED is true of it (some things arrive a few seconds later).
 async function until(base: string, p: Person, path: string, wanted: (page: string) => boolean) {
   let page = "";
-  for (let i = 0; i < 60; i++) {
+  // Up to 90 seconds: under the gate's load a delivery can fail once and be sent again later.
+  for (let i = 0; i < 180; i++) {
     page = await open(base, p, path);
     if (wanted(page)) return page;
     await new Promise((r) => setTimeout(r, 500));
@@ -99,8 +100,17 @@ test("fediverse likes and replies, as Tony asked", async () => {
     });
 
     // Bob's post reaches Anna's feed with a Vyybe Meter and a reply box under it.
-    let feed = await until(a, anna, "/fediverse/feed", (p) => p.includes("Community garden"));
-    const found = /\/reactions\/vyybe\/far\/([0-9a-f]{26})\/updoot/.exec(feed);
+    // Both posts first: the newer one sits on top, so the buttons are picked after the title
+    // of the one this test likes (picking the first on the page liked the photo now and then).
+    let feed = await until(
+      a,
+      anna,
+      "/fediverse/feed",
+      (p) => p.includes("Community garden") && p.includes("Garden photo"),
+    );
+    const found = /\/reactions\/vyybe\/far\/([0-9a-f]{26})\/updoot/.exec(
+      feed.slice(feed.indexOf("Community garden")),
+    );
     assert.ok(found, "a vyybe button under the post");
     const id = found[1] ?? "";
     assert.match(feed, new RegExp(`action="/fediverse/reply/${id}"`), "a reply box");

@@ -5651,3 +5651,35 @@ body:has(.tour-panel) main {
   padding: 0.25rem 0.75rem;
   margin: 0.25rem 0;
 }
+
+/* Project Leapfrog teacher spaces (LNP30): the box above a teacher's chats, its one-click
+   examples in a row that wraps on a phone, and the public list of teachers' chats. */
+.leapfrog-panel {
+  margin: var(--space-3) var(--space-3) 0;
+}
+
+.leapfrog-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.leapfrog-examples form {
+  margin: 0;
+}
+
+.leapfrog {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: var(--space-3);
+}
+
+.leapfrog-chats {
+  list-style: none;
+  padding: 0;
+}
+
+.leapfrog-chats li {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-line);
+}

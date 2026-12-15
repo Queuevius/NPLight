@@ -28,6 +28,15 @@ import {
   tourHow,
   tourStepFor,
 } from "../onboarding/offers.tsx";
+import {
+  TEACHER_DEFAULT,
+  TeacherPanel,
+  chargeTeacher,
+  emptyWords,
+  mountLeapfrog,
+  teacherBrief,
+  teacherOf,
+} from "./leapfrog.tsx";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
@@ -40,7 +49,7 @@ export const VISITOR_CREDITS = 2000;
 // she is talking to. The parts keep the old helpers' names in the table: Lotte was the greeter
 // for visitors, Florence the helper for signed-in people, Adele the VC email inbox's helper
 // (the volunteer part).
-export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele", "ModAid"] as const;
+export const HELPERS = ["Yvonne", "Florence", "Lotte", "Adele", "ModAid", "Teacher"] as const;
 type Helper = (typeof HELPERS)[number];
 export const HELPER_LABELS: Record<Helper, string> = {
   Yvonne: "Yvonne (every chat)",
@@ -48,6 +57,7 @@ export const HELPER_LABELS: Record<Helper, string> = {
   Lotte: "Greeter (visitors, was Lotte)",
   Adele: "Volunteer assistant (the VC inbox, was Adele)",
   ModAid: "Mod aids (Needpedia's rules for every group's mod aid; these win)",
+  Teacher: "Project Leapfrog teachers (their teacher spaces on /AI)",
 };
 // The knowledge parts, and which helper part each goes with.
 export const PARTS: Record<string, string> = {
@@ -56,11 +66,18 @@ export const PARTS: Record<string, string> = {
   user: "User assistant (signed-in people)",
   volunteer: "Volunteer assistant",
   modaid: "Mod aids (every group's mod aid)",
+  teacher: "Project Leapfrog teachers",
 };
 const FOR_PEOPLE: { helper: Helper; name: string; part: string } = {
   helper: "Florence",
   name: "Yvonne",
   part: "user",
+};
+// Project Leapfrog teachers (LNP30): Yvonne with the teacher part of her instructions.
+const FOR_TEACHERS: { helper: Helper; name: string; part: string } = {
+  helper: "Teacher",
+  name: "Yvonne",
+  part: "teacher",
 };
 const FOR_VISITORS: { helper: Helper; name: string; part: string } = {
   helper: "Lotte",
@@ -334,7 +351,13 @@ export async function instructionsFor(db: Database, helper: string): Promise<str
     select body from assistants_prompts where helper = ${helper} and active order by version desc limit 1`;
   return (
     rows[0]?.body ??
-    (helper === "Yvonne" ? YVONNE_DEFAULT : helper === "ModAid" ? MODAID_DEFAULT : FALLBACK)
+    (helper === "Yvonne"
+      ? YVONNE_DEFAULT
+      : helper === "ModAid"
+        ? MODAID_DEFAULT
+        : helper === "Teacher"
+          ? TEACHER_DEFAULT
+          : FALLBACK)
   );
 }
 
@@ -710,6 +733,7 @@ function Chat(props: {
   credits: number;
   note: string;
   blocked: string | undefined;
+  empty?: string | undefined;
 }) {
   const said = (body: string) => {
     const m = START_MARK.exec(body);
@@ -754,7 +778,7 @@ function Chat(props: {
       {props.blocked === undefined ? null : <BlockedWord word={props.blocked} feedback="/survey" />}
       {props.note === "" ? null : <p class="chat-note">{props.note}</p>}
       {props.credits <= 0 ? (
-        <p class="chat-note">You have run out of AI credits.</p>
+        <p class="chat-note">{props.empty ?? "You have run out of AI credits."}</p>
       ) : (
         <form
           class="chat-form"
@@ -834,6 +858,13 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
   const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
   const helper = "Yvonne";
+  const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
+  const free = await unlimited(kit, c);
+  const credits = free
+    ? 1
+    : teacher !== null
+      ? teacher.budget - teacher.spent
+      : await creditsOf(kit.db, h);
   const until = await pausedUntil(kit.db, h.key);
   const paused =
     until === null ? "" : `Yvonne is switched off for you for ${hoursLeft(until)} more.`;
@@ -844,12 +875,13 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       pictures={pictures}
       where={where}
       helper={helper}
-      credits={(await unlimited(kit, c)) ? 1 : await creditsOf(kit.db, h)}
+      credits={credits}
       note={kit.ai === null ? "The AI helper is switched off on this copy." : paused}
       blocked={c.req.query("blocked")}
+      empty={teacher === null ? undefined : emptyWords(teacher)}
     />
   );
-  return { h, threads, thread, chat };
+  return { h, threads, thread, chat, teacher };
 }
 
 // What the AI is told about the post the person is looking at, if they may see it.
@@ -868,6 +900,7 @@ async function postContext(kit: Kit, c: Context, number: string): Promise<string
 export const room: Room = {
   key: "assistants",
   mount(router, kit) {
+    mountLeapfrog(router, kit);
     // A tour step: the helper says its words in the person's newest chat (a new one if none),
     // so the tour carries on in the same chat window as always.
     kit.events.on("onboarding.tour-step", async (event) => {
@@ -933,12 +966,15 @@ export const room: Room = {
         return screen(c, kit, "AI helper", body, { bare: true });
       }
       const where = whereOf((k) => (k === "group" ? c.req.query(k) : undefined));
-      const { threads, thread, chat } = await chatParts(c, kit, where);
+      const { threads, thread, chat, teacher } = await chatParts(c, kit, where);
       const body = (
-        <div class="chatbot chat-page">
-          <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
-          {chat}
-        </div>
+        <>
+          {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
+          <div class="chatbot chat-page">
+            <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
+            {chat}
+          </div>
+        </>
       );
       return screen(c, kit, "AI helper", body, { bare: true });
     });
@@ -987,9 +1023,12 @@ export const room: Room = {
           checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
         );
       const free = await unlimited(kit, c);
-      if (kit.ai === null || (!free && (await creditsOf(kit.db, h)) <= 0)) return back();
+      const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
+      const left = teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h);
+      if (kit.ai === null || (!free && left <= 0)) return back();
       if ((await pausedUntil(kit.db, h.key)) !== null) return back();
-      const kind = h.personId !== null ? FOR_PEOPLE : FOR_VISITORS;
+      const kind =
+        teacher !== null ? FOR_TEACHERS : h.personId !== null ? FOR_PEOPLE : FOR_VISITORS;
       if (thread === null) {
         const id = newId();
         await kit.db.sql`
@@ -1021,6 +1060,7 @@ export const room: Room = {
       const system =
         (await instructionsFor(kit.db, "Yvonne")) +
         (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
+        (teacher === null ? "" : teacherBrief(teacher)) +
         (await knowledgeFor(kit, c, kind.part, checked.text)) +
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
@@ -1029,6 +1069,7 @@ export const room: Room = {
         (uploads.length > 0 ? PICTURE_NOTE : "");
       let answer = "";
       let written = 0;
+      let cost = 0;
       let marks = new Set<string>();
       let changed = false;
       const messages: AiMessage[] = [];
@@ -1050,12 +1091,14 @@ export const room: Room = {
         const r = await kit.ai.reply({ system, messages, level: "quick" });
         answer = r.text.trim();
         written = r.written;
+        cost = r.cost;
         marks = marksOf(answer);
         if (marks.has("deeper")) {
           const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
           const d = await kit.ai.reply({ system: deepSystem, messages, level: "deep" });
           answer = d.text.trim();
           written += d.written * DEEP_COST;
+          cost += d.cost;
           marks = marksOf(answer);
         }
         if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
@@ -1088,6 +1131,8 @@ export const room: Room = {
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
       answer += await actOnMarks(kit, h, thread.id, marks, checked.text);
+      // A teacher's space pays in dollars from its meter, not in credits (LNP30).
+      if (teacher !== null && !free) answer += await chargeTeacher(kit, teacher, cost);
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
         values (${newId()}, ${thread.id}, 'assistant', ${answer})`;
@@ -1097,7 +1142,7 @@ export const room: Room = {
         where id = ${thread.id}`;
       await kit.db.sql`
         update assistants_credits
-        set credits = credits - ${free ? 0 : written + uploads.length * PICTURE_CREDITS},
+        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS},
           updated_at = now()
         where holder = ${h.key}`;
       return back(changed ? "changed=yes" : "");
