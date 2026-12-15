@@ -453,11 +453,17 @@ export function SendBox(props: {
   pictures?: string;
   // The picture button also takes files to read (a BCB's box, LNP34).
   files?: boolean;
+  // The real BCB's box (LNP36): tall, its buttons in a column on the right (extra ones first),
+  // a line under it to drag it taller or shorter, and files can be dropped on it.
+  tall?: boolean;
+  extra?: Child;
 }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const pictures = props.pictures;
   if (pictures !== undefined && !/^[a-z0-9_-]+$/.test(pictures))
     throw new Error(`Bad field name: ${pictures}`);
+  if (props.tall === true && pictures !== undefined)
+    return <TallSendBox {...props} pictures={pictures} />;
   return (
     <div class={pictures === undefined ? "send-box" : "send-box send-box-pictures"}>
       {pictures === undefined ? null : (
@@ -492,6 +498,59 @@ export function SendBox(props: {
       <button class="send-arrow" type="submit" title="Send">
         <Icon name="arrow-circle-up" label="Send" />
       </button>
+      <script src={`/browser/send-box.js?v=${STAMP}`} defer></script>
+    </div>
+  );
+}
+
+// The BCB's tall box (LNP36), copied from the Nexus BCB: the words fill it, and the buttons stand
+// in a column at its right edge, as black squares.
+function TallSendBox(props: {
+  name: string;
+  label: string;
+  id?: string;
+  pictures: string;
+  files?: boolean;
+  extra?: Child;
+}) {
+  const files = props.files === true;
+  return (
+    <div class="send-box send-box-pictures send-box-tall" data-drop-files="yes">
+      <textarea
+        id={props.id ?? "field-" + props.name}
+        name={props.name}
+        rows={6}
+        placeholder={props.label}
+        aria-label={props.label}
+        data-send-box="yes"
+      ></textarea>
+      <div class="send-tall-buttons">
+        {props.extra}
+        <label
+          class="send-picture"
+          title={files ? "Add a picture or a file (or drop it on the box)" : "Add a picture"}
+        >
+          {"\u{1F4CE}"}
+          <input
+            type="file"
+            name={props.pictures}
+            accept={files ? FILE_TYPES : "image/jpeg,image/png"}
+            multiple
+            data-send-pictures={files ? "files" : "yes"}
+          />
+        </label>
+        <button class="send-arrow" type="submit" title="Send">
+          {"\u27A4"}
+        </button>
+      </div>
+      <span class="send-picked" data-send-picked="yes"></span>
+      <div
+        class="send-tall-resize"
+        data-resize-box="yes"
+        title="Drag up or down to resize the typing box"
+      >
+        {"\u283F"}
+      </div>
       <script src={`/browser/send-box.js?v=${STAMP}`} defer></script>
     </div>
   );

@@ -79,6 +79,15 @@ import {
   otherThreads,
   piecesOf,
   withoutMoves,
+  CARRY_OVER,
+  Marked,
+  PAST_KIND,
+  doneOffered,
+  formatted,
+  isPast,
+  pastFinds,
+  searchChats,
+  type Found,
 } from "./bcb.tsx";
 import {
   TEACHER_DEFAULT,
@@ -263,6 +272,8 @@ type ThreadRow = {
   title: string;
   last_message: string;
   pin: string;
+  // LNP36: how many messages the chat had when they said "no thanks" to Task done.
+  done_no: number;
   created_at: Date;
   updated_at: Date;
 };
@@ -422,7 +433,8 @@ function Files(props: { list: Doc[] | undefined }) {
     <span class="chat-files">
       {props.list.map((d) => (
         <span class="chat-file">
-          {isLink(d) ? "Read the link" : "File"}: {d.name} ({d.kind}, {wordCount(d.words)} words)
+          {isPast(d) ? "Searched your past chats" : isLink(d) ? "Read the link" : "File"}: {d.name}{" "}
+          ({d.kind}, {wordCount(d.words)} words)
         </span>
       ))}
     </span>
@@ -1062,7 +1074,7 @@ function Chat(props: {
   const said = (body: string) => {
     if (bcb)
       return piecesOf(withoutMoves(body)).map((p) =>
-        "text" in p ? p.text : <PostOffer title={p.title} body={p.body} />,
+        "text" in p ? formatted(p.text) : <PostOffer title={p.title} body={p.body} />,
       );
     const m = START_MARK.exec(body);
     if (m === null) return body;
@@ -1090,16 +1102,40 @@ function Chat(props: {
       />
     );
   };
-  const one = (m: MessageRow) => (
-    <>
-      <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
-        <Pictures list={props.pictures.get(m.id)} label="Your picture" />
-        <Files list={props.files?.get(m.id)} />
-        {m.role === "user" ? m.body : said(shownAnswer(m.body))}
-      </p>
-      {m.role === "user" ? null : readList(m)}
-    </>
-  );
+  // A BCB message looks like the Nexus BCB's (LNP36): a round picture, a box, and the BCB's name
+  // at the top of its answers, so a copied chat keeps who said what.
+  const bcbOne = (m: MessageRow) => {
+    const user = m.role === "user";
+    return (
+      <div class={user ? "bcb-msg bcb-msg-user" : "bcb-msg bcb-msg-ai"}>
+        <span class="bcb-avatar" aria-hidden="true">
+          {user ? "\u{1F464}" : "\u{1F535}"}
+        </span>
+        <div class="bcb-bubble">
+          {user ? null : <div class="bcb-name">BCB</div>}
+          <div class={user ? "chat-message chat-user" : "chat-message chat-assistant"}>
+            <Pictures list={props.pictures.get(m.id)} label="Your picture" />
+            <Files list={props.files?.get(m.id)} />
+            {user ? m.body : said(shownAnswer(m.body))}
+          </div>
+          {user ? null : readList(m)}
+        </div>
+      </div>
+    );
+  };
+  const one = (m: MessageRow) =>
+    bcb ? (
+      bcbOne(m)
+    ) : (
+      <>
+        <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
+          <Pictures list={props.pictures.get(m.id)} label="Your picture" />
+          <Files list={props.files?.get(m.id)} />
+          {m.role === "user" ? m.body : said(shownAnswer(m.body))}
+        </p>
+        {m.role === "user" ? null : readList(m)}
+      </>
+    );
   // Greyed messages next to each other fold into one part.
   const runs: { junk: boolean; list: MessageRow[] }[] = [];
   for (const m of props.messages) {
@@ -1109,7 +1145,12 @@ function Chat(props: {
   }
   const firstGrey = runs.findIndex((r) => r.junk);
   const lastSaid = props.messages[props.messages.length - 1];
-  const done = bcb && lastSaid !== undefined && lastSaid.role !== "user" && isDone(lastSaid.body);
+  const done =
+    bcb &&
+    lastSaid !== undefined &&
+    lastSaid.role !== "user" &&
+    isDone(lastSaid.body) &&
+    doneOffered(props.messages.length, props.thread?.done_no ?? 0);
   const back = chatAddress(props.where, props.thread?.id ?? null);
   return (
     <div class="chat">
@@ -1131,9 +1172,15 @@ function Chat(props: {
       )}
       <div class="chat-log">
         {props.messages.length === 0 && bcb ? (
-          <p class="chat-message chat-assistant">
-            I'm your BCB, your own personal AI. What would you like to talk about?
-          </p>
+          <div class="bcb-empty">
+            <div class="bcb-empty-big" aria-hidden="true">
+              {"\u{1F3DB}"}
+            </div>
+            <p>
+              New chat. I'm your BCB, your own personal AI: I keep what you tell me in Your
+              Interests in mind everywhere. What would you like to talk about?
+            </p>
+          </div>
         ) : props.messages.length === 0 ? (
           <>
             <p class="chat-message chat-assistant">
@@ -1170,11 +1217,21 @@ function Chat(props: {
           )
         )}
         {done ? (
-          <p class="chat-done">
-            <a class="button button-main" href="/BCB?new=yes" target="_top">
-              Task done - Start New Session?
-            </a>
-          </p>
+          <div class="chat-done bcb-done-row">
+            <form method="post" action="/assistants/task-done" target="_top">
+              <Hidden name="thread" value={props.thread?.id ?? ""} />
+              <button class="bcb-done-btn" type="submit">
+                Task done - Start New Session?
+              </button>
+            </form>
+            <form method="post" action="/assistants/task-done-no">
+              <Hidden name="thread" value={props.thread?.id ?? ""} />
+              <Hidden name="back" value={back} />
+              <button class="bcb-no" type="submit">
+                no thanks
+              </button>
+            </form>
+          </div>
         ) : null}
         <span id="end"></span>
         <button
@@ -1223,6 +1280,19 @@ function Chat(props: {
               name="body"
               pictures="pictures"
               files={bcb}
+              tall={bcb}
+              extra={
+                bcb && props.thread !== null ? (
+                  <button
+                    type="button"
+                    class="send-feedback"
+                    data-feedback-toggle="yes"
+                    title="How is this chat going?"
+                  >
+                    {"\u{1F44D}\u{1F44E}"}
+                  </button>
+                ) : null
+              }
             />
           </form>
         </>
@@ -1332,6 +1402,177 @@ function ThreadList(props: {
   );
 }
 
+// ---- LNP36: the BCB page, copied from the Nexus BCB page ----
+// Left: New Chat, Keyword Search, Ask Assistant, then their chats (each with a menu to rename or
+// delete it). Middle: the chat, with the settings gear and the tabs that fold each side away.
+// Right: Your Threads, the three that are always there. On a phone each side covers the screen
+// and <<Back to Chat closes it.
+function BcbLeft(props: {
+  threads: ThreadRow[];
+  current: string | null;
+  find: string;
+  found: Found[] | null;
+}) {
+  const where: Where = { inBar: false, post: "", group: "", bcb: true };
+  const words = props.find.split(/\s+/).filter((w) => w.length >= 2);
+  return (
+    <aside class="bcb-left" id="bcb-left">
+      <a class="bcb-back-chat" href="#end" data-back-chat="yes">
+        {"<<Back to Chat"}
+      </a>
+      <a class="bcb-newchat" href="/BCB?new=yes">
+        New Chat
+      </a>
+      <form class="bcb-search" method="get" action="/BCB">
+        <input
+          name="find"
+          value={props.find}
+          placeholder="Keyword Search"
+          aria-label="Keyword Search"
+          title="Type words and press Enter: lists every chat with those words"
+          autocomplete="off"
+        />
+      </form>
+      <form class="bcb-search" method="post" action="/assistants/send">
+        <Hidden name="thread" value="" />
+        <Hidden name="bcb" value="yes" />
+        <Hidden name="past" value="yes" />
+        <input
+          name="body"
+          placeholder="Ask Assistant"
+          aria-label="Ask Assistant"
+          title="Type a question about your past chats and press Enter: the answer starts a new chat"
+          autocomplete="off"
+          maxlength={2000}
+        />
+      </form>
+      <a class="bcb-goback" href="/" title="Back to Needpedia">
+        {"\u2190"} Needpedia
+      </a>
+      {props.found !== null ? (
+        <>
+          <div class="bcb-results-bar">
+            <span>
+              {`${props.found.length === 1 ? "1 chat" : `${props.found.length} chats`} with: ${props.find}`}
+            </span>
+            <a href="/BCB">Clear</a>
+          </div>
+          <div class="bcb-conv-list">
+            {props.found.length === 0 ? <div class="bcb-conv-empty">Nothing found</div> : null}
+            {props.found.map((f) => (
+              <a class="bcb-conv" href={chatAddress(where, f.id)}>
+                <span class="bcb-conv-title">{f.title || "New chat"}</span>
+                <span class="bcb-conv-meta">{when(f.updated_at)}</span>
+                {f.bits.map((b) => (
+                  <span class="bcb-conv-snip">
+                    <Marked text={b} words={words} />
+                  </span>
+                ))}
+              </a>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div class="bcb-sessions-label">Chats</div>
+          <div class="bcb-conv-list">
+            {props.threads.length === 0 ? (
+              <div class="bcb-conv-empty">No chats yet. New Chat starts one.</div>
+            ) : null}
+            {props.threads.map((t) => (
+              <div class={t.id === props.current ? "bcb-conv active" : "bcb-conv"}>
+                <div class="bcb-conv-row">
+                  <a class="bcb-conv-title" href={chatAddress(where, t.id)}>
+                    {short(t.title || t.last_message || "New chat", 80)}
+                  </a>
+                  <details class="bcb-conv-menu">
+                    <summary title="Rename or delete this chat" aria-label="Chat menu">
+                      {"\u22EF"}
+                    </summary>
+                    <div class="bcb-conv-menu-box">
+                      <form method="post" action={`/assistants/threads/${t.id}/rename`}>
+                        <input
+                          name="title"
+                          value={t.title}
+                          aria-label="New name for this chat"
+                          maxlength={120}
+                        />
+                        <button class="bcb-small-btn" type="submit">
+                          Rename
+                        </button>
+                      </form>
+                      <form method="post" action={`/assistants/threads/${t.id}/delete`}>
+                        <button class="bcb-small-btn" type="submit">
+                          Delete
+                        </button>
+                      </form>
+                    </div>
+                  </details>
+                </div>
+                <a class="bcb-conv-meta" href={chatAddress(where, t.id)}>
+                  {when(t.updated_at)}
+                </a>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </aside>
+  );
+}
+
+function BcbRight(props: { threads: ThreadRow[]; current: string | null; children?: Child }) {
+  const where: Where = { inBar: false, post: "", group: "", bcb: true };
+  const pinned = PINS.map((p) => props.threads.find((t) => t.pin === p.pin)).filter(
+    (t): t is ThreadRow => t !== undefined,
+  );
+  return (
+    <aside class="bcb-right" id="bcb-right">
+      <a class="bcb-back-chat" href="#end" data-back-chat="yes">
+        {"<<Back to Chat"}
+      </a>
+      <div class="bcb-right-head">Your Threads</div>
+      {props.children}
+      <ul class="bcb-pinned">
+        {pinned.map((t) => (
+          <li class={t.id === props.current ? "bcb-thread active" : "bcb-thread"}>
+            <a href={chatAddress(where, t.id)}>
+              <span class="bcb-thread-name">{t.title}</span>
+              <span class="bcb-conv-snip">{short(t.last_message, 140)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+// The gear at the top right of the chat: auto-switch, credit left, and Yvonne.
+function BcbSettings(props: { current: string | null; autoSwitch: boolean; credits: string }) {
+  return (
+    <details class="bcb-settings">
+      <summary title="Settings" aria-label="Settings">
+        {"\u2699"}
+      </summary>
+      <div class="bcb-settings-panel">
+        <div class="bcb-settings-head">Settings</div>
+        <form class="bcb-auto-switch" method="post" action="/assistants/auto-switch">
+          <Hidden name="thread" value={props.current ?? ""} />
+          <Hidden name="on" value={props.autoSwitch ? "" : "yes"} />
+          Auto-switch threads: {props.autoSwitch ? "On" : "Off"}{" "}
+          <button class="bcb-small-btn" type="submit">
+            {props.autoSwitch ? "Turn off" : "Turn on (still buggy)"}
+          </button>
+        </form>
+        {props.credits === "" ? null : <div class="bcb-chip">{props.credits}</div>}
+        <a class="bcb-small-btn" href="/AI">
+          Ask Yvonne instead
+        </a>
+      </div>
+    </details>
+  );
+}
+
 // A page with the site's look and nothing else, for the drop-down's frame.
 function framed(c: Context, title: string, body: Child) {
   return c.html(
@@ -1424,7 +1665,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   );
   const autoSwitch =
     where.bcb && h.personId !== null ? await autoSwitchOn(kit.db, h.personId) : undefined;
-  return { h, threads, thread, chat, teacher, autoSwitch };
+  return { h, threads, thread, chat, teacher, autoSwitch, credits, free };
 }
 
 // What the AI is told about the post the person is looking at, if they may see it.
@@ -1516,19 +1757,53 @@ export const room: Room = {
         return screen(c, kit, "Your BCB", body);
       }
       const where = { inBar: false, post: "", group: "", bcb: true };
-      const { threads, thread, chat, teacher, autoSwitch } = await chatParts(c, kit, where);
+      const { h, threads, thread, chat, teacher, autoSwitch, credits, free } = await chatParts(
+        c,
+        kit,
+        where,
+      );
+      const find = (c.req.query("find") ?? "").trim().slice(0, 200);
+      const found =
+        find === "" || h.personId === null ? null : await searchChats(kit.db, h.personId, find);
+      const current = thread?.id ?? null;
+      const left = free
+        ? ""
+        : teacher !== null
+          ? ""
+          : `AI credits left: ${Math.max(0, Math.floor(credits))}`;
       const body = (
         <>
           {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
-          <div class="chatbot chat-page">
-            <ThreadList
-              threads={threads}
-              current={thread?.id ?? null}
-              where={where}
-              {...(autoSwitch === undefined ? {} : { autoSwitch })}
+          <div class="bcb-app" data-bcb-app="yes">
+            <BcbLeft
+              threads={threads.filter((t) => t.pin === "")}
+              current={current}
+              find={find}
+              found={found}
             />
-            {chat}
+            <section class="bcb-center">
+              <a
+                class="bcb-fold bcb-fold-left"
+                href="#bcb-left"
+                data-fold="left"
+                title="Fold away or bring back your chats and search"
+              >
+                {"\u2039"}
+              </a>
+              <a
+                class="bcb-fold bcb-fold-right"
+                href="#bcb-right"
+                data-fold="right"
+                title="Fold away or bring back your threads"
+              >
+                {"\u203A"}
+              </a>
+              <BcbSettings current={current} autoSwitch={autoSwitch === true} credits={left} />
+              {chat}
+            </section>
+            <BcbRight threads={threads} current={current} />
           </div>
+          <script src={`/browser/bcb-app.js?v=${STAMP}`} defer></script>
         </>
       );
       return screen(c, kit, "Your BCB", body, { bare: true });
@@ -1677,6 +1952,16 @@ export const room: Room = {
             size: got.bytes.length,
           });
         }
+      // Ask Assistant (LNP36): what their past chats say about the question goes with it.
+      if (where.bcb && h.personId !== null && text(form, "past") === "yes") {
+        const words = await pastFinds(kit.db, h.personId, checked.text);
+        docs.push({
+          name: short(checked.text, 80),
+          kind: PAST_KIND,
+          words,
+          size: words.length,
+        });
+      }
       for (const d of docs)
         await kit.db.sql`
           insert into assistants_docs (id, message_id, thread_id, name, kind, words, size)
@@ -2176,7 +2461,86 @@ export const room: Room = {
         await dropPictureFiles(kit, [t.id]);
         await kit.db.sql`delete from assistants_threads where id = ${t.id}`;
       }
-      return c.redirect("/AI", 303);
+      return c.redirect(t !== null && t.assistant === BCB ? "/BCB" : "/AI", 303);
+    });
+
+    // Renaming a chat (LNP36, from the Nexus BCB's chat menu). The three threads keep their names.
+    router.post("/threads/:id/rename", async (c) => {
+      const form = await c.req.parseBody();
+      const t = await ownThread(kit.db, holderOf(c), c.req.param("id"));
+      const title = text(form, "title").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (t !== null && t.pin === "" && title !== "")
+        await kit.db.sql`update assistants_threads set title = ${title} where id = ${t.id}`;
+      const where: Where = { inBar: false, post: "", group: "", bcb: t?.assistant === BCB };
+      return c.redirect(chatAddress(where, t?.id ?? null), 303);
+    });
+
+    // Task done (LNP36, as in the Nexus BCB): the BCB writes what's worth carrying over, and a new
+    // chat opens with it. Without the AI or credit, the new chat just opens.
+    router.post("/task-done", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const t = await ownThread(kit.db, h, text(form, "thread"));
+      if (t === null || t.assistant !== BCB || h.personId === null) return c.redirect("/BCB", 303);
+      const all = await messagesOf(kit.db, t.id);
+      await kit.db.sql`update assistants_threads set done_no = ${all.length} where id = ${t.id}`;
+      const free = await unlimited(kit, c);
+      const teacher = await teacherOf(kit.db, h.personId);
+      const left = teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h);
+      let carried = "";
+      let note = "";
+      const ai = kit.ai;
+      if (ai !== null && (free || left > 0)) {
+        const said = all
+          .filter((m) => !m.junk)
+          .slice(-16)
+          .map(
+            (m) =>
+              `${m.role === "user" ? "They said" : "You said"}: ${withoutMoves(m.body).slice(0, 1500)}`,
+          )
+          .join("\n\n");
+        try {
+          const r = await ai.reply({
+            system: CARRY_OVER,
+            messages: [{ role: "user", text: `The chat "${t.title}":\n\n${said}` }],
+            level: "quick",
+          });
+          carried = withoutMoves(r.text.replace(MARKS, "")).trim().slice(0, 2000);
+          if (teacher !== null && !free) note = await chargeTeacher(kit, teacher, r.cost);
+          else if (!free)
+            await kit.db.sql`
+              update assistants_credits set credits = credits - ${r.written}, updated_at = now()
+              where holder = ${h.key}`;
+        } catch {
+          carried = "";
+        }
+      }
+      const title = short(`After: ${t.title || "a chat"}`, 80);
+      const opening =
+        `Picking up after "${t.title || "our last chat"}".` +
+        (carried === "" ? "" : `\n\n${carried}`) +
+        "\n\nWhat would you like to do next?" +
+        note;
+      const id = newId();
+      await kit.db.sql`
+        insert into assistants_threads (id, person_id, visitor_id, assistant, title, last_message)
+        values (${id}, ${h.personId}, ${null}, ${BCB}, ${title}, ${short(opening, 250)})`;
+      await kit.db.sql`
+        insert into assistants_messages (id, thread_id, role, body)
+        values (${newId()}, ${id}, 'assistant', ${opening})`;
+      return c.redirect(`/BCB?thread=${id}#end`, 303);
+    });
+
+    // "no thanks" under Task done: not offered again for ten more messages.
+    router.post("/task-done-no", async (c) => {
+      const form = await c.req.parseBody();
+      const t = await ownThread(kit.db, holderOf(c), text(form, "thread"));
+      if (t !== null) {
+        const n = (await messagesOf(kit.db, t.id)).length;
+        await kit.db.sql`update assistants_threads set done_no = ${n} where id = ${t.id}`;
+      }
+      const back = text(form, "back");
+      return c.redirect(/^\/(BCB|AI|assistants)[^\s]*$/.test(back) ? back : "/BCB", 303);
     });
 
     // A picture sent to Yvonne: for the chat's owner, and for admins who read chats.

@@ -1,0 +1,233 @@
+// The BCB's window (LNP36), copied from the Nexus BCB. Folding each side away (kept on
+// this device), the sides covering the screen on a phone with <<Back to Chat, Copy on code boxes,
+// Download on files the BCB wrote, dropping files on the typing box, dragging the line under the
+// box to resize it, the thumbs button that opens Give Feedback, and, once a message is sent, the
+// message and a Thinking bubble whose round picture is a red stop sign that stops the AI.
+(() => {
+  const win = document.querySelector<HTMLElement>("[data-bcb-app]");
+  if (win === null) return;
+  const phone = (): boolean => window.innerWidth <= 800;
+  const KEY = "bcb-folded";
+  const saved = (): string => {
+    try {
+      return window.localStorage.getItem(KEY) ?? "";
+    } catch {
+      return "";
+    }
+  };
+  const save = (v: string): void => {
+    try {
+      window.localStorage.setItem(KEY, v);
+    } catch {
+      // Storage can be off; folding still works for this page.
+    }
+  };
+  for (const side of ["left", "right"])
+    if (saved().includes(side)) win.classList.add(`bcb-${side}-closed`);
+
+  // The tabs at each side of the chat.
+  for (const tab of Array.from(win.querySelectorAll<HTMLAnchorElement>("[data-fold]"))) {
+    tab.addEventListener("click", (e) => {
+      e.preventDefault();
+      const side = tab.dataset["fold"] ?? "left";
+      const panel = win.querySelector<HTMLElement>(`#bcb-${side}`);
+      if (phone()) {
+        for (const p of Array.from(win.querySelectorAll<HTMLElement>(".bcb-open")))
+          if (p !== panel) p.classList.remove("bcb-open");
+        panel?.classList.toggle("bcb-open");
+        return;
+      }
+      win.classList.toggle(`bcb-${side}-closed`);
+      const now = ["left", "right"].filter((s) => win.classList.contains(`bcb-${s}-closed`));
+      save(now.join(" "));
+    });
+  }
+  for (const back of Array.from(win.querySelectorAll<HTMLAnchorElement>("[data-back-chat]"))) {
+    back.addEventListener("click", (e) => {
+      e.preventDefault();
+      for (const p of Array.from(win.querySelectorAll<HTMLElement>(".bcb-open")))
+        p.classList.remove("bcb-open");
+      if (window.location.hash === "#bcb-left" || window.location.hash === "#bcb-right")
+        history.replaceState(null, "", "#end");
+    });
+  }
+
+  // The settings gear and a chat's menu close when someone clicks anywhere else.
+  document.addEventListener("click", (e) => {
+    const t = e.target as Element | null;
+    for (const d of Array.from(
+      win.querySelectorAll<HTMLDetailsElement>(".bcb-settings[open], .bcb-conv-menu[open]"),
+    ))
+      if (t === null || !d.contains(t)) d.open = false;
+  });
+
+  // Copy and Download.
+  const copied = (b: HTMLButtonElement): void => {
+    b.textContent = "Copied";
+    window.setTimeout(() => {
+      b.textContent = "Copy";
+    }, 1500);
+  };
+  win.addEventListener("click", (e) => {
+    const b = (e.target as Element | null)?.closest<HTMLButtonElement>("button");
+    if (b === null || b === undefined) return;
+    if (b.dataset["copyBox"] === "yes") {
+      const text = b.parentElement?.querySelector("pre")?.textContent ?? "";
+      if (navigator.clipboard !== undefined && window.isSecureContext)
+        void navigator.clipboard.writeText(text).then(() => copied(b));
+      else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.className = "bcb-offscreen";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand("copy");
+          copied(b);
+        } catch {
+          // Nothing more to try; the text can still be selected by hand.
+        }
+        ta.remove();
+      }
+    }
+    const name = b.dataset["download"];
+    if (name !== undefined) {
+      const text = b.parentElement?.querySelector("pre")?.textContent ?? "";
+      const body = text.endsWith("\n") ? text : `${text}\n`;
+      const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name.replace(/[/\\:*?"<>|]+/g, "-") || "file.txt";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+    if (b.dataset["feedbackToggle"] === "yes") {
+      const fb = win.querySelector<HTMLDetailsElement>(".chat-feedback");
+      if (fb !== null) {
+        fb.open = !fb.open;
+        if (fb.open) fb.scrollIntoView({ block: "nearest" });
+      }
+    }
+  });
+
+  const box = win.querySelector<HTMLElement>(".send-box-tall");
+  const ta = box?.querySelector<HTMLTextAreaElement>("textarea") ?? null;
+  const input = box?.querySelector<HTMLInputElement>("input[type=file]") ?? null;
+
+  // Dropping files on the typing box puts them with the message, as the clip button does.
+  if (box !== null && box !== undefined && input !== null) {
+    for (const t of ["dragenter", "dragover"])
+      box.addEventListener(t, (e) => {
+        e.preventDefault();
+        box.classList.add("bcb-dropping");
+      });
+    for (const t of ["dragleave", "drop"])
+      box.addEventListener(t, (e) => {
+        e.preventDefault();
+        box.classList.remove("bcb-dropping");
+      });
+    box.addEventListener("drop", (e) => {
+      const files = (e as DragEvent).dataTransfer?.files;
+      if (files === undefined || files.length === 0) return;
+      try {
+        input.files = files;
+        input.dispatchEvent(new Event("change"));
+      } catch {
+        // An old browser that can't take dropped files: the clip button still works.
+      }
+    });
+  }
+
+  // The line under the box: drag it up for a taller box, down for a shorter one.
+  const line = box?.querySelector<HTMLElement>("[data-resize-box]") ?? null;
+  if (line !== null && ta !== null) {
+    let startY = 0;
+    let startH = 0;
+    const least = (): number => (phone() ? 176 : 150);
+    const move = (e: MouseEvent | TouchEvent): void => {
+      const y = "touches" in e ? (e.touches[0]?.clientY ?? startY) : e.clientY;
+      const h = Math.max(
+        least(),
+        Math.min(Math.floor(window.innerHeight * 0.75), startH - (y - startY)),
+      );
+      ta.style.height = `${h}px`;
+      e.preventDefault();
+    };
+    const up = (): void => {
+      document.body.classList.remove("bcb-dragging");
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      document.removeEventListener("touchmove", move);
+      document.removeEventListener("touchend", up);
+    };
+    const down = (y: number): void => {
+      startY = y;
+      startH = ta.offsetHeight;
+      document.body.classList.add("bcb-dragging");
+      document.addEventListener("mousemove", move);
+      document.addEventListener("mouseup", up);
+      document.addEventListener("touchmove", move, { passive: false });
+      document.addEventListener("touchend", up);
+    };
+    line.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      down(e.clientY);
+    });
+    line.addEventListener(
+      "touchstart",
+      (e) => {
+        const t = e.touches[0];
+        if (t === undefined) return;
+        e.preventDefault();
+        down(t.clientY);
+      },
+      { passive: false },
+    );
+  }
+
+  // Sent: the message shows at once, and a Thinking bubble whose round picture stops the AI.
+  const form = win.querySelector<HTMLFormElement>("form.chat-form");
+  const log = win.querySelector<HTMLElement>(".chat-log");
+  if (form !== null && log !== null && ta !== null) {
+    form.addEventListener("submit", (e) => {
+      if (e.defaultPrevented || form.dataset["shown"] === "yes") return;
+      form.dataset["shown"] = "yes";
+      const end = log.querySelector("#end");
+      const said = ta.value.trim();
+      const n = input?.files?.length ?? 0;
+      const mine = document.createElement("div");
+      mine.className = "bcb-msg bcb-msg-user";
+      const me = document.createElement("span");
+      me.className = "bcb-avatar";
+      me.textContent = "\u{1F464}";
+      const myBox = document.createElement("div");
+      myBox.className = "bcb-bubble";
+      const myText = document.createElement("div");
+      myText.className = "chat-message bcb-sent";
+      myText.textContent = said !== "" ? said : n === 1 ? "(1 file)" : `(${n} files)`;
+      myBox.appendChild(myText);
+      mine.append(me, myBox);
+      const wait = document.createElement("div");
+      wait.className = "bcb-msg bcb-msg-ai";
+      const stop = document.createElement("button");
+      stop.type = "button";
+      stop.className = "bcb-avatar bcb-stop-sign";
+      stop.title = "Stop the AI";
+      stop.setAttribute("aria-label", "Stop the AI");
+      stop.textContent = "STOP";
+      stop.addEventListener("click", () => {
+        form.querySelector<HTMLButtonElement>(".send-arrow")?.click();
+        stop.disabled = true;
+      });
+      const waitBox = document.createElement("div");
+      waitBox.className = "bcb-bubble bcb-thinking";
+      waitBox.textContent = "Thinking";
+      wait.append(stop, waitBox);
+      log.insertBefore(mine, end);
+      log.insertBefore(wait, end);
+      wait.scrollIntoView({ block: "end" });
+    });
+  }
+})();

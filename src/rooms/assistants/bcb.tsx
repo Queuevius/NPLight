@@ -6,6 +6,7 @@
 // own chats; it can write a post for them, which goes on their Wall when they press the button.
 import type { Database } from "../../core/db/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
+import type { Child } from "hono/jsx";
 import { Hidden } from "../../theme/offers.tsx";
 
 export const BCB = "BCB";
@@ -240,6 +241,13 @@ export function isLink(d: { kind: string }): boolean {
   return d.kind.startsWith(LINK_KIND);
 }
 
+// What Ask Assistant found in their past chats (LNP36) is kept like a file too.
+export const PAST_KIND = "Past chats";
+
+export function isPast(d: { kind: string }): boolean {
+  return d.kind === PAST_KIND;
+}
+
 // The web links in a message, at most three, without a full stop or bracket after them.
 export function linksIn(said: string): string[] {
   const found = [...said.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)].map((m) =>
@@ -261,7 +269,9 @@ export function docRead(d: Doc): Read {
   ].filter((x) => x !== "");
   return {
     key: `${DOC_READ}${d.id}`,
-    title: `${isLink(d) ? "A page they linked" : "Their file"}: ${d.name} (${d.kind}, ${wordCount(d.words)} words${which})`,
+    title:
+      `${isPast(d) ? "Found in their past chats" : isLink(d) ? "A page they linked" : "Their file"}` +
+      `: ${d.name} (${d.kind}, ${wordCount(d.words)} words${which})`,
     body:
       parts === 1
         ? d.words
@@ -588,4 +598,188 @@ export function keptAnswer(answer: string): string {
     .replace(SWITCH_MARK, "")
     .replace(NUMBER_LEAD, "")
     .trim();
+}
+
+// ---- LNP36: copied from the Nexus BCB (its page and its server) ----
+
+// Task done, as strict as the Nexus BCB's (BC32c, Tony: "We need to make them less prone to
+// doing that."): never in a chat shorter than ten messages, and after "no thanks" not again
+// for ten more.
+export const DONE_MIN = 10;
+export const DONE_AFTER_NO = 10;
+
+export function doneOffered(count: number, doneNo: number): boolean {
+  return count >= DONE_MIN && (doneNo <= 0 || count >= doneNo + DONE_AFTER_NO);
+}
+
+// Pressing Task done: like the Nexus BCB writing a handoff for the next session, the BCB writes
+// what the new chat should carry over, and the new chat opens with it.
+export const CARRY_OVER = [
+  "The person says this task is done and is starting a new chat with you. From the chat below,",
+  "write what's worth carrying into the new chat, in at most six short lines: what was done,",
+  "what they decided, and anything still open. Their own words where they matter. No greeting,",
+  "no marks, nothing else.",
+].join("\n");
+
+// Words too common to search with (the Nexus BCB's list).
+const STOP = new Set(
+  (
+    "the and for are but not you all any can had her was one our out day get has him his how " +
+    "man new now old see two way who boy did its let put say she too use that with have this " +
+    "will your from they know want been good much some time very when come here just like long " +
+    "make many over such take than them well were what where which while would there their about " +
+    "could should these those into only also then more most other after before because does done " +
+    "why thing things"
+  ).split(" "),
+);
+
+export function searchWords(said: string): string[] {
+  const words = said
+    .toLowerCase()
+    .split(/[^a-z0-9\u00c0-\uffff]+/)
+    .filter((w) => w.length >= 3 && !STOP.has(w));
+  return [...new Set(words)].slice(0, 8);
+}
+
+type Said = { thread_id: string; title: string; role: string; body: string; updated_at: Date };
+
+async function bcbMessages(db: Database, personId: string): Promise<Said[]> {
+  return db.sql<Said[]>`
+    select m.thread_id, t.title, m.role, m.body, t.updated_at from assistants_messages m
+      inner join assistants_threads t on t.id = m.thread_id
+    where t.person_id = ${personId} and t.assistant = ${BCB}
+    order by m.at desc limit 4000`;
+}
+
+// Keyword Search (the Nexus BCB's left box): their chats with every word typed, newest first, each
+// with up to two bits of text around the words.
+export type Found = { id: string; title: string; updated_at: Date; bits: string[] };
+
+export async function searchChats(db: Database, personId: string, find: string): Promise<Found[]> {
+  const words = find
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 2)
+    .slice(0, 6);
+  if (words.length === 0) return [];
+  const rows = await bcbMessages(db, personId);
+  const byChat = new Map<string, { title: string; updated_at: Date; text: string[] }>();
+  for (const r of rows) {
+    const c = byChat.get(r.thread_id) ?? { title: r.title, updated_at: r.updated_at, text: [] };
+    c.text.push(r.body);
+    byChat.set(r.thread_id, c);
+  }
+  const out: Found[] = [];
+  for (const [id, c] of byChat) {
+    const all = `${c.title}\n${c.text.join("\n")}`.toLowerCase();
+    if (!words.every((w) => all.includes(w))) continue;
+    const bits: string[] = [];
+    for (const body of c.text) {
+      const at = body.toLowerCase().indexOf(words[0] ?? "");
+      if (at < 0) continue;
+      const from = Math.max(0, at - 50);
+      bits.push(`${from > 0 ? "---" : ""}${body.slice(from, at + 90).replace(/\s+/g, " ")}---`);
+      if (bits.length >= 2) break;
+    }
+    out.push({ id, title: c.title, updated_at: c.updated_at, bits });
+  }
+  return out.sort((a, b) => b.updated_at.getTime() - a.updated_at.getTime()).slice(0, 30);
+}
+
+// A bit of found text with the searched words in bold.
+export function Marked(props: { text: string; words: string[] }) {
+  const words = props.words.filter((w) => w !== "");
+  if (words.length === 0) return <>{props.text}</>;
+  const safe = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const parts = props.text.split(new RegExp(`(${safe.join("|")})`, "gi"));
+  return <>{parts.map((p, i) => (i % 2 === 1 ? <b>{p}</b> : p))}</>;
+}
+
+// Ask Assistant (the Nexus BCB's second box): a question about their past chats starts a new
+// chat, and the BCB gets the messages from their other chats that share its words.
+export async function pastFinds(db: Database, personId: string, question: string): Promise<string> {
+  const words = searchWords(question);
+  if (words.length === 0) return "Their question had no words to search their past chats with.";
+  const scored = (await bcbMessages(db, personId))
+    .map((r) => {
+      const low = r.body.toLowerCase();
+      return { r, n: words.filter((w) => low.includes(w)).length };
+    })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 12);
+  if (scored.length === 0)
+    return `Nothing in their past chats has these words: ${words.join(", ")}.`;
+  const lines = scored.map(
+    ({ r }) =>
+      `In their chat "${r.title}" (${r.updated_at.toISOString().slice(0, 10)}), ` +
+      `${r.role === "user" ? "they said" : "you said"}: ${r.body.slice(0, 600)}`,
+  );
+  return `Searched for: ${words.join(", ")}\n\n${lines.join("\n\n")}`.slice(0, 8000);
+}
+
+// A BCB answer drawn like the Nexus BCB's: code in a box with Copy, a file it wrote in a card
+// with Download, lines starting # as headings, **bold** and `code` in a line.
+const BLOCKS =
+  /```[^\n`]*\n([\s\S]*?)```|^[ \t]*===[ \t]*FILE[ \t]*:[ \t]*([^=\n]+?)[ \t]*===[ \t]*\n([\s\S]*?)\n[ \t]*===[ \t]*END[ \t]*===[ \t]*$/gm;
+
+function inline(line: string): Child[] {
+  const out: Child[] = [];
+  let at = 0;
+  for (const m of line.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    const start = m.index ?? 0;
+    if (start > at) out.push(line.slice(at, start));
+    out.push(m[1] !== undefined ? <code class="bcb-ic">{m[1]}</code> : <b>{m[2]}</b>);
+    at = start + m[0].length;
+  }
+  if (at < line.length) out.push(line.slice(at));
+  return out;
+}
+
+function plain(text: string): Child[] {
+  const out: Child[] = [];
+  text.split("\n").forEach((line, i) => {
+    if (i > 0) out.push("\n");
+    const h1 = /^#\s+(.*)$/.exec(line);
+    const h2 = /^#{2,4}\s+(.*)$/.exec(line);
+    if (h1 !== null) out.push(<span class="bcb-h1">{inline(h1[1] ?? "")}</span>);
+    else if (h2 !== null) out.push(<span class="bcb-h2">{inline(h2[1] ?? "")}</span>);
+    else out.push(...inline(line));
+  });
+  return out;
+}
+
+export function formatted(text: string): Child[] {
+  const out: Child[] = [];
+  let at = 0;
+  for (const m of text.matchAll(BLOCKS)) {
+    const start = m.index ?? 0;
+    out.push(...plain(text.slice(at, start).replace(/\n$/, "")));
+    if (m[2] !== undefined) {
+      const name = m[2].trim().slice(0, 120);
+      out.push(
+        <div class="bcb-filecard">
+          <span>
+            {"\u{1F4C4}"} {name}
+          </span>
+          <button type="button" class="bcb-small-btn" data-download={name}>
+            Download
+          </button>
+          <pre hidden>{m[3] ?? ""}</pre>
+        </div>,
+      );
+    } else
+      out.push(
+        <div class="bcb-code">
+          <button type="button" class="bcb-small-btn" data-copy-box="yes">
+            Copy
+          </button>
+          <pre>{(m[1] ?? "").replace(/\n$/, "")}</pre>
+        </div>,
+      );
+    at = start + m[0].length;
+    if (text[at] === "\n") at++;
+  }
+  out.push(...plain(text.slice(at)));
+  return out;
 }

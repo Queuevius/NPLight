@@ -129,13 +129,20 @@ test("the BCB's own moves, Stop and Give Feedback", async () => {
       select count(*)::int as n from assistants_messages where thread_id = ${interests ?? ""} and junk`;
     assert.equal(after[0]?.n, 0);
 
-    // Task done offers a new session.
+    // Task done offers a new session, once the chat has ten messages (LNP36, as the Nexus BCB).
+    const had = await db.sql<{ n: number }[]>`
+      select count(*)::int as n from assistants_messages where thread_id = ${interests ?? ""}`;
+    for (let n = had[0]?.n ?? 0; n < 8; n += 2)
+      await send(base, cy, "/assistants/send", { thread: interests, body: `Bikes ${n}` });
     to = await send(base, cy, "/assistants/send", {
       thread: interests,
       body: "Thanks [[task-done]]",
     });
     page = await open(base, cy, to.replace("#end", ""));
-    assert.match(page, /href="\/BCB\?new=yes"[^>]*>Task done - Start New Session\?/);
+    assert.match(
+      page,
+      /action="\/assistants\/task-done"[\s\S]{0,400}Task done - Start New Session\?/,
+    );
     assert.doesNotMatch(page, /Stand-in reply to: Thanks \[\[task-done\]\]/);
 
     // Stop: an answer for a stopped message is never saved or charged.
