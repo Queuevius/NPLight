@@ -204,6 +204,35 @@ export async function leapfrogRead(db: Database): Promise<Read | null> {
   return knowledgeById(db, LEAPFROG_KNOWLEDGE);
 }
 
+// Files the person attached in this chat (LNP34): each is a read, keyed doc- and its ID. The BCB
+// gets the first part of a long one, and is told how much was left out.
+export const DOC_READ = "doc-";
+export const DOC_SENT = 12000;
+
+export type Doc = { id: string; message_id: string; name: string; kind: string; words: string };
+
+export async function docsIn(db: Database, threadId: string): Promise<Doc[]> {
+  return db.sql<Doc[]>`
+    select id, message_id, name, kind, words from assistants_docs
+    where thread_id = ${threadId} order by at, id`;
+}
+
+export function wordCount(s: string): number {
+  return s.split(/\s+/).filter((w) => w !== "").length;
+}
+
+export function docRead(d: Doc): Read {
+  const cut = d.words.length > DOC_SENT;
+  const left = cut ? wordCount(d.words.slice(DOC_SENT)) : 0;
+  return {
+    key: `${DOC_READ}${d.id}`,
+    title: `Their file: ${d.name} (${d.kind}, ${wordCount(d.words)} words)`,
+    body: cut
+      ? `${d.words.slice(0, DOC_SENT)}\n[The rest, ${left} more words, wasn't sent.]`
+      : d.words,
+  };
+}
+
 // A chat's greyed reads, with the BCB's note on each.
 export async function readGreys(db: Database, threadId: string): Promise<Map<string, string>> {
   const rows = await db.sql<{ key: string; note: string }[]>`
@@ -216,6 +245,13 @@ export async function greyRead(db: Database, threadId: string, key: string, note
     insert into assistants_read_greys (thread_id, key, note)
     values (${threadId}, ${key}, ${note.slice(0, 120)})
     on conflict (thread_id, key) do nothing`;
+}
+
+// A new note on a read that's already greyed (LNP34): it stays greyed.
+export async function renoteRead(db: Database, threadId: string, key: string, note: string) {
+  await db.sql`
+    update assistants_read_greys set note = ${note.slice(0, 120)}
+    where thread_id = ${threadId} and key = ${key}`;
 }
 
 export async function ungreyRead(db: Database, threadId: string, key: string): Promise<void> {
@@ -405,10 +441,40 @@ export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
     "- Peeking back. If you need something greyed out (listed above with its note), reply with",
     "  only [[ungrey: 4]] or [[ungrey: B]]: it's sent to you again and you answer then. You can",
     "  grey it again in that answer once you've used it.",
-    "- Task done. When the task they came for looks finished (they got what they needed, even",
-    "  if they didn't say so), add a last line [[task-done]]: they see a button to start a",
-    "  new session.",
+    "- Fixing notes. To add or change the note on something already greyed out (listed",
+    "  above), add a last line like [[grey-note: 3-5, B | new keywords]]: it stays greyed with",
+    "  the new note. Name a whole greyed run, as listed.",
+    "- Task done. People hardly ever say a task is done, so judge it yourself and add a last",
+    "  line [[task-done]] when: you've given them the finished thing they came for (a plan, a",
+    "  story, a quiz, an answer, a fix that worked) and nothing is left open; or they thank",
+    "  you, say it's good, or sign off; or their newest message starts something unrelated to",
+    "  this chat's task (answer it too: the old task is done, so they can start fresh). Not",
+    "  while you're waiting on an answer from them or the work is half done. They see a",
+    "  button to start a new session.",
   ].join("\n");
+}
+
+// Fixing notes (LNP34): [[grey-note: 4, B | keywords]] gives greyed things a new note. Tony
+// (BC35): "Bonus points if the AI could add or edit notes on greyed out text".
+export const NOTE_MARK = /\[\[\s*gr[ae]y[\s_-]?note\s*:([^\]]*)\]\]/gi;
+
+// A short message that closes a task (thanks, perfect, got it), with no new question in it: the
+// task counts as done even when the BCB didn't say so (LNP34; Tony, BC51: "the user isn't
+// typically gonna tell the AI that a task is done").
+const CLOSING = new RegExp(
+  "^\\W*(thanks?|thank you|thx|ty|cheers|perfect|great|awesome|amazing|excellent|brilliant|" +
+    "got it|ok(ay)?|cool|nice|that works|that'?s (it|all|great|perfect|good)|all good|" +
+    "all set|done|sounds good|looks good)\\b",
+  "i",
+);
+
+// Words that ask for more, so the task isn't over ("great, now add a quiz").
+const MORE =
+  /\b(but|now|also|can|could|would|please|add|make|more|change|next|another|then|how|what|why|instead)\b/i;
+
+export function closesTask(said: string): boolean {
+  const s = said.trim();
+  return s.length > 0 && s.length <= 60 && !s.includes("?") && CLOSING.test(s) && !MORE.test(s);
 }
 
 // Peeking back (LNP33): [[ungrey: 4, B]] brings greyed messages or reads back for one answer.
@@ -442,6 +508,7 @@ export function markedBy(answer: string, mark: RegExp): Marked {
 // A BCB answer as people see it: no moves, no copied numbers.
 export function withoutMoves(answer: string): string {
   return answer
+    .replace(NOTE_MARK, "")
     .replace(GREY_MARK, "")
     .replace(UNGREY_MARK, "")
     .replace(DONE_MARK, "")
@@ -458,6 +525,7 @@ export function isDone(answer: string): boolean {
 // grey and switch marks and any copied message numbers go.
 export function keptAnswer(answer: string): string {
   return answer
+    .replace(NOTE_MARK, "")
     .replace(GREY_MARK, "")
     .replace(UNGREY_MARK, "")
     .replace(SWITCH_MARK, "")

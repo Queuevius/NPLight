@@ -35,10 +35,19 @@ import {
   PostOffer,
   SAFETY,
   SWITCH_MARK,
+  type Doc,
   type OtherThread,
   type Read,
+  DOC_READ,
+  DOC_SENT,
+  docRead,
+  docsIn,
+  wordCount,
   GREY_MARK,
   INTERESTS_READ,
+  NOTE_MARK,
+  closesTask,
+  renoteRead,
   UNGREY_MARK,
   bcbBrief,
   bcbMoves,
@@ -67,6 +76,7 @@ import {
   teacherBrief,
   teacherOf,
 } from "./leapfrog.tsx";
+import { docWords } from "./docs.ts";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
@@ -209,6 +219,12 @@ const MAX_PICTURES = 4;
 const PICTURE_BYTES = 5 * 1024 * 1024;
 const PICTURE_MESSAGES = 6;
 const PICTURE_CREDITS = 300;
+// Files for the BCB (LNP34): up to 10 MB each, in the same four-a-message limit. A file costs
+// one credit for every 20 letters the BCB is sent of it (at least 50), about what reading it costs.
+const DOC_BYTES = 10 * 1024 * 1024;
+const DOC_LEAST = 50;
+// The most of a file's words shown under What I read.
+const DOC_SHOWN = 30000;
 const POST_WORDS = 6000;
 const MAX_ASK = 4000;
 const PER_PAGE = 25;
@@ -322,21 +338,52 @@ function pictureType(bytes: Uint8Array): "image/jpeg" | "image/png" | null {
 
 type Upload = { type: "image/jpeg" | "image/png"; bytes: Uint8Array };
 
-// The pictures sent with a message, checked; a string says what was wrong.
-async function uploadsOf(value: unknown): Promise<Upload[] | string> {
+// A file's words, read for the BCB (LNP34).
+type Attached = { name: string; kind: string; words: string; size: number };
+
+// The pictures sent with a message, checked; a string says what was wrong. A BCB message may
+// also carry files to read (filesToo): anything that isn't a picture is read as a document.
+async function uploadsOf(
+  value: unknown,
+  filesToo = false,
+): Promise<{ pictures: Upload[]; docs: Attached[] } | string> {
   const list = (Array.isArray(value) ? value : [value]).filter(
     (f): f is File => f instanceof File && f.size > 0,
   );
-  if (list.length > MAX_PICTURES) return `Please send at most ${MAX_PICTURES} pictures at a time.`;
-  const out: Upload[] = [];
+  if (list.length > MAX_PICTURES)
+    return filesToo
+      ? `Please send at most ${MAX_PICTURES} files at a time.`
+      : `Please send at most ${MAX_PICTURES} pictures at a time.`;
+  const pictures: Upload[] = [];
+  const docs: Attached[] = [];
   for (const f of list) {
-    if (f.size > PICTURE_BYTES) return "Each picture can be up to 5 MB.";
+    if (!filesToo && f.size > PICTURE_BYTES) return "Each picture can be up to 5 MB.";
+    if (f.size > DOC_BYTES) return "Each file can be up to 10 MB.";
     const bytes = new Uint8Array(await f.arrayBuffer());
     const type = pictureType(bytes);
-    if (type === null) return "Pictures must be JPEG or PNG.";
-    out.push({ type, bytes });
+    if (type !== null) {
+      if (f.size > PICTURE_BYTES) return "Each picture can be up to 5 MB.";
+      pictures.push({ type, bytes });
+      continue;
+    }
+    if (!filesToo) return "Pictures must be JPEG or PNG.";
+    const read = await docWords(f.name, bytes);
+    if ("problem" in read) return `${short(f.name, 60)}: ${read.problem}`;
+    docs.push({
+      name: short(f.name, 120) || "A file",
+      kind: read.kind,
+      words: read.words,
+      size: f.size,
+    });
   }
-  return out;
+  return { pictures, docs };
+}
+
+function docCredits(docs: Attached[]): number {
+  return docs.reduce(
+    (n, d) => n + Math.max(DOC_LEAST, Math.ceil(Math.min(d.words.length, DOC_SENT) / 20)),
+    0,
+  );
 }
 
 // Removes the kept picture files of these chats (their rows go with the messages).
@@ -345,6 +392,20 @@ async function dropPictureFiles(kit: Kit, threadIds: string[]): Promise<void> {
   const rows = await kit.db.sql<{ file_key: string }[]>`
     select file_key from assistants_pictures where thread_id in ${kit.db.sql(threadIds)}`;
   for (const r of rows) await kit.files.remove(r.file_key);
+}
+
+// Files sent with a message (LNP34): their names; their words open under What I read.
+function Files(props: { list: Doc[] | undefined }) {
+  if (props.list === undefined || props.list.length === 0) return null;
+  return (
+    <span class="chat-files">
+      {props.list.map((d) => (
+        <span class="chat-file">
+          File: {d.name} ({d.kind}, {wordCount(d.words)} words)
+        </span>
+      ))}
+    </span>
+  );
 }
 
 function Pictures(props: { list: PictureRow[] | undefined; label: string }) {
@@ -841,6 +902,18 @@ async function readsShown(db: Database, t: ThreadRow, personId: string | null) {
           </a>
         ),
       );
+  const fileIds = [...want].filter((k) => k.startsWith(DOC_READ)).map((k) => k.slice(4));
+  if (fileIds.length > 0) {
+    const files = await db.sql<{ id: string; words: string }[]>`
+      select id, words from assistants_docs where id in ${db.sql(fileIds)}`;
+    for (const f of files)
+      text.set(
+        `${DOC_READ}${f.id}`,
+        f.words.length > DOC_SHOWN
+          ? `${f.words.slice(0, DOC_SHOWN)}\n[The first part of ${wordCount(f.words)} words.]`
+          : f.words,
+      );
+  }
   if (want.has(INTERESTS_READ) && personId !== null) {
     const pin = await db.sql<{ id: string }[]>`
       select id from assistants_threads
@@ -919,6 +992,7 @@ function Chat(props: {
   thread: ThreadRow | null;
   messages: MessageRow[];
   pictures: Map<string, PictureRow[]>;
+  files?: Map<string, Doc[]>;
   where: Where;
   helper: string;
   credits: number;
@@ -966,6 +1040,7 @@ function Chat(props: {
     <>
       <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
         <Pictures list={props.pictures.get(m.id)} label="Your picture" />
+        <Files list={props.files?.get(m.id)} />
         {m.role === "user" ? m.body : said(shownAnswer(m.body))}
       </p>
       {m.role === "user" ? null : readList(m)}
@@ -1093,6 +1168,7 @@ function Chat(props: {
               label={bcb ? "Message your BCB" : "Message Yvonne"}
               name="body"
               pictures="pictures"
+              files={bcb}
             />
           </form>
         </>
@@ -1248,6 +1324,10 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   }
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
   const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
+  const files = new Map<string, Doc[]>();
+  if (where.bcb && thread !== null)
+    for (const d of await docsIn(kit.db, thread.id))
+      files.set(d.message_id, [...(files.get(d.message_id) ?? []), d]);
   const helper = "Yvonne";
   const free = await unlimited(kit, c);
   const credits = free
@@ -1275,6 +1355,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       thread={thread}
       messages={messages}
       pictures={pictures}
+      files={files}
       where={where}
       helper={helper}
       credits={credits}
@@ -1471,12 +1552,14 @@ export const room: Room = {
       if (thread !== null) where.bcb = thread.assistant === BCB;
       if (where.bcb && h.personId === null) return c.redirect("/BCB", 303);
       const back = (extra = "") => c.redirect(chatAddress(where, thread?.id ?? null, extra), 303);
-      const uploads = await uploadsOf(form["pictures"]);
-      if (typeof uploads === "string") return back(`note=${encodeURIComponent(uploads)}`);
-      // A picture may go with no words.
+      const got = await uploadsOf(form["pictures"], where.bcb);
+      if (typeof got === "string") return back(`note=${encodeURIComponent(got)}`);
+      const uploads = got.pictures;
+      const docs = got.docs;
+      // A picture (or a file for the BCB) may go with no words.
       const words = text(form, "body").slice(0, MAX_ASK);
       const checked =
-        uploads.length > 0 && words.trim() === ""
+        uploads.length + docs.length > 0 && words.trim() === ""
           ? { ok: true as const, text: "" }
           : await kit.doorIn.takeIn(words, "site");
       if (!checked.ok)
@@ -1500,7 +1583,7 @@ export const room: Room = {
         await kit.db.sql`
           insert into assistants_threads (id, person_id, visitor_id, assistant, title)
           values (${id}, ${h.personId}, ${h.visitorId}, ${kind.name},
-            ${short(checked.text, 80) || "A picture"})`;
+            ${short(checked.text, 80) || short(docs[0]?.name ?? "", 80) || "A picture"})`;
         thread = await ownThread(kit.db, h, id);
         if (thread === null) return back();
       }
@@ -1517,6 +1600,10 @@ export const room: Room = {
           insert into assistants_pictures (id, message_id, thread_id, type, size, file_key)
           values (${pictureId}, ${messageId}, ${thread.id}, ${u.type}, ${u.bytes.length}, ${key})`;
       }
+      for (const d of docs)
+        await kit.db.sql`
+          insert into assistants_docs (id, message_id, thread_id, name, kind, words, size)
+          values (${newId()}, ${messageId}, ${thread.id}, ${d.name}, ${d.kind}, ${d.words}, ${d.size})`;
       // Stop (LNP32): the browser names the message; once Stop is pressed for that name, no
       // more AI calls are made for it, and an answer that still comes is thrown away, unpaid.
       const ask = /^[0-9a-z-]{6,40}$/.test(text(form, "ask")) ? text(form, "ask") : "";
@@ -1550,8 +1637,11 @@ export const room: Room = {
             : await bcbBrief(kit.db, h.personId, t.id, t.pin);
         const lf = teacher === null ? null : await leapfrogRead(kit.db);
         const reads: Read[] = [];
+        // Files they attached in this chat, the newest eight (LNP34).
+        const files = (await docsIn(kit.db, t.id)).slice(-8).map(docRead);
         for (const r of [
           ...brief.reads,
+          ...files,
           ...(lf === null ? [] : [lf]),
           ...(await knowledgePieces(kit, c, kind.part, checked.text)),
         ])
@@ -1601,6 +1691,19 @@ export const room: Room = {
           ? await bcbSystem(t, others, all)
           : { system: await yvonneSystem(), letters: new Map<string, string>(), sent: [] };
         const { system, letters, sent } = brief;
+        // A message with files says which read each one is (LNP34).
+        const letterOf = new Map([...letters].map(([l, k]) => [k, l]));
+        const filesOf = new Map<string, Doc[]>();
+        if (where.bcb)
+          for (const d of await docsIn(kit.db, t.id))
+            filesOf.set(d.message_id, [...(filesOf.get(d.message_id) ?? []), d]);
+        const attached = (id: string): string =>
+          (filesOf.get(id) ?? [])
+            .map((d) => {
+              const l = letterOf.get(`${DOC_READ}${d.id}`);
+              return `\n[They attached a file: ${d.name}, ${l === undefined ? "too old to be sent" : `(read ${l})`}]`;
+            })
+            .join("");
         const messages: AiMessage[] = [];
         for (const m of past) {
           const role = m.role === "user" ? ("user" as const) : ("assistant" as const);
@@ -1611,7 +1714,9 @@ export const room: Room = {
               const type = file === null ? null : pictureType(file.bytes);
               if (file !== null && type !== null) shared.push({ type, bytes: file.bytes });
             }
-          const words = where.bcb ? `(message ${numberOf.get(m.id) ?? 0}) ${m.body}` : m.body;
+          const words = where.bcb
+            ? `(message ${numberOf.get(m.id) ?? 0}) ${m.body}${attached(m.id)}`
+            : m.body;
           messages.push(
             shared.length === 0 ? { role, text: words } : { role, text: words, pictures: shared },
           );
@@ -1660,6 +1765,8 @@ export const room: Room = {
               update assistants_messages set thread_id = ${moved.id} where id = ${messageId}`;
             await kit.db.sql`
               update assistants_pictures set thread_id = ${moved.id} where message_id = ${messageId}`;
+            await kit.db.sql`
+              update assistants_docs set thread_id = ${moved.id} where message_id = ${messageId}`;
             switchedTo = await leftBehind(kit.db, from);
             thread = moved;
           }
@@ -1738,6 +1845,23 @@ export const room: Room = {
           if (key !== undefined && key !== INTERESTS_READ)
             await greyRead(kit.db, thread.id, key, marked.note);
         }
+        // New notes on things already greyed (LNP34): they stay greyed.
+        const renoted = markedBy(answer, NOTE_MARK);
+        if (renoted.note !== "") {
+          const which = new Set(renoted.numbers);
+          for (const m of all.filter((x, i) => which.has(i + 1) && x.junk))
+            await kit.db.sql`
+              update assistants_messages set junk_note = ${renoted.note}
+              where id = ${m.id} and thread_id = ${thread.id}`;
+          for (const l of renoted.letters) {
+            const key = letters.get(l);
+            if (key !== undefined) await renoteRead(kit.db, thread.id, key, renoted.note);
+          }
+        }
+        // A short closing message (thanks, perfect) ends the task even when the BCB missed it;
+        // not in the three threads on the side, which go on and on.
+        if (thread.pin === "" && !isDone(answer) && closesTask(checked.text))
+          answer += "\n[[task-done]]";
         answer = keptAnswer(answer);
         if (answer === "") answer = "OK.";
       }
@@ -1776,7 +1900,7 @@ export const room: Room = {
         where id = ${thread.id}`;
       await kit.db.sql`
         update assistants_credits
-        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS},
+        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS + docCredits(docs)},
           updated_at = now()
         where holder = ${h.key}`;
       const extras = [
@@ -1837,6 +1961,9 @@ export const room: Room = {
           where id = ${id} and thread_id = ${to.id}`;
         await kit.db.sql`
           update assistants_pictures set thread_id = ${from.id} where message_id = ${id}
+            and thread_id = ${to.id}`;
+        await kit.db.sql`
+          update assistants_docs set thread_id = ${from.id} where message_id = ${id}
             and thread_id = ${to.id}`;
       }
       await refreshLast(kit.db, to.id);
@@ -2086,6 +2213,9 @@ export const room: Room = {
       if (t === undefined) return c.notFound();
       const messages = await messagesOf(kit.db, t.id);
       const pictures = await picturesIn(kit.db, t.id);
+      const files = new Map<string, Doc[]>();
+      for (const d of await docsIn(kit.db, t.id))
+        files.set(d.message_id, [...(files.get(d.message_id) ?? []), d]);
       const name = t.person_id === null ? null : await nameOf(kit.db, t.person_id);
       const credits = t.person_id === null ? null : await personCredits(kit.db, t.person_id);
       const body = (
@@ -2134,6 +2264,7 @@ export const room: Room = {
                   {m.ip === "" ? "" : ` | ${m.ip}`}
                 </div>
                 <Pictures list={pictures.get(m.id)} label="A picture the person sent" />
+                <Files list={files.get(m.id)} />
                 <p>{m.body}</p>
               </div>
             ))

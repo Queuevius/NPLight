@@ -19,13 +19,14 @@
       e.preventDefault();
       if (box.value.trim() !== "" || picked(box) > 0) box.form?.requestSubmit();
     });
-    // A picture button in the same box: say how many pictures are ready to go.
+    // A picture button in the same box: say how many pictures (or files) are ready to go.
     const button = box.form?.querySelector<HTMLInputElement>("input[data-send-pictures]");
     const said = box.form?.querySelector<HTMLElement>("[data-send-picked]");
     if (button !== null && button !== undefined && said !== null && said !== undefined) {
       button.addEventListener("change", () => {
         const n = button.files?.length ?? 0;
-        said.textContent = n === 0 ? "" : n === 1 ? "1 picture ready" : `${n} pictures ready`;
+        const what = button.dataset["sendPictures"] === "files" ? "file" : "picture";
+        said.textContent = n === 0 ? "" : n === 1 ? `1 ${what} ready` : `${n} ${what}s ready`;
       });
     }
   }

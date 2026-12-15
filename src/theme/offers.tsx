@@ -205,12 +205,20 @@ export function TextArea(props: {
 // With pictures (a field name), a picture button sits by the arrow: JPEG or PNG, a few at once,
 // and the box says how many are ready (LNP28, pictures for Yvonne). Its form needs
 // enctype="multipart/form-data".
+// What a BCB can read (LNP34): pictures, text, saved web pages, Word, LibreOffice and PDF files.
+const FILE_TYPES = [
+  "image/jpeg,image/png,text/plain,text/markdown,text/csv,text/html,application/pdf",
+  ".txt,.md,.csv,.html,.htm,.docx,.odt,.pdf",
+].join(",");
+
 export function SendBox(props: {
   name: string;
   label: string;
   id?: string;
   rows?: number;
   pictures?: string;
+  // The picture button also takes files to read (a BCB's box, LNP34).
+  files?: boolean;
 }) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
   const pictures = props.pictures;
@@ -220,14 +228,20 @@ export function SendBox(props: {
     <div class={pictures === undefined ? "send-box" : "send-box send-box-pictures"}>
       {pictures === undefined ? null : (
         <>
-          <label class="send-picture" title="Add a picture">
-            <Icon name="bi-images" label="Add a picture" />
+          <label
+            class="send-picture"
+            title={props.files === true ? "Add a picture or a file" : "Add a picture"}
+          >
+            <Icon
+              name="bi-images"
+              label={props.files === true ? "Add a picture or a file" : "Add a picture"}
+            />
             <input
               type="file"
               name={pictures}
-              accept="image/jpeg,image/png"
+              accept={props.files === true ? FILE_TYPES : "image/jpeg,image/png"}
               multiple
-              data-send-pictures="yes"
+              data-send-pictures={props.files === true ? "files" : "yes"}
             />
           </label>
           <span class="send-picked" data-send-picked="yes"></span>
