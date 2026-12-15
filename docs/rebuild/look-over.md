@@ -1322,6 +1322,15 @@ on greyed out text". (BC51): "the user isn't typically gonna tell the AI that a 
   The message bubble names each file with its kind and word count, and the BCB is told which
   read each attached file is. Moved with its message when the BCB switches threads, and back
   on Undo. Yvonne's chats still take pictures only.
+- Web links (core change, Tony's yes in LNP34: "That's a good idea, please do."): links in a
+  BCB message (up to three) are read by a new page reader, src/core/adapters/pages.ts, handed
+  to rooms as kit.pages. Public pages only: never this machine, a private network or a cloud
+  provider's settings address (checked for every address the name points to, at every
+  redirect), usual ports only, at most five redirects, 10 MB and 20 seconds. A page (web page,
+  PDF or text) is kept like a file, kind "Link, ..." named by its title, its words starting
+  "From" and the address; the bubble says "Read the link". A link it can't read isn't kept and
+  the BCB is told why. The test rig's stand-in serves two made-up pages and never uses the
+  network.
 - Credits: a file costs one credit for every 20 letters the BCB is sent of it, at least 50 (a
   12,000-letter file is 600). Teachers pay their meter as before (the AI's real cost).
 - Fixing notes: a last line `[[grey-note: 3-5, B | new keywords]]` gives greyed messages or
@@ -1333,7 +1342,7 @@ on greyed out text". (BC51): "the user isn't typically gonna tell the AI that a 
   the three threads on the side.
 - journeys/bcb-files.test.ts checks it with the stand-in AI.
 
-**Can't see / not the same yet:** web links (reading a page from the internet needs a small
-addition to the protected core: asked Tony). Not read yet: older Word (.doc), RTF, slides and
+**Can't see / not the same yet:** pages that need a sign-in or are built by scripts after
+loading show little or nothing. Not read yet: older Word (.doc), RTF, slides and
 spreadsheets; scanned PDF pages; the rest of a file past 12,000 letters (it's told how much it
 missed). A file's letter can change as more files come (greys follow the file, not the letter).
