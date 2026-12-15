@@ -1300,3 +1300,40 @@ just keywords and a word or token count in some cases".
 **Can't see / not the same yet:** grey notes can't be edited later by the BCB (only set when it
 greys); a read's words are today's, so an edited knowledge entry shows its new words under old
 answers. Reads are only knowledge and Your Interests: the BCB can't read web pages or uploads yet.
+
+## LNP34 (15 Dec 2026): Files the BCB reads, fixing grey notes, task done without being told
+
+Toward the Nexus BCB. Tony (BC35): uploads for "all common text doc formats including docx and
+opt (the linux one). -And PDFs. And web links."; "Bonus points if the AI could add or edit notes
+on greyed out text". (BC51): "the user isn't typically gonna tell the AI that a task is done...".
+"just throw something together and we adjust it from there".
+
+- Files: the BCB's message box takes files as well as pictures (same button, up to four a
+  message, 10 MB each): plain text (also markdown and CSV), web pages saved as files, Word
+  (.docx), LibreOffice Writer (.odt) and PDF. Only the words are kept (assistants_docs), not the
+  file. src/rooms/assistants/docs.ts reads them with no packages: Word and LibreOffice files
+  are zip files of XML, unzipped with the built-in unpacker; PDF pages are read through each
+  font's table of letters, and words are put in lines by where they sit on the page, so
+  letters drawn with a second font (Yoruba's dotted letters, Arabic) land in place. Locked
+  PDF files and scanned pages (pictures of text) say so. Tests: src/rooms/assistants/docs.test.ts.
+- Each file is one of the BCB's reads in that chat (the newest eight files, the first 12,000
+  letters of each, with how many words were left out): lettered, listed under What I read with
+  its words (the first 30,000 letters shown), greyed like the rest, by the BCB or the person.
+  The message bubble names each file with its kind and word count, and the BCB is told which
+  read each attached file is. Moved with its message when the BCB switches threads, and back
+  on Undo. Yvonne's chats still take pictures only.
+- Credits: a file costs one credit for every 20 letters the BCB is sent of it, at least 50 (a
+  12,000-letter file is 600). Teachers pay their meter as before (the AI's real cost).
+- Fixing notes: a last line `[[grey-note: 3-5, B | new keywords]]` gives greyed messages or
+  reads a new note; they stay greyed.
+- Task done: the BCB is told how to judge it itself (it gave the finished thing and nothing is
+  open; they thank it or sign off; their newest message starts something unrelated). And a
+  short closing message (thanks, perfect, got it, up to 60 letters, no question, no "now",
+  "add", "but" and the like) shows the Task done button even when the BCB missed it, except in
+  the three threads on the side.
+- journeys/bcb-files.test.ts checks it with the stand-in AI.
+
+**Can't see / not the same yet:** web links (reading a page from the internet needs a small
+addition to the protected core: asked Tony). Not read yet: older Word (.doc), RTF, slides and
+spreadsheets; scanned PDF pages; the rest of a file past 12,000 letters (it's told how much it
+missed). A file's letter can change as more files come (greys follow the file, not the letter).
