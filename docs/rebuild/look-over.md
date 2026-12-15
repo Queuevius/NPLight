@@ -1374,3 +1374,33 @@ reading the rest of a long file past its first 12,000 letters, older Word (.doc)
 **Can't see / not the same yet:** spreadsheets (.xlsx, .ods), older PowerPoint (.ppt), scanned
 PDF pages; speaker notes on slides; the BCB can't yet keep its own notes on what it read or cite
 sources by page.
+
+## LNP35b (15 Dec 2026): Looks per person: Tony's 13 looks, your own look, and Yvonne changing it
+
+Tony (LNP20): each user should choose their own look from his 13 style variants, in settings or by
+asking Yvonne. (LNP35): "I'd like a spot in user settings that lets them change them manually
+too. Props if users are allowed to enter in their own custom look for the site too."
+
+- Settings has a new card, Your Look (/users/edit#look): the usual Needpedia look, Tony's 13
+  looks from "13 New Looks for Needpedia.txt" (Blueprint, Museum Placard, Neo-Brutalist, Art
+  Deco, HUD Telemetry, Minimal Future, Data Art, Stained Glass, Constellation, Thermal, Film
+  Noir, Comic Book, Kaleidoscope), each with a sample of three colors and a few words, and Your
+  own: four colors (page, boxes, words, buttons and links), letters (clean, book, typewriter,
+  bold poster, playful) and corners (square, a little round, round). Save Look.
+- The 13 were made for one post; each is now a whole-site look: its colors, letters and
+  signature touches (grids, star field, stained-glass light, corner brackets, thick ink lines,
+  centered gold titles) on every page. Dark looks bring dark boxes and menus too.
+- The look follows the person: every device they sign in on, every page. Visitors see the
+  usual look.
+- Yvonne (and the BCB) change it when asked: a named look, the usual one, or a look made from a
+  few words ("make it forest green with round corners"); the chat says "(Your look was
+  changed.)" and the page reloads.
+- Only checked colors, letter kinds and corner kinds are kept for a person's own look, so
+  nothing else can get into a page.
+- Code: src/theme/skin-NAME.css (the 13) and skin-dark.css, SKINS and lookSheet in
+  src/theme/offers.tsx, the Your Look card and /notifications/look.css in the notifications
+  room (table notifications_looks), the look mark in the assistants room. Journey:
+  journeys/looks.test.ts.
+
+**Can't see / not the same yet:** the looks don't change the moving background view (Screen readouts). A person can't yet paste in
+their own style sheet (only the checked settings), and visitors can't pick a look.
