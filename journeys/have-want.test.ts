@@ -133,7 +133,8 @@ test("Have and Want pages work like the old site's", async () => {
     // The writer deletes from the list and comes back to it.
     page = await open(base, ada, "/posts/have");
     assert.match(page, /title="Delete this post"/);
-    assert.match(page, new RegExp(`href="/posts/${number}/edit"[^>]*>Edit`));
+    // LNP26c: Edit is a pencil beside the trash (Tony's choice), not the word.
+    assert.match(page, new RegExp(`href="/posts/${number}/edit" title="Edit this post"`));
     const gone = await send(base, ada, `/posts/${number}/delete`, { back: "/posts/have" });
     assert.equal(gone, "/posts/have");
     page = await open(base, ada, "/posts/have");

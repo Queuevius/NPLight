@@ -523,13 +523,14 @@ export async function vyybeTotals(
 // Under a post or gig, two rows. First what everyone gave it: every vyybe it got, most given
 // first, with how many. Then this person's own meter: just the emoji they picked, and the gear
 // to change them. A tap in either row gives that vyybe, or takes it back. back is where a tap
-// returns to.
+// returns to; after goes at the end of the meter's row (the flag, in post lists).
 export async function vyybeMeter(
   db: Database,
   kind: VyybeKind,
   itemId: string,
   personId: string | null,
   back: string,
+  after: Child = null,
 ): Promise<Child> {
   const meter = await meterOf(db, personId);
   const totals = (await vyybeTotals(db, kind, [itemId])).get(itemId) ?? new Map<string, number>();
@@ -579,6 +580,7 @@ export async function vyybeMeter(
             <Icon name="bi-gear" label="Change your Vyybe Meter" />
           </a>
         )}
+        {after}
       </div>
     </div>
   );

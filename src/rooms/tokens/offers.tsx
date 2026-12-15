@@ -1,9 +1,7 @@
 // Room 11: Tokens. Notes, Questions and Debates people pin to a post, or to a few words of it.
 // A question collects answers and a debate collects arguments for, against or neither;
-// people vote each one up or down, once. Anyone signed in can add one to a post people write
-// or to a time bank gig with the Tokens row under it.
+// people vote each one up or down, once. A token can also sit on a time bank gig.
 import type { Context } from "hono";
-import type { Child } from "hono/jsx";
 import type { Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
@@ -135,47 +133,6 @@ async function holderOf(
   }
   const post = await openPost(db, actor, token.postId, forActivity);
   return post === null ? null : { address: `/posts/${post.number}` };
-}
-
-const LETTERS: Record<TokenKind, string> = { note: "N", question: "?", debate: "D" };
-
-// The Tokens row under a post people write, or a gig: the tokens not already placed in its
-// text, and buttons to add a Note, a Question or a Debate. body is the text, to know which
-// tokens already show inside it.
-export async function tokenRow(
-  db: Database,
-  kind: "post" | "gig",
-  itemId: string,
-  body: string,
-  signedIn: boolean,
-): Promise<Child> {
-  const loose = (await tokensOf(db, itemId)).filter(
-    (t) => t.itemKind === kind && !body.includes(`[[token:${t.id}]]`),
-  );
-  if (!signedIn && loose.length === 0) return null;
-  return (
-    <div class="token-row">
-      <strong>Tokens:</strong>
-      {loose.map((t) => (
-        <a class="token-icon" href={`/tokens/${t.id}`} title={`${TOKEN_NAMES[t.kind]} Token`}>
-          <span class="letter">{LETTERS[t.kind]}</span>
-        </a>
-      ))}
-      {signedIn
-        ? TOKEN_KINDS.map((k) => (
-            <form method="post" action={`/tokens/add/${kind}/${itemId}/${k}`}>
-              <button
-                class="button button-plain small"
-                type="submit"
-                title={`Add a ${TOKEN_NAMES[k]}`}
-              >
-                + {TOKEN_NAMES[k]}
-              </button>
-            </form>
-          ))
-        : null}
-    </div>
-  );
 }
 
 const SIDES: { side: string; title: string; add: string }[] = [
@@ -487,20 +444,6 @@ export const room: Room = {
           ? `/bartering/gigs/${token.postId}`
           : await postAddress(kit.db, token.postId);
       return c.redirect(back, 303);
-    });
-
-    // The Tokens row's buttons: an empty token on the post or gig, then its page to write it.
-    router.post("/add/:holder/:id/:kind", async (c) => {
-      const kind = TOKEN_KINDS.find((k) => k === c.req.param("kind"));
-      const holder = c.req.param("holder");
-      if (kind === undefined || (holder !== "post" && holder !== "gig")) return c.notFound();
-      const actor = await actorOf(kit.db, c);
-      if (actor.personId === null || !allowed(actor, "tokens.write"))
-        return c.redirect("/accounts/sign-in", 303);
-      const id = c.req.param("id");
-      const place = { postId: id, itemKind: holder } as const;
-      if (!isId(id) || (await holderOf(kit.db, actor, place, true)) === null) return c.notFound();
-      return c.redirect(`/tokens/${await newToken(kit.db, id, actor.personId, kind, holder)}`, 303);
     });
   },
 };

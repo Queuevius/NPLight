@@ -304,7 +304,8 @@ function make(area: HTMLTextAreaElement): void {
       dropdown(icon("align-left"), "Paragraph", paraMenu),
     ),
   );
-  if (full) {
+  // Token buttons: on the full editor, and on any post form that asks for them (new posts too).
+  if (full || area.dataset["tokens"] === "yes") {
     bar.append(
       group(
         ...TOKENS.map(([kind, letter, title]) =>

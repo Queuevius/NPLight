@@ -161,13 +161,25 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     meter = meterOn(await open(base, ben, "/posts/feed"), shortId);
     assert.match(meter, /\/updoot"/);
 
-    // A reader adds a Question token to Ada's post; it shows in the Tokens row.
-    to = await send(base, ben, `/tokens/add/post/${shortId}/question`, {});
+    // A token spot written while making a post becomes a token, and its page opens next.
+    to = await send(base, ada, "/posts/new", {
+      type: "social",
+      title: "a question",
+      body: "Where should we meet? [[question]]",
+      tags: "",
+    });
     assert.match(to, /^\/tokens\/[0-9a-z]{26}$/);
-    await send(base, ben, `${to}/write`, { body: "Which neighbours?" });
-    page = await open(base, ada, `/posts/${shortId}`);
-    assert.match(page, new RegExp(`class="token-row"[\\s\\S]*href="${to}"`));
-    assert.match(await open(base, ada, to), /Which neighbours\?/);
+    assert.match(await open(base, ada, to), /Question/);
+    // The Tokens row with + Note is gone; the flag sits at the end of the meter's row.
+    page = await open(base, ben, "/posts/feed");
+    assert.doesNotMatch(page, /token-row/);
+    meter = meterOn(page, shortId);
+    assert.match(meter, /class="vyybe-gear"[\s\S]*class="list-post-flag"/);
+    // The comment box is the small one with the arrow.
+    assert.match(
+      page,
+      /class="add-form comment-box"[\s\S]*?data-send-box="yes"[\s\S]*?class="send-arrow"/,
+    );
 
     // Feed choices: short posts only, then hidden tags, then a lot of Boos.
     page = await open(base, ben, "/posts/feed/choices");
@@ -214,15 +226,6 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.equal(to, `${gigPath}#vyybes-${gigId}`);
     meter = meterOn(await open(base, ada, gigPath), gigId);
     assert.match(meter, /class="vyybe-count">1</);
-    to = await send(base, ben, `/tokens/add/gig/${gigId}/note`, {});
-    assert.match(to, /^\/tokens\/[0-9a-z]{26}$/);
-    page = await open(base, ben, to);
-    assert.match(page, new RegExp(`href="${gigPath}"[^>]*>\\s*Back`));
-    assert.match(
-      await open(base, ada, gigPath),
-      new RegExp(`class="token-row"[\\s\\S]*href="${to}"`),
-    );
-
     // Yvonne changes feed choices and the meter when asked (here the stand-in AI repeats the
     // message, marks included), and the page around her chat reloads.
     to = await send(base, ben, "/assistants/send", {
@@ -232,7 +235,11 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.match(to, /changed=yes/);
     page = await open(base, ben, to);
     assert.match(page, /\/browser\/reload-page\.js/);
-    assert.match(page, /chat-assistant">Stand-in reply to: Short posts only please<\/p>/);
+    assert.match(
+      page,
+      /chat-assistant">Stand-in reply to: Short posts only please\s*\(Your feed choices were changed\.\)<\/p>/,
+    );
+    assert.match(page, /data-send-box="yes"/);
     page = await open(base, ben, "/posts/feed");
     assert.doesNotMatch(page, new RegExp(`id="post-${longId}"`));
     assert.match(page, /\/browser\/keep-place\.js/);
@@ -252,6 +259,20 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.doesNotMatch(own, /\/sad"/);
     to = await send(base, ben, "/assistants/send", { sidebar: "false", body: "Hello there" });
     assert.doesNotMatch(to, /changed=yes/);
+    // Showing everything again works, written the ways models write it.
+    for (const mark of ["[[feed-choices: clear=yes]]", "[[ Feed_Choices: clear ]]"]) {
+      await send(base, ben, "/assistants/send", {
+        sidebar: "false",
+        body: "short [[feed-choices: longest=280]]",
+      });
+      assert.doesNotMatch(await open(base, ben, "/posts/feed"), new RegExp(`id="post-${longId}"`));
+      to = await send(base, ben, "/assistants/send", {
+        sidebar: "false",
+        body: `all of it ${mark}`,
+      });
+      assert.match(to, /changed=yes/);
+      assert.match(await open(base, ben, "/posts/feed"), new RegExp(`id="post-${longId}"`));
+    }
 
     // A wiki post keeps the rating and has no meter.
     to = await send(base, ada, "/posts/new", { type: "subject", title: "Housing", body: "Homes" });

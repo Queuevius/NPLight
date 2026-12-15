@@ -19,7 +19,7 @@ import {
   Letter,
   NoPicture,
   STAMP,
-  TextArea,
+  SendBox,
 } from "../../theme/offers.tsx";
 import type { PostItem } from "../../core/federation/offers.ts";
 import {
@@ -72,14 +72,7 @@ import {
   sectionsOf,
   type Entry,
 } from "../sections/offers.tsx";
-import {
-  TOKEN_KINDS,
-  TOKEN_NAMES,
-  newToken,
-  tokenRow,
-  tokensOf,
-  type Token,
-} from "../tokens/offers.tsx";
+import { TOKEN_KINDS, TOKEN_NAMES, newToken, tokensOf, type Token } from "../tokens/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -138,12 +131,18 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
 // row. Wiki posts (Subjects, Problems, Ideas) keep the rating and the layers.
 export const USER_TYPES: readonly PostType[] = ["quick", "have", "want", "social", "geomaxing"];
 
-// The Vyybe Meter and Tokens row under a post people write. back is where a tap returns to.
-async function userPostBar(kit: Kit, post: Post, personId: string | null, back: string) {
+// The Vyybe Meter under a post people write. back is where a tap returns to; after goes at the
+// end of the meter's row.
+async function userPostBar(
+  kit: Kit,
+  post: Post,
+  personId: string | null,
+  back: string,
+  after: Child = null,
+) {
   return (
     <div class="user-post-bar">
-      {await vyybeMeter(kit.db, "post", post.id, personId, back)}
-      {await tokenRow(kit.db, "post", post.id, post.body, personId !== null)}
+      {await vyybeMeter(kit.db, "post", post.id, personId, back, after)}
     </div>
   );
 }
@@ -1013,6 +1012,7 @@ function PostForm(props: {
           placeholder="Body"
           aria-label="Body"
           data-editor={isNew ? "short" : "full"}
+          data-tokens="yes"
           data-post={props.postId}
         >
           {editorHtml(v.body, props.tokens ?? [])}
@@ -1549,6 +1549,39 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
     const tags = await tagsOf(kit.db, p.id);
     const pictures = await picturesOf(kit.db, p.id);
     const mine = me !== null && p.ownerId === me;
+    const user = USER_TYPES.includes(p.type);
+    const tagLine =
+      tags.length === 0 ? null : (
+        <p class="list-post-tags">
+          Tags:{" "}
+          {tags.map((tag, i) => (
+            <>
+              {i === 0 ? "" : ", "}
+              <a href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
+            </>
+          ))}
+        </p>
+      );
+    const flag = (
+      <span class="list-post-flag">
+        {summary.mine.flagged ? (
+          <form method="post" action={`/reactions/${p.id}/unflag`}>
+            <button class="button button-main" type="submit" title="Un-Flag this post">
+              <Icon name="flag" label="Un-Flag this post" />
+            </button>
+          </form>
+        ) : (
+          <a
+            class="button button-plain"
+            href={`/posts/${p.number}#flag-post`}
+            title="Flag this post"
+          >
+            <Icon name="flag-checkered" label="Flag this post" />
+          </a>
+        )}
+        <span>{summary.flags}</span>
+      </span>
+    );
     cards.push(
       <div class="card list-post" id={`post-${p.id}`}>
         <div class="list-post-top">
@@ -1557,9 +1590,13 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
               <span class={`kind-${p.type}`}>{TYPE_NAMES[p.type]}: </span>
               <span class="list-post-title">{cut(p.title, 25)}</span>
             </h2>
-            <em>Author: {names.get(p.ownerId) ?? "someone"}</em>
-            <br />
-            <em>{dayMonthYear(p.createdAt)}</em>
+            {p.type === "social" ? null : (
+              <>
+                <em>Author: {names.get(p.ownerId) ?? "someone"}</em>
+                <br />
+                <em>{dayMonthYear(p.createdAt)}</em>
+              </>
+            )}
           </a>
           {p.type === "subject" ? (
             <a
@@ -1571,61 +1608,45 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
             </a>
           ) : null}
           {mine ? (
-            <form method="post" action={`/posts/${p.number}/delete`}>
-              <Hidden name="back" value={here} />
-              <button
-                class="trash-plain"
-                type="submit"
-                title="Delete this post"
-                onclick="return confirm('All comments and other activity related to this post will be deleted')"
-              >
-                <Icon name="trash-alt" label="Delete this post" />
-              </button>
-            </form>
+            <div class="list-post-tools">
+              {p.editingOff ? null : (
+                <a class="icon-button" href={`/posts/${p.number}/edit`} title="Edit this post">
+                  <Icon name="pen" label="Edit this post" />
+                </a>
+              )}
+              <form method="post" action={`/posts/${p.number}/delete`}>
+                <Hidden name="back" value={here} />
+                <button
+                  class="trash-plain"
+                  type="submit"
+                  title="Delete this post"
+                  onclick="return confirm('All comments and other activity related to this post will be deleted')"
+                >
+                  <Icon name="trash-alt" label="Delete this post" />
+                </button>
+              </form>
+            </div>
           ) : null}
         </div>
-        {tags.length === 0 ? null : (
-          <p>
-            Tags:{" "}
-            {tags.map((tag, i) => (
-              <>
-                {i === 0 ? "" : ", "}
-                <a href={`/posts?tag=${encodeURIComponent(tag)}`}>#{tag}</a>
-              </>
-            ))}
-          </p>
-        )}
+        {user ? null : tagLine}
         <Body body={p.body} tokens={await tokensOf(kit.db, p.id)} />
         <div class="list-post-pictures">
           {pictures.map((x, i) => (
             <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
           ))}
         </div>
-        {USER_TYPES.includes(p.type) ? await userPostBar(kit, p, me, here) : null}
-        <div class="list-post-flags">
-          {mine && !p.editingOff ? <a href={`/posts/${p.number}/edit`}>Edit</a> : null}
-          {summary.mine.flagged ? (
-            <form method="post" action={`/reactions/${p.id}/unflag`}>
-              <button class="button button-main" type="submit" title="Un-Flag this post">
-                <Icon name="flag" label="Un-Flag this post" />
-              </button>
-            </form>
-          ) : (
-            <a
-              class="button button-plain"
-              href={`/posts/${p.number}#flag-post`}
-              title="Flag this post"
-            >
-              <Icon name="flag-checkered" label="Flag this post" />
-            </a>
-          )}
-          <span>{summary.flags}</span>
-        </div>
+        {user ? (
+          <>
+            {await userPostBar(kit, p, me, here, flag)}
+            {tagLine}
+          </>
+        ) : (
+          <div class="list-post-flags">{flag}</div>
+        )}
         {canWrite ? (
-          <form class="add-form" method="post" action={`/posts/${p.number}/comment`}>
+          <form class="add-form comment-box" method="post" action={`/posts/${p.number}/comment`}>
             <Hidden name="back" value={here} />
-            <TextArea label="Add Comment" name="body" quiet id={`add-comment-${p.number}`} />
-            <Button label="Submit" />
+            <SendBox label="Add Comment" name="body" id={`add-comment-${p.number}`} />
           </form>
         ) : null}
         <Thread
@@ -3327,6 +3348,20 @@ export const room: Room = {
       const checked = await checkText(kit, title, body);
       if (!checked.ok) return again(checked.problem, checked.blocked);
       const id = newId();
+      // Token spots written while making the post become tokens, as when editing; the first
+      // one opens next so its words can be written.
+      const madeTokens: string[] = [];
+      let withTokens = "";
+      let last = 0;
+      for (const m of checked.body.matchAll(NEW_TOKEN)) {
+        const at = m.index ?? 0;
+        const kind = (m[1] ?? "note") as (typeof TOKEN_KINDS)[number];
+        const tokenId = await newToken(kit.db, id, actor.personId, kind);
+        madeTokens.push(tokenId);
+        withTokens += checked.body.slice(last, at) + `[[token:${tokenId}]]`;
+        last = at + m[0].length;
+      }
+      checked.body = withTokens + checked.body.slice(last);
       const ref = makeRef(kit.home, id);
       const parentId = needs === null ? null : (parent?.id ?? null);
       const groupId = await actingGroup(kit.db, actor.personId);
@@ -3377,6 +3412,7 @@ export const room: Room = {
         });
       }
       const note = pictureProblem === null ? "" : `?note=${encodeURIComponent(pictureProblem)}`;
+      if (madeTokens[0] !== undefined) return c.redirect(`/tokens/${madeTokens[0]}`, 303);
       // Social media posts go back to the Wall they were put on, at the new post (old site).
       if (type === "social") {
         const wall = onWall ? `/posts/wall?uuid=${wallOf}` : "/posts/wall";

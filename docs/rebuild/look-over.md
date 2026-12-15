@@ -946,3 +946,30 @@ LNP26b (15 Dec 2026), Tony's answers:
   [[vyybe-meter: ...]] in her answer (assistants offers, settingsHow and actOnSettings). The
   page around her chat then reloads (browser reload-page), and keep-place puts the person back
   at the same spot with her chat open. On the full /assistants page nothing reloads.
+
+LNP26c (15 Dec 2026), Tony: "That's better but the text input field should always be visible
+for Yvonne. Pressing enter should work, pressing shift+enter should pagebreak or whatever it's
+called, not enter but bring them down to a new line so they can do different paragraphs. The
+"send" button looks lame and takes up too much space. Let's make this have a nice little arrow
+button on the very botton right of the text input space like you have here on Claude.ai. It
+never blocks text, if there's too much text to fit the text-input section merely grows."
+
+- SendBox (theme offers, browser send-box): a box with a round arrow in its bottom right corner,
+  room kept so it never covers words; it grows as words are added and keeps its resize corner.
+  On a computer Enter sends and Shift with Enter starts a new line; on a phone Enter is a new
+  line (phones have no Shift key to hold) and the arrow sends. Used for Yvonne's chat (pinned to
+  the bottom of her drop-down) and the comment box on post lists, which starts one line tall.
+- The Tokens row is gone (Tony: "this should be removed. The token system is visible once you
+  edit a post, (ideally it's there when you make a post too)"). The N, ? and D buttons are now
+  on the new-post form too; token spots made there become tokens and the first one opens next.
+  Tokens can still sit on gigs (no button for it now).
+- Post lists: Edit is a pencil next to the trash, top right; the flag sits right of the gear;
+  tags come under the Vyybe Meter; Social Media posts show no "Author:" and date there.
+- Yvonne fix (Tony: "worked great at first but once I asked it to unfilter it said it could but
+  didn't seem to"): her answers were saved without the marks, so in later turns her own history
+  showed her only saying she had made changes, and she copied that. Marks are now kept in the
+  saved answer (people see "(Your feed choices were changed.)" in their place), her instructions
+  say that saying it is done changes nothing, show how to show everything again
+  ([[feed-choices: clear=yes]]) or undo one choice, and the marks are read more loosely
+  (spaces, underscores, capitals, quotes, a bare "clear").
+- One older journey changed on purpose: have-want looks for the Edit pencil, not the word.

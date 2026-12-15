@@ -199,6 +199,29 @@ export function TextArea(props: {
   );
 }
 
+// A box to write in with a round arrow button in its bottom corner, as chat apps have. On a
+// computer Enter sends and Shift with Enter starts a new line; the box grows with the words
+// (send-box in the browser code) and keeps its resize corner.
+export function SendBox(props: { name: string; label: string; id?: string; rows?: number }) {
+  if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  return (
+    <div class="send-box">
+      <textarea
+        id={props.id ?? "field-" + props.name}
+        name={props.name}
+        rows={props.rows ?? 1}
+        placeholder={props.label}
+        aria-label={props.label}
+        data-send-box="yes"
+      ></textarea>
+      <button class="send-arrow" type="submit" title="Send">
+        <Icon name="arrow-circle-up" label="Send" />
+      </button>
+      <script src={`/browser/send-box.js?v=${STAMP}`} defer></script>
+    </div>
+  );
+}
+
 // A label and a drop-down list. Each choice is a value and the words shown for it.
 export function Select(props: {
   label: string;

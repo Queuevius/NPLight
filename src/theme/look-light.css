@@ -5340,3 +5340,78 @@ body:has(.tour-panel) main {
 .vyybes-given form {
   display: inline;
 }
+
+/* A box to write in with a round arrow button in its bottom corner (comments, Yvonne's chat).
+   Room is kept on the right so the button never covers words; the box grows as needed. */
+.send-box {
+  position: relative;
+  flex: 1;
+}
+
+.send-box textarea {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 2.4rem;
+  padding: 0.45rem 2.6rem 0.45rem 0.75rem;
+  border: 1px solid var(--color-line);
+  border-radius: 1.2rem;
+  background: var(--color-card);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-button);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.send-arrow {
+  position: absolute;
+  inset-block-end: 0.3rem;
+  inset-inline-end: 0.35rem;
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.send-arrow .icon {
+  inline-size: 1.75rem;
+  block-size: 1.75rem;
+}
+
+.send-arrow:hover {
+  filter: brightness(0.85);
+}
+
+.comment-box {
+  gap: 0;
+}
+
+/* Yvonne's box to write in stays at the bottom of her chat. */
+.chat-frame-page .chat-form {
+  position: sticky;
+  inset-block-end: 0;
+  padding-block: var(--space-2);
+  background: var(--color-card);
+}
+
+.list-post-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.list-post-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.list-post-flag form {
+  display: inline;
+}
+
+.list-post-tags {
+  margin-block: 0 var(--space-2);
+}

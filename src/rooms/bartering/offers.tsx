@@ -12,7 +12,6 @@ import { NoPicture } from "../../theme/offers.tsx";
 import { needsCheck, nameOf, screen } from "../accounts/offers.tsx";
 import type { Database } from "../../core/db/offers.ts";
 import { vyybeMeter } from "../reactions/offers.tsx";
-import { tokenRow } from "../tokens/offers.tsx";
 
 type Gig = {
   id: string;
@@ -666,7 +665,6 @@ export const room: Room = {
             )}
             <div class="user-post-bar">
               {await vyybeMeter(kit.db, "gig", gig.id, personId, `/bartering/gigs/${gig.id}`)}
-              {await tokenRow(kit.db, "gig", gig.id, "", true)}
             </div>
             <div class="gig-actions">
               {award === null && !mine ? (

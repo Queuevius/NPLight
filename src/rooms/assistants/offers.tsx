@@ -12,7 +12,7 @@ import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
-import { BlockedWord, Button, Hidden, STAMP, TextArea } from "../../theme/offers.tsx";
+import { BlockedWord, Button, Hidden, STAMP, SendBox, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
@@ -382,20 +382,34 @@ const MARKS = /\[\[(deeper|harm|serious|abuse)\]\]/gi;
 
 // Yvonne changes what a signed-in person sees when they ask: their Friends Feed choices and
 // their Vyybe Meter. She writes a mark in her answer; the page around her chat then reloads.
-const FEED_MARK = /\[\[feed-choices:([^\]]*)\]\]/gi;
-const METER_MARK = /\[\[vyybe-meter:([^\]]*)\]\]/gi;
+// The marks stay in the saved answer, so she sees in the chat's history how she did it before
+// (without them she learned to only say she had); people see a short note in their place.
+// Spaces, underscores and capitals are allowed, as models vary them.
+const FEED_MARK = /\[\[\s*feed[\s_-]?choices\s*:([^\]]*)\]\]/gi;
+const METER_MARK = /\[\[\s*vyybe[\s_-]?meter\s*:([^\]]*)\]\]/gi;
+
+// An answer as people see it: the setting marks become a short note of what changed.
+function shownAnswer(body: string): string {
+  return body
+    .replace(FEED_MARK, "\n(Your feed choices were changed.)")
+    .replace(METER_MARK, "\n(Your Vyybe Meter was changed.)")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 async function settingsHow(db: Database, personId: string): Promise<string> {
   return [
     "\n\nChanging what they see. When the person asks you to change what shows in their",
     "Friends Feed, or which vyybes (the emoji row under posts) are on their Vyybe Meter, do it",
-    "and say what you changed. For the feed add a line exactly like",
+    "and say what you changed. Saying it is done changes nothing: every time, the change",
+    "happens only through a mark in your answer. For the feed add a line exactly like",
     "[[feed-choices: longest=280; hide_tags=sports,news]] with only the choices to change:",
     "longest (the most letters a post may have, 0 for any; 280 is like Twitter), pictures",
     "(all, with = only posts with pictures, without = only text posts), only_tags and",
     "hide_tags (tags with commas, empty for none), hide_vyybes (vyybe keys with commas) and",
-    "hide_at (how many of one of those vyybes hides a post), or clear=yes to show everything",
-    "again. For the meter add a line like [[vyybe-meter: updoot, hug]] with every vyybe key",
+    "hide_at (how many of one of those vyybes hides a post). To show everything again (no",
+    "filters), write [[feed-choices: clear=yes]]. To undo just one choice, set it back:",
+    "longest=0, pictures=all, or an empty list like hide_tags=. For the meter add a line like [[vyybe-meter: updoot, hug]] with every vyybe key",
     "their meter should have. The page reloads by itself to show the change. Change these",
     "only when they ask. People can also change them themselves: the gear at the end of the",
     "emoji row, and the Feed choices button on the Friends Feed.",
@@ -409,10 +423,14 @@ async function actOnSettings(db: Database, personId: string, answer: string): Pr
   let changed = false;
   for (const m of answer.matchAll(FEED_MARK)) {
     const changes: Record<string, string> = {};
-    for (const part of (m[1] ?? "").split(";")) {
-      const at = part.indexOf("=");
+    for (const raw of (m[1] ?? "").split(/[;\n]/)) {
+      const part = raw.replace(/["'`]/g, "").trim();
+      const at = part.search(/[=:]/);
       if (at > 0) changes[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
+      else if (/^(clear|reset|all|everything|none)$/i.test(part)) changes["clear"] = "yes";
     }
+    const clear = (changes["clear"] ?? "").toLowerCase();
+    if (clear !== "") changes["clear"] = ["no", "false", "0"].includes(clear) ? "no" : "yes";
     if (Object.keys(changes).length > 0) {
       await setFeedChoices(db, personId, changes);
       changed = true;
@@ -597,7 +615,7 @@ function Chat(props: {
         ) : (
           props.messages.map((m) => (
             <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
-              {m.role === "user" ? m.body : said(m.body)}
+              {m.role === "user" ? m.body : said(shownAnswer(m.body))}
             </p>
           ))
         )}
@@ -613,8 +631,7 @@ function Chat(props: {
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
           <Hidden name="group" value={props.where.group} />
-          <TextArea label="Message" name="body" quiet />
-          <Button label="Send" />
+          <SendBox label="Message Yvonne" name="body" />
         </form>
       )}
     </div>
@@ -863,8 +880,8 @@ export const room: Room = {
           marks = marksOf(answer);
         }
         if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
-        answer = answer.replace(MARKS, "").replace(FEED_MARK, "").replace(METER_MARK, "").trim();
-        if (answer === "" && changed) answer = "Done.";
+        else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "");
+        answer = answer.replace(MARKS, "").trim();
         if (answer === "" && marks.size > 0) answer = "I can't help with that one.";
       } catch {
         answer = "";
@@ -896,7 +913,8 @@ export const room: Room = {
         insert into assistants_messages (id, thread_id, role, body)
         values (${newId()}, ${thread.id}, 'assistant', ${answer})`;
       await kit.db.sql`
-        update assistants_threads set last_message = ${short(answer, 250)}, updated_at = now()
+        update assistants_threads set last_message = ${short(shownAnswer(answer), 250)},
+          updated_at = now()
         where id = ${thread.id}`;
       await kit.db.sql`
         update assistants_credits set credits = credits - ${free ? 0 : written}, updated_at = now()
