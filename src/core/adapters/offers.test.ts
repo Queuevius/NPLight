@@ -5,6 +5,7 @@ import {
   isEmailAddress,
   isFileKey,
   standInAdapters,
+  STAND_IN_WAIT,
   codeText,
   phoneNumber,
   textsFor,
@@ -178,4 +179,16 @@ test("the stand-in texting service checks the code it sent", async () => {
   assert.equal(await s.texts.check("+15035550142", "000000" === code ? "111111" : "000000"), false);
   assert.equal(await s.texts.check("+15035550142", code), true);
   assert.equal(await s.texts.check("+15035550142", code), false);
+});
+
+test("ai stand-in waits when asked, and a stop cuts it off", async () => {
+  const s = standInAdapters();
+  const stop = new AbortController();
+  const asked = s.ai.reply({
+    system: "sys",
+    messages: [{ role: "user", text: `please wait ${STAND_IN_WAIT}` }],
+    stop: stop.signal,
+  });
+  stop.abort();
+  await assert.rejects(asked, /stopped/);
 });

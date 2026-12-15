@@ -48,6 +48,40 @@ export interface FileStore {
 export type AiPicture = { type: "image/jpeg" | "image/png"; bytes: Uint8Array };
 export type AiMessage = { role: "user" | "assistant"; text: string; pictures?: AiPicture[] };
 
+// The two minute limit on an AI call, plus the caller's stop when it gave one.
+function aiLimit(stop: AbortSignal | undefined): AbortSignal {
+  const limit = AbortSignal.timeout(120000);
+  return stop === undefined ? limit : AbortSignal.any([limit, stop]);
+}
+
+// Reads a streamed answer (server-sent events): each data line's object goes to take. Lines
+// starting with a colon are keep-alive notes; [DONE] ends it.
+async function readEvents(res: Response, take: (data: unknown) => void): Promise<void> {
+  if (res.body === null) return;
+  const decoder = new TextDecoder();
+  let held = "";
+  const line = (raw: string): void => {
+    const l = raw.trim();
+    if (!l.startsWith("data:")) return;
+    const data = l.slice(5).trim();
+    if (data === "" || data === "[DONE]") return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(data);
+    } catch {
+      return; // A broken line is skipped.
+    }
+    take(parsed);
+  };
+  for await (const chunk of res.body) {
+    held += decoder.decode(chunk, { stream: true });
+    const lines = held.split("\n");
+    held = lines.pop() ?? "";
+    for (const l of lines) line(l);
+  }
+  line(held + decoder.decode());
+}
+
 function base64Of(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("base64");
 }
@@ -58,7 +92,15 @@ const WORDS_ONLY_NOTE = "(A picture was shared here. You can't see pictures.)";
 // level picks the model on an OpenRouter key: quick (cheap, first try) or deep (hard
 // questions, second looks). Without it the copy's usual model answers.
 export type AiLevel = "quick" | "deep";
-export type AiRequest = { system: string; messages: AiMessage[]; level?: AiLevel };
+// stop (LNP32b): when it fires, the call is cut off at once and the promise rejects. With it the
+// request streams, because only a streamed answer really stops (and stops being paid for) when
+// the line is cut; an ordinary one keeps running on the AI company's side.
+export type AiRequest = {
+  system: string;
+  messages: AiMessage[];
+  level?: AiLevel;
+  stop?: AbortSignal;
+};
 
 // What one reply cost: in dollars, and the words-pieces (tokens) the AI wrote.
 export type AiReply = { text: string; cost: number; written: number };
@@ -212,6 +254,9 @@ export function standInAdapters(): StandIns {
         if (m.role === "user") return m;
         return prev;
       }, undefined);
+      // Asked to wait (the journeys' way to test Stop), it answers only after 20 seconds,
+      // and a stop cuts it off first.
+      if ((lastUser?.text ?? "").includes(STAND_IN_WAIT)) return waitForStop(r.stop);
       // The stand-in says when it got pictures; the deep model reads words only.
       const seen = r.level === "deep" ? 0 : (lastUser?.pictures?.length ?? 0);
       const text =
@@ -321,6 +366,24 @@ const AI_MODEL = "claude-haiku-5-5";
 const AI_PRICE_IN = 1;
 const AI_PRICE_OUT = 5;
 
+// A word a test can put in its message to make the stand-in AI wait to be stopped.
+export const STAND_IN_WAIT = "[[stand-in-wait]]";
+
+function waitForStop(stop: AbortSignal | undefined): Promise<AiReply> {
+  return new Promise((done, fail) => {
+    const text = "Stand-in reply after waiting";
+    const timer = setTimeout(() => done({ text, cost: 0, written: 4 }), 20000);
+    stop?.addEventListener("abort", () => {
+      clearTimeout(timer);
+      fail(new Error("stopped"));
+    });
+    if (stop?.aborted === true) {
+      clearTimeout(timer);
+      fail(new Error("stopped"));
+    }
+  });
+}
+
 export function claudeAi(key: string): AiService {
   return {
     async reply(r: AiRequest): Promise<AiReply> {
@@ -334,6 +397,7 @@ export function claudeAi(key: string): AiService {
         body: JSON.stringify({
           model: AI_MODEL,
           max_tokens: 8000,
+          ...(r.stop === undefined ? {} : { stream: true }),
           system: r.system,
           messages: r.messages.map((m) =>
             m.pictures === undefined || m.pictures.length === 0
@@ -350,9 +414,27 @@ export function claudeAi(key: string): AiService {
                 },
           ),
         }),
-        signal: AbortSignal.timeout(120000),
+        signal: aiLimit(r.stop),
       });
       if (!res.ok) throw new Error(`AI service said ${res.status}`);
+      if (r.stop !== undefined) {
+        let text = "";
+        let read = 0;
+        let wrote = 0;
+        await readEvents(res, (d) => {
+          const e = d as {
+            type?: string;
+            delta?: { text?: string };
+            message?: { usage?: { input_tokens?: number } };
+            usage?: { output_tokens?: number };
+          };
+          if (e.type === "content_block_delta") text += e.delta?.text ?? "";
+          if (e.type === "message_start") read = e.message?.usage?.input_tokens ?? 0;
+          if (e.type === "message_delta") wrote = e.usage?.output_tokens ?? wrote;
+        });
+        const cost = (read * AI_PRICE_IN + wrote * AI_PRICE_OUT) / 1e6;
+        return { text, cost, written: wrote };
+      }
       const data = (await res.json()) as {
         content?: { type: string; text?: string }[];
         usage?: { input_tokens?: number; output_tokens?: number };
@@ -409,14 +491,34 @@ export function routerAi(key: string, model: string): AiService {
           model: using,
           max_tokens: 4000,
           usage: { include: true },
+          ...(r.stop === undefined ? {} : { stream: true }),
           messages: [
             { role: "system", content: r.system },
             ...r.messages.map((m) => ({ role: m.role, content: routerContent(m, sees) })),
           ],
         }),
-        signal: AbortSignal.timeout(120000),
+        signal: aiLimit(r.stop),
       });
       if (!res.ok) throw new Error(`AI service said ${res.status}`);
+      if (r.stop !== undefined) {
+        let text = "";
+        let cost = 0;
+        let written = 0;
+        await readEvents(res, (d) => {
+          const e = d as {
+            choices?: { delta?: { content?: string } }[];
+            usage?: { completion_tokens?: number; cost?: number };
+            error?: { message?: string };
+          };
+          if (e.error !== undefined) throw new Error(`AI service said ${e.error.message ?? ""}`);
+          text += e.choices?.[0]?.delta?.content ?? "";
+          if (e.usage !== undefined) {
+            cost = e.usage.cost ?? cost;
+            written = e.usage.completion_tokens ?? written;
+          }
+        });
+        return { text, cost, written };
+      }
       const data = (await res.json()) as {
         choices?: { message?: { content?: string } }[];
         usage?: { completion_tokens?: number; cost?: number };

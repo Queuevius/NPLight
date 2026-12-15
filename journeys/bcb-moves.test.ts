@@ -68,8 +68,23 @@ test("the BCB's own moves, Stop and Give Feedback", async () => {
     assert.match(page, /Stand-in reply to: What is a layer\?/);
     assert.doesNotMatch(page, /\(message \d+\)/);
 
-    // Switching: a new chat's message that belongs in a thread they used moves there.
+    // Switching is off until they turn it on (LNP32b): the mark is ignored and never shows.
+    assert.match(page, /Auto-switch threads: Off/);
     let to = await send(base, cy, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "Stay here please [[switch: 1]]",
+    });
+    assert.doesNotMatch(to, /switched=/);
+    page = await open(base, cy, to.replace("#end", ""));
+    assert.match(page, /Stand-in reply to: Stay here please/);
+    assert.doesNotMatch(page, /Auto-Switched to/);
+    to = await send(base, cy, "/assistants/auto-switch", { thread: needpedia ?? "", on: "yes" });
+    page = await open(base, cy, to.replace("#end", ""));
+    assert.match(page, /Auto-switch threads: On/);
+
+    // Switching: a new chat's message that belongs in a thread they used moves there.
+    to = await send(base, cy, "/assistants/send", {
       thread: "",
       bcb: "yes",
       body: "More about layers please [[switch: 1]]",
@@ -139,6 +154,26 @@ test("the BCB's own moves, Stop and Give Feedback", async () => {
     const later = await db.sql<{ n: number }[]>`
       select count(*)::int as n from assistants_messages where role = 'assistant'`;
     assert.equal(later[0]?.n, before[0]?.n, "no answer saved");
+
+    // Stop cuts off an answer that's being written (LNP32b): the stand-in waits 20 seconds
+    // unless stopped, so a quick finish shows the AI call was cut.
+    const started = Date.now();
+    const waiting = send(base, cy, "/assistants/send", {
+      thread: interests,
+      body: "Take your time [[stand-in-wait]]",
+      ask: "test-cut-1",
+    });
+    await new Promise((done) => setTimeout(done, 1500));
+    await fetch(`${base}/assistants/stop`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie(cy) },
+      body: new URLSearchParams({ ask: "test-cut-1" }).toString(),
+    });
+    await waiting;
+    assert.ok(Date.now() - started < 10000, "the running AI call was cut off");
+    const cutOff = await db.sql<{ n: number }[]>`
+      select count(*)::int as n from assistants_messages where role = 'assistant'`;
+    assert.equal(cutOff[0]?.n, before[0]?.n, "no answer saved after a cut-off");
 
     // Give Feedback, read by the master admin.
     to = await send(base, cy, "/assistants/feedback", {

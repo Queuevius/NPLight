@@ -246,6 +246,21 @@ export const NUMBER_LEAD = /\(message \d{1,4}\)[ \t]*/gi;
 
 export type OtherThread = { id: string; title: string; last_message: string };
 
+// Switching threads by itself is off unless the person turned it on (LNP32b).
+export async function autoSwitchOn(db: Database, personId: string): Promise<boolean> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from assistants_auto_switch where person_id = ${personId}`;
+  return rows.length > 0;
+}
+
+export async function setAutoSwitch(db: Database, personId: string, on: boolean): Promise<void> {
+  if (on)
+    await db.sql`
+      insert into assistants_auto_switch (person_id) values (${personId})
+      on conflict (person_id) do nothing`;
+  else await db.sql`delete from assistants_auto_switch where person_id = ${personId}`;
+}
+
 // Their other BCB threads, numbered for the switch mark: pinned ones first, then the newest.
 export async function otherThreads(
   db: Database,

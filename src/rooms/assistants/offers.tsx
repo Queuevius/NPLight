@@ -38,6 +38,8 @@ import {
   type OtherThread,
   bcbBrief,
   bcbMoves,
+  autoSwitchOn,
+  setAutoSwitch,
   ensureBcb,
   greyNumbers,
   isDone,
@@ -59,6 +61,10 @@ import {
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
+
+// AI calls being made right now, by holder and the name the browser gave the message, so Stop
+// can cut one off (LNP32b).
+const running = new Map<string, AbortController>();
 
 // Credits each new holder starts with, as the old site gave (its USER and GUEST counts).
 export const PERSON_CREDITS = 4000;
@@ -977,7 +983,12 @@ function FeedbackRow(props: { thread: string; back: string }) {
 const RATINGS = ["Great", "Good", "Okay", "Not good", "Bad"];
 
 // The list of a holder's chats beside the full page's chat.
-function ThreadList(props: { threads: ThreadRow[]; current: string | null; where: Where }) {
+function ThreadList(props: {
+  threads: ThreadRow[];
+  current: string | null;
+  where: Where;
+  autoSwitch?: boolean;
+}) {
   const bcb = props.where.bcb;
   // A BCB's three pinned threads stay at the top, in their order (LNP31).
   const pinned = bcb
@@ -1010,6 +1021,16 @@ function ThreadList(props: { threads: ThreadRow[]; current: string | null; where
           ))}
         </ul>
       )}
+      {bcb && props.autoSwitch !== undefined ? (
+        <form class="bcb-auto-switch meta" method="post" action="/assistants/auto-switch">
+          <Hidden name="thread" value={props.current ?? ""} />
+          <Hidden name="on" value={props.autoSwitch ? "" : "yes"} />
+          Auto-switch threads: {props.autoSwitch ? "On" : "Off"}{" "}
+          <button class="text-link small" type="submit">
+            {props.autoSwitch ? "Turn off" : "Turn on (still buggy)"}
+          </button>
+        </form>
+      ) : null}
       <ul>
         {others.map((t) => (
           <li class={t.id === props.current ? "chat-list-item current" : "chat-list-item"}>
@@ -1113,7 +1134,9 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       greyed={Math.min(200, Number(c.req.query("greyed") ?? "0") || 0)}
     />
   );
-  return { h, threads, thread, chat, teacher };
+  const autoSwitch =
+    where.bcb && h.personId !== null ? await autoSwitchOn(kit.db, h.personId) : undefined;
+  return { h, threads, thread, chat, teacher, autoSwitch };
 }
 
 // What the AI is told about the post the person is looking at, if they may see it.
@@ -1205,12 +1228,17 @@ export const room: Room = {
         return screen(c, kit, "Your BCB", body);
       }
       const where = { inBar: false, post: "", group: "", bcb: true };
-      const { threads, thread, chat, teacher } = await chatParts(c, kit, where);
+      const { threads, thread, chat, teacher, autoSwitch } = await chatParts(c, kit, where);
       const body = (
         <>
           {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
           <div class="chatbot chat-page">
-            <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
+            <ThreadList
+              threads={threads}
+              current={thread?.id ?? null}
+              where={where}
+              {...(autoSwitch === undefined ? {} : { autoSwitch })}
+            />
             {chat}
           </div>
         </>
@@ -1235,7 +1263,7 @@ export const room: Room = {
         return screen(c, kit, "AI helper", body, { bare: true });
       }
       const where = whereOf((k) => (k === "group" ? c.req.query(k) : undefined));
-      const { threads, thread, chat, teacher } = await chatParts(c, kit, where);
+      const { threads, thread, chat, teacher, autoSwitch } = await chatParts(c, kit, where);
       const body = (
         <>
           {teacher === null ? null : (
@@ -1244,7 +1272,12 @@ export const room: Room = {
             </p>
           )}
           <div class="chatbot chat-page">
-            <ThreadList threads={threads} current={thread?.id ?? null} where={where} />
+            <ThreadList
+              threads={threads}
+              current={thread?.id ?? null}
+              where={where}
+              {...(autoSwitch === undefined ? {} : { autoSwitch })}
+            />
             {chat}
           </div>
         </>
@@ -1342,6 +1375,11 @@ export const room: Room = {
         return rows.length > 0;
       };
       if (await stopped()) return back();
+      // A real cut-off (LNP32b): Stop also cuts the AI call that's running, so it stops writing
+      // and stops costing. Kept in memory on this server while the answer is being made.
+      const cut = ask === "" ? null : new AbortController();
+      if (cut !== null) running.set(`${h.key} ${ask}`, cut);
+      const stop = cut === null ? {} : { stop: cut.signal };
       const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
       const part = await instructionsFor(kit.db, kind.helper);
       // The BCB: its own instructions (teachers' added), what this chat is for, what it knows
@@ -1397,11 +1435,11 @@ export const room: Room = {
         }
         const ai = kit.ai;
         if (ai === null) return { answer: "", written: 0, cost: 0, all };
-        const r = await ai.reply({ system, messages, level: "quick" });
+        const r = await ai.reply({ system, messages, level: "quick", ...stop });
         let out = { answer: r.text.trim(), written: r.written, cost: r.cost, all };
         if (marksOf(out.answer).has("deeper") && !(await stopped())) {
           const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
-          const d = await ai.reply({ system: deepSystem, messages, level: "deep" });
+          const d = await ai.reply({ system: deepSystem, messages, level: "deep", ...stop });
           out = {
             answer: d.text.trim(),
             written: out.written + d.written * DEEP_COST,
@@ -1419,11 +1457,13 @@ export const room: Room = {
       let changed = false;
       let switchedTo = "";
       try {
+        const switching =
+          where.bcb && h.personId !== null && (await autoSwitchOn(kit.db, h.personId));
         const others =
-          where.bcb && h.personId !== null ? await otherThreads(kit.db, h.personId, thread.id) : [];
+          switching && h.personId !== null ? await otherThreads(kit.db, h.personId, thread.id) : [];
         let r = await answerIn(thread, others);
         // The BCB switched threads (LNP32): the message moves there and that thread answers.
-        const pick = where.bcb ? SWITCH_MARK.exec(r.answer) : null;
+        const pick = switching ? SWITCH_MARK.exec(r.answer) : null;
         if (pick !== null) {
           const target = others[Number(pick[1]) - 1];
           const moved = target === undefined ? null : await ownThread(kit.db, h, target.id);
@@ -1459,6 +1499,8 @@ export const room: Room = {
           answer = "I can't help with that one.";
       } catch {
         answer = "";
+      } finally {
+        if (cut !== null) running.delete(`${h.key} ${ask}`);
       }
       // Stopped: nothing saved, nothing charged.
       if (await stopped()) {
@@ -1536,8 +1578,18 @@ export const room: Room = {
           insert into assistants_stops (ask, holder) values (${ask}, ${h.key})
           on conflict (ask) do nothing`;
         await kit.db.sql`delete from assistants_stops where at < now() - interval '2 days'`;
+        running.get(`${h.key} ${ask}`)?.abort();
       }
       return c.body(null, 204);
+    });
+
+    // Auto-switch on or off for the person's BCB (LNP32b; off unless they turn it on).
+    router.post("/auto-switch", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      if (h.personId !== null) await setAutoSwitch(kit.db, h.personId, text(form, "on") === "yes");
+      const at = text(form, "thread");
+      return c.redirect(isId(at) ? `/BCB?thread=${at}#end` : "/BCB", 303);
     });
 
     // Undo a switch (LNP32): the message and its answer go back where they were sent (a new
