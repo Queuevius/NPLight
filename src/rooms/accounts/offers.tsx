@@ -611,6 +611,10 @@ async function needsRules(db: Database, personId: string): Promise<boolean> {
   return r !== undefined && r.rules_answer !== "ok";
 }
 
+// Shelved (Tony, LNP25: "Remove that pop up, I don't know how I want to inform people yet"):
+// set to true to bring the notice back.
+const RULES_POP_UP = false;
+
 // Pages the notice links to, where it does not pop up over them.
 const RULES_FREE =
   /^\/(?:rules|terms|privacy|site-pages\/(?:rules|terms|privacy)|accounts\/under-16)$/;
@@ -758,6 +762,7 @@ export async function screen(
     who === null ? null : checkedPage(url.pathname, url.searchParams.get("type") ?? "");
   const askCheck = toCheck !== null && who !== null && (await needsCheck(kit, who.personId));
   const askRules =
+    RULES_POP_UP &&
     who !== null &&
     !askCheck &&
     !RULES_FREE.test(url.pathname) &&

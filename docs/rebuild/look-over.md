@@ -880,3 +880,13 @@ it sees stuff." A first version, thrown together for Tony to adjust.
 - Journey: yvonne.
 - Two older journeys changed on purpose: ai-helper now expects Yvonne's greeting (was Lotte
   and Florence), and tutorials answers the one-time notice first (tutorials wait for it).
+
+LNP25b (15 Dec 2026), Tony's answers:
+
+- The one-time notice is shelved: "Remove that pop up, I don't know how I want to inform people
+  yet" (RULES_POP_UP in accounts offers; the code, the answer and the column stay for later).
+  The short rules page and the line in Yvonne's chat stay.
+- No message box and "You have run out of AI credits": his 4000 credits were used up. Admins and
+  master admins now never run out and are not charged.
+- Models: "Yeah we def want that, and for it to switch to Pro (0813) when it sees a task that's
+  better for that AI system." Quick: DeepSeek V4.1 Flash; deep: V4 Pro 0813.

@@ -90,8 +90,9 @@ export const YVONNE_DEFAULT = [
   "  clearly mean it, warn them that you are switching off for them for a few hours.",
   "- A message that is abusive toward you: start your reply with [[abuse]] and answer calmly.",
   "",
-  "Hard questions: if answering well needs careful thinking (a long plan, tricky reasoning, or",
-  "something you are unsure of), reply with only [[deeper]] and a stronger helper answers.",
+  "Hard tasks: if a task suits a bigger model better (a long plan, a long piece of writing, deep",
+  "reasoning over many steps, or a careful judgment call), reply with only [[deeper]] and a",
+  "bigger helper answers.",
 ].join("\n");
 const DEEP_NOTE =
   "\n\nYou are the stronger helper a hard question was handed to. Never reply [[deeper]].";
@@ -169,6 +170,12 @@ export async function creditsOf(db: Database, h: Holder): Promise<number> {
   const rows = await db.sql<{ credits: number }[]>`
     select credits from assistants_credits where holder = ${h.key}`;
   return rows[0]?.credits ?? 0;
+}
+
+// Admins and master admins never run out of AI credits and are not charged (Tony, LNP25).
+async function unlimited(kit: Kit, c: Context): Promise<boolean> {
+  const level = (await actorOf(kit.db, c)).level;
+  return level === "admin" || level === "master_admin";
 }
 
 // Credits left for a signed-in person, for admin pages; null when they never had any.
@@ -631,7 +638,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       messages={messages}
       where={where}
       helper={helper}
-      credits={await creditsOf(kit.db, h)}
+      credits={(await unlimited(kit, c)) ? 1 : await creditsOf(kit.db, h)}
       note={kit.ai === null ? "The AI helper is switched off on this copy." : paused}
       blocked={c.req.query("blocked")}
     />
@@ -757,7 +764,8 @@ export const room: Room = {
         return back(
           checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
         );
-      if (kit.ai === null || (await creditsOf(kit.db, h)) <= 0) return back();
+      const free = await unlimited(kit, c);
+      if (kit.ai === null || (!free && (await creditsOf(kit.db, h)) <= 0)) return back();
       if ((await pausedUntil(kit.db, h.key)) !== null) return back();
       const kind = h.personId !== null ? FOR_PEOPLE : FOR_VISITORS;
       if (thread === null) {
@@ -836,7 +844,8 @@ export const room: Room = {
         update assistants_threads set last_message = ${short(answer, 250)}, updated_at = now()
         where id = ${thread.id}`;
       await kit.db.sql`
-        update assistants_credits set credits = credits - ${written}, updated_at = now() where holder = ${h.key}`;
+        update assistants_credits set credits = credits - ${free ? 0 : written}, updated_at = now()
+        where holder = ${h.key}`;
       return back();
     });
 

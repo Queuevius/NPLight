@@ -69,18 +69,16 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
     const adaId = await idOf("ada");
     assert.ok(adaId);
 
-    // The one-time notice pops up on every page until it is answered, but not over the rules.
+    // The one-time notice is shelved for now (Tony, LNP25): it does not pop up, but its answer
+    // still works for when it comes back. The short rules page is there.
     let page = await open(base, ada, "/posts");
-    assert.match(page, /id="rulesModal"/);
-    assert.match(page, /private messages\s+included/);
-    page = await open(base, ada, "/rules");
     assert.doesNotMatch(page, /id="rulesModal"/);
+    page = await open(base, ada, "/rules");
     assert.match(page, /Rules \(the short version\)/);
     assert.match(page, /Yvonne reads everything/);
     const ok = await send(base, ada, "/accounts/rules", { answer: "ok", back: "/posts" });
     assert.equal(ok.status, 303);
     assert.equal(ok.headers.get("location"), "/posts");
-    assert.doesNotMatch(await open(base, ada, "/posts"), /id="rulesModal"/);
 
     // Under 16: signed out, and told why.
     const bea = await join(base, "bea");
@@ -164,6 +162,16 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
     assert.match(page, /Yvonne&#39;s log/);
     assert.match(page, /I mean it/);
     assert.match(await open(base, ada, "/master_admin"), /href="\/assistants\/yvonne-log"/);
+
+    // Admins never run out of credits and are not charged.
+    await db.sql`update assistants_credits set credits = 0 where holder = ${`p${adaId}`}`;
+    await db.sql`delete from assistants_pauses`;
+    assert.match(await open(base, ada, "/assistants/chat"), /name="body"/);
+    await send(base, ada, "/assistants/send", { body: "admin question" });
+    assert.match((await said()).at(-1)?.body ?? "", /admin question/);
+    const left = await db.sql<{ credits: number }[]>`
+      select credits from assistants_credits where holder = ${`p${adaId}`}`;
+    assert.equal(left[0]?.credits, 0);
 
     // The chat flags reached the alerts.
     await pause(500);

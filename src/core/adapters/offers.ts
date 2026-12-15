@@ -338,10 +338,11 @@ export function claudeAi(key: string): AiService {
 // OpenRouter says what each reply cost, so no prices are kept here.
 const ROUTER_ADDRESS = "https://openrouter.ai/api/v1/chat/completions";
 export const ROUTER_MODEL = "anthropic/claude-haiku-5.5";
-// Yvonne's two models (Tony): DeepSeek's cheap Flash first, its Pro for hard questions.
+// Yvonne's two models (Tony): DeepSeek's newer cheap Flash first, its Pro (the August release)
+// for tasks that suit it better.
 export const LEVEL_MODELS: Record<AiLevel, string> = {
-  quick: "deepseek/deepseek-v4-flash",
-  deep: "deepseek/deepseek-v4-pro",
+  quick: "deepseek/deepseek-v4.1-flash",
+  deep: "deepseek/deepseek-v4-pro-0813",
 };
 
 export function routerAi(key: string, model: string): AiService {
