@@ -1346,3 +1346,31 @@ on greyed out text". (BC51): "the user isn't typically gonna tell the AI that a 
 loading show little or nothing. Not read yet: older Word (.doc), RTF, slides and
 spreadsheets; scanned PDF pages; the rest of a file past 12,000 letters (it's told how much it
 missed). A file's letter can change as more files come (greys follow the file, not the letter).
+
+## LNP35 (15 Dec 2026): The BCB reads long files part by part, older Word files, rich text and slides
+
+Toward the Nexus BCB. Tony (LNP handoff, from BC34): "I'm gonna be enabling people to upload
+articles and enable the AI to take notes on things it's read, and cite sources"; next items were
+reading the rest of a long file past its first 12,000 letters, older Word (.doc), RTF and slides.
+
+- Long files: a file or linked page longer than 12,000 letters comes in parts of 12,000. The
+  BCB gets one part at a time and is told which part it has ("part 2 of 8") and how many words
+  come before and after it. To read on it answers with only `[[read-on: B]]` (the next part of
+  read B) or `[[read-on: B, 5]]` (part 5): it gets that part and answers then, up to three times
+  for one message. It stays on that part in that chat until it asks for another. What I read
+  names the part it read. People never see the mark.
+- Credits: each part it moves to costs like a file, one credit for every 20 letters of that
+  part, at least 50. Teachers pay their meter as before.
+- New kinds of files: older Word files (.doc, Word 97 to 2003), rich text (.rtf), PowerPoint
+  (.pptx) and LibreOffice slides (.odp), each slide headed "Slide 1", "Slide 2" in the order the
+  deck shows them (speaker notes left out). Still no packages: the older Word reader opens the
+  old Office container itself. Older PowerPoint and Excel files (.ppt, .xls) say to save as a
+  newer file.
+
+- Code: src/rooms/assistants/docs.ts (readers), bcb.tsx (parts, the mark, its instructions),
+  offers.tsx (reading on with peeking back), migration 0010-bcb-doc-parts.sql. Tests:
+  src/rooms/assistants/docs.test.ts; journeys/bcb-files.test.ts reads on through a long file.
+
+**Can't see / not the same yet:** spreadsheets (.xlsx, .ods), older PowerPoint (.ppt), scanned
+PDF pages; speaker notes on slides; the BCB can't yet keep its own notes on what it read or cite
+sources by page.
