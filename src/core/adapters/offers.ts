@@ -665,6 +665,7 @@ export function textsFor(key: string, testRig: boolean, site: string) {
 }
 
 // The words of the old site's About Us, Terms, Privacy and Careers pages (they link outside).
+export { pagesFor, privateAddress, type PageRead, type PageReader } from "./pages.ts";
 export { ABOUT_TEXT, CAREERS_TEXT, PRIVACY_TEXT, TERMS_TEXT } from "./site-texts.ts";
 
 // The front page's video: shown in a frame from YouTube, as on the old site, which played its

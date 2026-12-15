@@ -40,6 +40,9 @@ import {
   type Read,
   DOC_READ,
   DOC_SENT,
+  LINK_KIND,
+  isLink,
+  linksIn,
   docRead,
   docsIn,
   wordCount,
@@ -379,6 +382,14 @@ async function uploadsOf(
   return { pictures, docs };
 }
 
+// A name the reader can tell the kind of a linked page by.
+function linkName(address: string, type: string): string {
+  if (type === "application/pdf") return "page.pdf";
+  if (type === "text/html" || type === "application/xhtml+xml") return "page.html";
+  if (type.startsWith("text/")) return "page.txt";
+  return address.split(/[?#]/)[0] ?? address;
+}
+
 function docCredits(docs: Attached[]): number {
   return docs.reduce(
     (n, d) => n + Math.max(DOC_LEAST, Math.ceil(Math.min(d.words.length, DOC_SENT) / 20)),
@@ -401,7 +412,7 @@ function Files(props: { list: Doc[] | undefined }) {
     <span class="chat-files">
       {props.list.map((d) => (
         <span class="chat-file">
-          File: {d.name} ({d.kind}, {wordCount(d.words)} words)
+          {isLink(d) ? "Read the link" : "File"}: {d.name} ({d.kind}, {wordCount(d.words)} words)
         </span>
       ))}
     </span>
@@ -1600,6 +1611,28 @@ export const room: Room = {
           insert into assistants_pictures (id, message_id, thread_id, type, size, file_key)
           values (${pictureId}, ${messageId}, ${thread.id}, ${u.type}, ${u.bytes.length}, ${key})`;
       }
+      // Links in a BCB message (LNP34): each public page is read and kept like a file. One
+      // that can't be read is named to the BCB, which tells them.
+      let unread = "";
+      if (where.bcb)
+        for (const link of linksIn(checked.text)) {
+          const got = await kit.pages.read(link);
+          const read = got.ok ? await docWords(linkName(got.address, got.type), got.bytes) : null;
+          if (!got.ok || read === null || "problem" in read) {
+            const why = !got.ok ? got.why : read !== null && "problem" in read ? read.problem : "";
+            unread += `\n- ${link}: ${why}`;
+            continue;
+          }
+          const title = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(
+            new TextDecoder().decode(got.bytes),
+          );
+          docs.push({
+            name: short(title?.[1] ?? got.address, 120),
+            kind: `${LINK_KIND}, ${read.kind}`,
+            words: `From ${got.address}\n\n${read.words}`,
+            size: got.bytes.length,
+          });
+        }
       for (const d of docs)
         await kit.db.sql`
           insert into assistants_docs (id, message_id, thread_id, name, kind, words, size)
@@ -1656,6 +1689,9 @@ export const room: Room = {
           (rb.text === "" ? "" : `\n\nWhat you read for this answer:${rb.text}`) +
           (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
           (uploads.length > 0 ? PICTURE_NOTE : "") +
+          (unread === ""
+            ? ""
+            : `\n\nLinks in their newest message that couldn't be read:${unread}`) +
           greyedRuns(all) +
           bcbMoves(others, others.length > 0);
         return { system, letters: rb.letters, sent: rb.sent };
@@ -1701,7 +1737,10 @@ export const room: Room = {
           (filesOf.get(id) ?? [])
             .map((d) => {
               const l = letterOf.get(`${DOC_READ}${d.id}`);
-              return `\n[They attached a file: ${d.name}, ${l === undefined ? "too old to be sent" : `(read ${l})`}]`;
+              const which = l === undefined ? "too old to be sent" : `(read ${l})`;
+              return isLink(d)
+                ? `\n[You read the page they linked: ${d.name}, ${which}]`
+                : `\n[They attached a file: ${d.name}, ${which}]`;
             })
             .join("");
         const messages: AiMessage[] = [];

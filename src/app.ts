@@ -13,7 +13,7 @@ import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { createActivity, every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
-import { aiFor, emailFor, filesFor, textsFor } from "./core/adapters/offers.ts";
+import { aiFor, emailFor, filesFor, pagesFor, textsFor } from "./core/adapters/offers.ts";
 import { fediverseName, personByFediverseName } from "./rooms/accounts/offers.tsx";
 import { OLD_GROUP, OLD_HOME, oldSiteGroup } from "./rooms/bridge/offers.tsx";
 import { postForFediverse, postsForFediverse } from "./rooms/posts/offers.tsx";
@@ -215,6 +215,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     every,
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
+    pages: pagesFor(settings.testRig),
     activity: counter.activity,
   };
   mountRooms(app, rooms, kit, knownRooms());

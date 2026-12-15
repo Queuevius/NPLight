@@ -221,12 +221,27 @@ export function wordCount(s: string): number {
   return s.split(/\s+/).filter((w) => w !== "").length;
 }
 
+// A page read from a link in their message (LNP34) is kept like a file, its kind starting Link.
+export const LINK_KIND = "Link";
+
+export function isLink(d: { kind: string }): boolean {
+  return d.kind.startsWith(LINK_KIND);
+}
+
+// The web links in a message, at most three, without a full stop or bracket after them.
+export function linksIn(said: string): string[] {
+  const found = [...said.matchAll(/\bhttps?:\/\/[^\s<>"'`]+/gi)].map((m) =>
+    m[0].replace(/[.,;:!?)\]}]+$/, ""),
+  );
+  return [...new Set(found)].slice(0, 3);
+}
+
 export function docRead(d: Doc): Read {
   const cut = d.words.length > DOC_SENT;
   const left = cut ? wordCount(d.words.slice(DOC_SENT)) : 0;
   return {
     key: `${DOC_READ}${d.id}`,
-    title: `Their file: ${d.name} (${d.kind}, ${wordCount(d.words)} words)`,
+    title: `${isLink(d) ? "A page they linked" : "Their file"}: ${d.name} (${d.kind}, ${wordCount(d.words)} words)`,
     body: cut
       ? `${d.words.slice(0, DOC_SENT)}\n[The rest, ${left} more words, wasn't sent.]`
       : d.words,

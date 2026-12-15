@@ -1,7 +1,8 @@
-// Files for the BCB (LNP34): a person attaches text, a saved web page or a PDF; its words are one
-// of the BCB's reads (under What I read, greyed like the rest). The BCB can give greyed things a
-// new note, and a short thanks counts as the task being done. Yvonne still takes pictures only.
-// The stand-in AI answers with the person's own words, so a mark in their message comes back.
+// Files for the BCB (LNP34): a person attaches text, a saved web page or a PDF, or sends a
+// link; its words are one of the BCB's reads (under What I read, greyed like the rest). The BCB
+// can give greyed things a new note, and a short thanks counts as the task being done. Yvonne
+// still takes pictures only. The stand-in AI answers with the person's own words, so a mark in
+// their message comes back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -152,6 +153,30 @@ test("files the BCB reads, notes it fixes, and a thanks that ends the task", asy
     to = await send(base, ed, "/assistants/send", { thread, body: "great, now add a map" });
     page = await open(base, ed, to.replace("#end", ""));
     assert.doesNotMatch(page, /Task done - Start New Session\?/);
+
+    // Links in a message: a public page is read and kept like a file; one that can't be read
+    // isn't kept (the BCB is told why).
+    to = await send(base, ed, "/assistants/send", {
+      thread,
+      body: "Read https://example.test/rivers and https://example.test/gone.",
+    });
+    page = await open(base, ed, to.replace("#end", ""));
+    assert.match(
+      page,
+      /class="chat-file">Read the link: Rivers of Nigeria \(Link, Web page, \d+ words\)/,
+    );
+    assert.match(page, /A page they linked: Rivers of Nigeria/);
+    assert.match(
+      page,
+      /From https:\/\/example.test\/rivers\n\nRivers of Nigeria\nRivers\nThe Niger and the Benue meet/,
+    );
+    assert.match(page, /You read the page they linked: Rivers of Nigeria, \(read [A-Z]\)/);
+    const linked = await db.sql<{ name: string }[]>`
+      select name from assistants_docs where thread_id = ${thread} and kind like 'Link%'`;
+    assert.deepEqual(
+      linked.map((d) => d.name),
+      ["Rivers of Nigeria"],
+    );
 
     // A file it can't read says so, and nothing is sent.
     to = await sendFiles(base, ed, { thread, bcb: "yes", body: "" }, [

@@ -150,7 +150,7 @@ export function pageWords(page: string): string {
     .replace(/<(script|style|noscript|svg)\b[\s\S]*?<\/\1>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|h[1-6]|tr|section|article|header|footer|blockquote|pre)>/gi, "\n")
+    .replace(/<\/(p|div|li|h[1-6]|tr|title|section|article|header|footer|blockquote|pre)>/gi, "\n")
     .replace(/<(td|th)\b[^>]*>/gi, "\t")
     .replace(/<[^>]+>/g, "");
   return tidy(entities(plain).replace(/[ \t]{2,}/g, " "));

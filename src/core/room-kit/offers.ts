@@ -12,7 +12,7 @@ import type { Auth } from "../auth/offers.ts";
 import type { DoorIn } from "../door-in/offers.ts";
 import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
-import type { AiService, Email, FileStore, Texts } from "../adapters/offers.ts";
+import type { AiService, Email, FileStore, PageReader, Texts } from "../adapters/offers.ts";
 import type { Fediverse } from "../federation/offers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
@@ -40,6 +40,8 @@ export type Kit = {
   // An outside AI helper's address, for signed-in people and for visitors; empty for this
   // copy's own helper (the assistants room).
   chatbot: { member: string; guest: string };
+  // Reads a public web page someone linked (a BCB reading links, LNP34); a stand-in on the rig.
+  pages: PageReader;
   // How busy this copy is right now: people on the site and how hard the machine works.
   activity: Activity;
 };
