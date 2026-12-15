@@ -5761,6 +5761,34 @@ body:has(.tour-panel) main {
   margin-block: var(--space-2);
 }
 
+.chat-read {
+  margin-block: 0 var(--space-2);
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.chat-read summary {
+  cursor: pointer;
+}
+
+.chat-read-one {
+  margin-block: var(--space-1);
+}
+
+.chat-read-text {
+  white-space: pre-wrap;
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.chat-read-grey {
+  opacity: 0.5;
+}
+
+.chat-read-one form {
+  margin: 0;
+}
+
 .chat-feedback {
   margin-block: 0 var(--space-1);
   font-size: 0.75rem;

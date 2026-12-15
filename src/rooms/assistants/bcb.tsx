@@ -151,23 +151,30 @@ export function isPin(s: string): s is Pin {
   return s === "interests" || s === "needpedia" || s === "own-systems";
 }
 
-async function knowledgeById(db: Database, id: string): Promise<string> {
+// Something the BCB read with an answer (LNP33): a knowledge entry (key is its id) or what the
+// person said in Your Interests (key interests, never greyed). Shown under the answer.
+export type Read = { key: string; title: string; body: string };
+
+export const INTERESTS_READ = "interests";
+
+async function knowledgeById(db: Database, id: string): Promise<Read | null> {
   const rows = await db.sql<{ title: string; body: string }[]>`
     select title, body from assistants_knowledge where id = ${id}`;
   const k = rows[0];
-  return k === undefined ? "" : `\n\n## ${k.title}\n${k.body.slice(0, 6000)}`;
+  return k === undefined ? null : { key: id, title: k.title, body: k.body.slice(0, 6000) };
 }
 
-// What the BCB is told, after its instructions: what this chat is for, what the person said in
-// Your Interests (when this is another chat), and the knowledge its pinned threads always have.
+// What the BCB is told, after its instructions: what this chat is for (purpose), and its reads:
+// what the person said in Your Interests (when this is another chat) and the knowledge its
+// pinned threads always have.
 export async function bcbBrief(
   db: Database,
   personId: string,
   threadId: string,
   pin: string,
-): Promise<string> {
-  let said = "";
-  if (isPin(pin)) said += `\n\n${PIN_PURPOSE[pin]}`;
+): Promise<{ purpose: string; reads: Read[] }> {
+  const purpose = isPin(pin) ? `\n\n${PIN_PURPOSE[pin]}` : "";
+  const reads: Read[] = [];
   if (pin !== "interests") {
     const rows = await db.sql<{ role: string; body: string }[]>`
       select m.role, m.body from assistants_messages m
@@ -180,17 +187,73 @@ export async function bcbBrief(
       .map((r) => `${r.role === "user" ? "They said" : "You said"}: ${r.body.slice(0, 600)}`);
     const text = lines.join("\n").slice(-4000);
     if (rows.some((r) => r.role === "user"))
-      said += `\n\nFrom their Your Interests thread (what you know about them):\n${text}`;
+      reads.push({
+        key: INTERESTS_READ,
+        title: "Your Interests (what it knows about you)",
+        body: text,
+      });
   }
   const id = PIN_KNOWLEDGE[pin];
-  if (id !== undefined) said += `\n\nWhat you know that may help:${await knowledgeById(db, id)}`;
-  return said;
+  const k = id === undefined ? null : await knowledgeById(db, id);
+  if (k !== null) reads.push(k);
+  return { purpose, reads };
 }
 
 // Project Leapfrog's knowledge, always with a teacher's BCB (anyone might ask about it).
-export async function leapfrogKnowledge(db: Database): Promise<string> {
-  const k = await knowledgeById(db, LEAPFROG_KNOWLEDGE);
-  return k === "" ? "" : `\n\nAbout Project Leapfrog:${k}`;
+export async function leapfrogRead(db: Database): Promise<Read | null> {
+  return knowledgeById(db, LEAPFROG_KNOWLEDGE);
+}
+
+// A chat's greyed reads, with the BCB's note on each.
+export async function readGreys(db: Database, threadId: string): Promise<Map<string, string>> {
+  const rows = await db.sql<{ key: string; note: string }[]>`
+    select key, note from assistants_read_greys where thread_id = ${threadId}`;
+  return new Map(rows.map((r) => [r.key, r.note]));
+}
+
+export async function greyRead(db: Database, threadId: string, key: string, note: string) {
+  await db.sql`
+    insert into assistants_read_greys (thread_id, key, note)
+    values (${threadId}, ${key}, ${note.slice(0, 120)})
+    on conflict (thread_id, key) do nothing`;
+}
+
+export async function ungreyRead(db: Database, threadId: string, key: string): Promise<void> {
+  await db.sql`delete from assistants_read_greys where thread_id = ${threadId} and key = ${key}`;
+}
+
+// The reads as the BCB gets them: each that can be greyed has a letter, like (read B). Greyed
+// ones are only named (with their note), not sent. Gives back the text, the letters, and the
+// reads that were really sent (kept under the answer).
+export function readsBrief(
+  reads: Read[],
+  greys: Map<string, string>,
+): { text: string; letters: Map<string, string>; sent: Read[] } {
+  const letters = new Map<string, string>();
+  const sent: Read[] = [];
+  const shown: string[] = [];
+  const named: string[] = [];
+  for (const r of reads) {
+    if (r.key === INTERESTS_READ) {
+      sent.push(r);
+      shown.push(`\n\nFrom their Your Interests thread (what you know about them):\n${r.body}`);
+      continue;
+    }
+    if (letters.size >= 26) break;
+    const letter = String.fromCharCode(65 + letters.size);
+    letters.set(letter, r.key);
+    const note = greys.get(r.key);
+    if (note !== undefined) {
+      named.push(`(read ${letter}) ${r.title}${note === "" ? "" : `: ${note}`}`);
+      continue;
+    }
+    sent.push(r);
+    shown.push(`\n\n## (read ${letter}) ${r.title}\n${r.body}`);
+  }
+  let text = shown.join("");
+  if (named.length > 0)
+    text += `\n\nReads greyed out in this chat (not sent to you):\n${named.join("\n")}`;
+  return { text, letters, sent };
 }
 
 // A post the BCB wrote for its person: the words between [[post: TITLE]] and [[/post]].
@@ -280,6 +343,33 @@ function oneLine(s: string, n: number): string {
   return one.length > n ? `${one.slice(0, n - 3)}---` : one;
 }
 
+// Greyed messages, as the BCB is told about them (not their words): one line a run, with the
+// note it left and how many words they hold, so it knows what it can bring back.
+export function greyedRuns(all: { junk: boolean; junk_note: string; body: string }[]): string {
+  const lines: string[] = [];
+  let i = 0;
+  while (i < all.length) {
+    if (!all[i]?.junk) {
+      i++;
+      continue;
+    }
+    const start = i;
+    let words = 0;
+    const notes = new Set<string>();
+    while (i < all.length && all[i]?.junk) {
+      words += (all[i]?.body ?? "").split(/\s+/).filter((w) => w !== "").length;
+      const n = all[i]?.junk_note ?? "";
+      if (n !== "") notes.add(n);
+      i++;
+    }
+    const which = i - start === 1 ? `message ${start + 1}` : `messages ${start + 1}-${i}`;
+    lines.push(`${which}: ${[...notes].join("; ") || "no note"} (${words} words)`);
+  }
+  return lines.length === 0
+    ? ""
+    : `\n\nGreyed out earlier in this chat (not sent to you):\n${lines.slice(-12).join("\n")}`;
+}
+
 export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
   const list = others
     .map((t, i) => `${i + 1}. ${oneLine(t.title, 80)}: ${oneLine(t.last_message, 140)}`)
@@ -295,7 +385,10 @@ export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
           "  subject, reply with only [[switch: N]] (N is its number) and nothing else: the",
           "  message moves there and is answered with that thread's history. Their screen says",
           "  it switched, with Undo. Don't switch just because a thread is mentioned, and stay",
-          "  when this chat fits.",
+          "  when this chat fits. Only switch when that thread is an ideal fit: they're carrying",
+          "  on the same piece of work. Something new that's only like an old thread (a new",
+          "  lesson plan, a new story, a new quiz) stays here as its own chat, even when the old",
+          "  one is close.",
           list,
         ]
       : []),
@@ -305,31 +398,52 @@ export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
     "  or long text you already took what you need from, add a last line like",
     "  [[grey: 3, 5-7]]. Greyed messages fade on their screen and stop being sent to you, so",
     "  chats stay fast and cheap; they can un-grey them. Keep what stays useful: their goals,",
-    "  decisions, likes, facts about them, and anything an open task still needs.",
+    "  decisions, likes, facts about them, and anything an open task still needs. What you",
+    "  read (notes given to you above) is lettered, like (read B): when one won't be needed",
+    "  anymore in this chat, put its letter in the same line, [[grey: 3, B]]. You may end the",
+    "  line with a short note after a bar, a few keywords: [[grey: 3, 5-7 | France quiz done]].",
+    "- Peeking back. If you need something greyed out (listed above with its note), reply with",
+    "  only [[ungrey: 4]] or [[ungrey: B]]: it's sent to you again and you answer then. You can",
+    "  grey it again in that answer once you've used it.",
     "- Task done. When the task they came for looks finished (they got what they needed, even",
     "  if they didn't say so), add a last line [[task-done]]: they see a button to start a",
     "  new session.",
   ].join("\n");
 }
 
-// The message numbers a grey mark names (3, 5-7), at most 200.
-export function greyNumbers(answer: string): number[] {
+// Peeking back (LNP33): [[ungrey: 4, B]] brings greyed messages or reads back for one answer.
+export const UNGREY_MARK = /\[\[\s*un[\s_-]?gr[ae]y(?:[\s_-]?out)?\s*:([^\]]*)\]\]/gi;
+
+export type Marked = { numbers: number[]; letters: string[]; note: string };
+
+// What grey or ungrey marks name: message numbers (3, 5-7, at most 200), read letters (B), and
+// the note after a bar.
+export function markedBy(answer: string, mark: RegExp): Marked {
   const out = new Set<number>();
-  for (const m of answer.matchAll(GREY_MARK))
-    for (const part of (m[1] ?? "").split(/[,;\s]+/)) {
-      const range = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(part.trim());
+  const letters = new Set<string>();
+  const notes: string[] = [];
+  for (const m of answer.matchAll(mark)) {
+    const [which = "", ...rest] = (m[1] ?? "").split("|");
+    const note = rest.join(" ").replace(/\s+/g, " ").trim();
+    if (note !== "") notes.push(note);
+    for (const part of which.split(/[,;\s]+/)) {
+      const one = part.trim().replace(/^read$/i, "");
+      if (/^[A-Za-z]$/.test(one)) letters.add(one.toUpperCase());
+      const range = /^(\d{1,4})(?:-(\d{1,4}))?$/.exec(one);
       if (range === null) continue;
       const a = Number(range[1]);
       const b = range[2] === undefined ? a : Number(range[2]);
       for (let n = Math.min(a, b); n <= Math.max(a, b) && out.size < 200; n++) out.add(n);
     }
-  return [...out];
+  }
+  return { numbers: [...out], letters: [...letters], note: notes.join("; ").slice(0, 120) };
 }
 
 // A BCB answer as people see it: no moves, no copied numbers.
 export function withoutMoves(answer: string): string {
   return answer
     .replace(GREY_MARK, "")
+    .replace(UNGREY_MARK, "")
     .replace(DONE_MARK, "")
     .replace(NUMBER_LEAD, "")
     .replace(/\n{3,}/g, "\n\n")
@@ -343,5 +457,10 @@ export function isDone(answer: string): boolean {
 // A BCB answer as it's saved: the task-done mark stays (so it sees it did it before), the
 // grey and switch marks and any copied message numbers go.
 export function keptAnswer(answer: string): string {
-  return answer.replace(GREY_MARK, "").replace(SWITCH_MARK, "").replace(NUMBER_LEAD, "").trim();
+  return answer
+    .replace(GREY_MARK, "")
+    .replace(UNGREY_MARK, "")
+    .replace(SWITCH_MARK, "")
+    .replace(NUMBER_LEAD, "")
+    .trim();
 }

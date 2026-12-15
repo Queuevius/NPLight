@@ -36,15 +36,24 @@ import {
   SAFETY,
   SWITCH_MARK,
   type OtherThread,
+  type Read,
+  GREY_MARK,
+  INTERESTS_READ,
+  UNGREY_MARK,
   bcbBrief,
   bcbMoves,
+  greyRead,
+  greyedRuns,
+  markedBy,
+  readGreys,
+  readsBrief,
+  ungreyRead,
   autoSwitchOn,
   setAutoSwitch,
   ensureBcb,
-  greyNumbers,
   isDone,
   keptAnswer,
-  leapfrogKnowledge,
+  leapfrogRead,
   otherThreads,
   piecesOf,
   withoutMoves,
@@ -229,7 +238,15 @@ type ThreadRow = {
   updated_at: Date;
 };
 
-type MessageRow = { id: string; role: string; body: string; ip: string; at: Date; junk: boolean };
+type MessageRow = {
+  id: string;
+  role: string;
+  body: string;
+  ip: string;
+  at: Date;
+  junk: boolean;
+  junk_note: string;
+};
 
 // A holder's chats with Yvonne, or (bcb) with their BCB.
 async function threadsOf(db: Database, h: Holder, bcb = false): Promise<ThreadRow[]> {
@@ -253,7 +270,8 @@ async function ownThread(db: Database, h: Holder, id: string): Promise<ThreadRow
 
 async function messagesOf(db: Database, threadId: string): Promise<MessageRow[]> {
   return db.sql<MessageRow[]>`
-    select id, role, body, ip, at, junk from assistants_messages where thread_id = ${threadId} order by at, n`;
+    select id, role, body, ip, at, junk, junk_note from assistants_messages
+    where thread_id = ${threadId} order by at, n`;
 }
 
 // A chat's side-list line after messages moved in or out of it (LNP32).
@@ -459,11 +477,11 @@ function wordsOf(s: string): Set<string> {
 
 // The pieces for this part (and for everyone) sharing the most words with the question, read
 // with the asker's eyes (a post piece only counts when they may see that post).
-async function knowledgeFor(kit: Kit, c: Context, part: string, question: string) {
+async function knowledgePieces(kit: Kit, c: Context, part: string, question: string) {
   const asked = wordsOf(question);
-  if (asked.size === 0) return "";
+  if (asked.size === 0) return [];
   const actor = await actorOf(kit.db, c);
-  const scored: { title: string; body: string; score: number }[] = [];
+  const scored: { key: string; title: string; body: string; score: number }[] = [];
   for (const k of await knowledgeRows(kit.db)) {
     if (k.part !== "all" && k.part !== part) continue;
     let body = k.body;
@@ -475,14 +493,20 @@ async function knowledgeFor(kit: Kit, c: Context, part: string, question: string
     let score = 0;
     const have = wordsOf(`${k.title} ${body}`);
     for (const w of asked) if (have.has(w)) score += 1;
-    if (score > 0) scored.push({ title: k.title, body, score });
+    if (score > 0) scored.push({ key: k.id, title: k.title, body, score });
   }
   scored.sort((a, b) => b.score - a.score);
-  const picked = scored.slice(0, KNOW_PIECES);
+  return scored
+    .slice(0, KNOW_PIECES)
+    .map((k): Read => ({ key: k.key, title: k.title, body: k.body.slice(0, KNOW_PIECE) }));
+}
+
+async function knowledgeFor(kit: Kit, c: Context, part: string, question: string) {
+  const picked = await knowledgePieces(kit, c, part, question);
   if (picked.length === 0) return "";
   return (
     "\n\nWhat you know that may help (Needpedia's own notes):" +
-    picked.map((k) => `\n\n## ${k.title}\n${k.body.slice(0, KNOW_PIECE)}`).join("")
+    picked.map((k) => `\n\n## ${k.title}\n${k.body}`).join("")
   );
 }
 
@@ -788,6 +812,109 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
 // For every chat: Stop while waiting, and Give Feedback under the box.
 type Switched = { from: string; moved: string; title: string };
 
+// What the BCB read (LNP33): each answer's reads, the words of each (a post's as a link), and
+// which reads are greyed in this chat, with the BCB's note.
+type ReadsShown = {
+  of: Map<string, { key: string; title: string }[]>;
+  text: Map<string, Child>;
+  greys: Map<string, string>;
+};
+
+async function readsShown(db: Database, t: ThreadRow, personId: string | null) {
+  const rows = await db.sql<{ message_id: string; key: string; title: string }[]>`
+    select r.message_id, r.key, r.title from assistants_reads r
+      inner join assistants_messages m on m.id = r.message_id
+    where m.thread_id = ${t.id} order by m.at, m.n, r.title`;
+  const of = new Map<string, { key: string; title: string }[]>();
+  for (const r of rows) of.set(r.message_id, [...(of.get(r.message_id) ?? []), r]);
+  const text = new Map<string, Child>();
+  const want = new Set(rows.map((r) => r.key));
+  for (const k of await knowledgeRows(db))
+    if (want.has(k.id))
+      text.set(
+        k.id,
+        k.post_number === "" ? (
+          k.body
+        ) : (
+          <a href={`/posts/${k.post_number}`} target="_top">
+            Needpedia post {k.post_number}
+          </a>
+        ),
+      );
+  if (want.has(INTERESTS_READ) && personId !== null) {
+    const pin = await db.sql<{ id: string }[]>`
+      select id from assistants_threads
+      where person_id = ${personId} and assistant = ${BCB} and pin = 'interests'`;
+    text.set(
+      INTERESTS_READ,
+      <a href={`/BCB?thread=${pin[0]?.id ?? ""}#end`} target="_top">
+        What you said in Your Interests
+      </a>,
+    );
+  }
+  return { of, text, greys: await readGreys(db, t.id) };
+}
+
+// Under a BCB answer: what it read, folded. A read's words show the first time it appears in
+// the chat (later ones link up to it), so find-in-page finds them. Greyed ones fade, with Un-grey.
+function ReadList(props: {
+  list: { key: string; title: string }[];
+  reads: ReadsShown;
+  shownOnce: Set<string>;
+  thread: string;
+  back: string;
+}) {
+  return (
+    <details class="chat-read">
+      <summary>What I read ({props.list.length})</summary>
+      {props.list.map((r) => {
+        const first = !props.shownOnce.has(r.key);
+        props.shownOnce.add(r.key);
+        const grey = props.reads.greys.get(r.key);
+        const words = props.reads.text.get(r.key) ?? "No longer in the AI's notes.";
+        return (
+          <div
+            class={grey === undefined ? "chat-read-one" : "chat-read-one chat-read-grey"}
+            id={first ? `read-${r.key}` : undefined}
+          >
+            <strong>{r.title}</strong>
+            {grey === undefined ? null : (
+              <span class="meta"> - greyed out{grey === "" ? "" : `: ${grey}`}</span>
+            )}
+            {first ? (
+              <div class="chat-read-text">{words}</div>
+            ) : (
+              <a class="meta" href={`#read-${r.key}`}>
+                {" "}
+                (shown above)
+              </a>
+            )}
+            {r.key === INTERESTS_READ ? null : (
+              <form method="post" action="/assistants/reads/grey">
+                <Hidden name="thread" value={props.thread} />
+                <Hidden name="key" value={r.key} />
+                <Hidden name="on" value={grey === undefined ? "yes" : ""} />
+                <Hidden name="back" value={props.back} />
+                <button class="text-link small" type="submit">
+                  {grey === undefined ? "Grey out" : "Un-grey"}
+                </button>
+              </form>
+            )}
+          </div>
+        );
+      })}
+    </details>
+  );
+}
+
+// A greyed run's summary: how many, the BCB's note, and how many words they hold.
+function greySummary(list: MessageRow[]): string {
+  const notes = [...new Set(list.map((m) => m.junk_note).filter((n) => n !== ""))].join("; ");
+  const words = list.reduce((n, m) => n + m.body.split(/\s+/).filter((w) => w !== "").length, 0);
+  const many = list.length === 1 ? "1 message" : `${list.length} messages`;
+  return `${many} greyed out (not needed anymore)${notes === "" ? "" : `: ${notes}`} - ${words} words`;
+}
+
 function Chat(props: {
   thread: ThreadRow | null;
   messages: MessageRow[];
@@ -800,8 +927,10 @@ function Chat(props: {
   empty?: string | undefined;
   switched?: Switched | null;
   greyed?: number;
+  reads?: ReadsShown | null;
 }) {
   const bcb = props.where.bcb;
+  const shownOnce = new Set<string>();
   const said = (body: string) => {
     if (bcb)
       return piecesOf(withoutMoves(body)).map((p) =>
@@ -820,11 +949,27 @@ function Chat(props: {
       </>
     );
   };
+  const readList = (m: MessageRow) => {
+    const list = props.reads?.of.get(m.id);
+    if (props.reads === undefined || props.reads === null || list === undefined) return null;
+    return (
+      <ReadList
+        list={list}
+        reads={props.reads}
+        shownOnce={shownOnce}
+        thread={props.thread?.id ?? ""}
+        back={chatAddress(props.where, props.thread?.id ?? null)}
+      />
+    );
+  };
   const one = (m: MessageRow) => (
-    <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
-      <Pictures list={props.pictures.get(m.id)} label="Your picture" />
-      {m.role === "user" ? m.body : said(shownAnswer(m.body))}
-    </p>
+    <>
+      <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
+        <Pictures list={props.pictures.get(m.id)} label="Your picture" />
+        {m.role === "user" ? m.body : said(shownAnswer(m.body))}
+      </p>
+      {m.role === "user" ? null : readList(m)}
+    </>
   );
   // Greyed messages next to each other fold into one part.
   const runs: { junk: boolean; list: MessageRow[] }[] = [];
@@ -879,11 +1024,7 @@ function Chat(props: {
               r.list.map(one)
             ) : (
               <details class="chat-grey" id={i === firstGrey ? "greyed" : undefined}>
-                <summary>
-                  {r.list.length === 1
-                    ? "1 message greyed out (not needed anymore)"
-                    : `${r.list.length} messages greyed out (not needed anymore)`}
-                </summary>
+                <summary>{greySummary(r.list)}</summary>
                 {r.list.map((m) => (
                   <div class="chat-grey-one">
                     {one(m)}
@@ -1142,6 +1283,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       empty={teacher === null ? undefined : emptyWords(teacher)}
       switched={switched}
       greyed={Math.min(200, Number(c.req.query("greyed") ?? "0") || 0)}
+      reads={where.bcb && thread !== null ? await readsShown(kit.db, thread, h.personId) : null}
     />
   );
   const autoSwitch =
@@ -1395,18 +1537,39 @@ export const room: Room = {
       // The BCB: its own instructions (teachers' added), what this chat is for, what it knows
       // about them from Your Interests, Needpedia's notes, and its own moves (LNP32). No site
       // tours or post context.
-      const bcbSystem = async (t: ThreadRow, others: OtherThread[]): Promise<string> =>
-        part +
-        (teacher === null
-          ? ""
-          : `\n\n${await instructionsFor(kit.db, "Teacher")}` +
-            teacherBrief(teacher) +
-            (await leapfrogKnowledge(kit.db))) +
-        (h.personId === null ? "" : await bcbBrief(kit.db, h.personId, t.id, t.pin)) +
-        (await knowledgeFor(kit, c, kind.part, checked.text)) +
-        (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
-        (uploads.length > 0 ? PICTURE_NOTE : "") +
-        bcbMoves(others, others.length > 0);
+      // What it reads (LNP33) is lettered, kept under its answer, and can be greyed per chat.
+      type Brief = { system: string; letters: Map<string, string>; sent: Read[] };
+      const bcbSystem = async (
+        t: ThreadRow,
+        others: OtherThread[],
+        all: MessageRow[],
+      ): Promise<Brief> => {
+        const brief =
+          h.personId === null
+            ? { purpose: "", reads: [] }
+            : await bcbBrief(kit.db, h.personId, t.id, t.pin);
+        const lf = teacher === null ? null : await leapfrogRead(kit.db);
+        const reads: Read[] = [];
+        for (const r of [
+          ...brief.reads,
+          ...(lf === null ? [] : [lf]),
+          ...(await knowledgePieces(kit, c, kind.part, checked.text)),
+        ])
+          if (!reads.some((x) => x.key === r.key)) reads.push(r);
+        const rb = readsBrief(reads, await readGreys(kit.db, t.id));
+        const system =
+          part +
+          (teacher === null
+            ? ""
+            : `\n\n${await instructionsFor(kit.db, "Teacher")}` + teacherBrief(teacher)) +
+          brief.purpose +
+          (rb.text === "" ? "" : `\n\nWhat you read for this answer:${rb.text}`) +
+          (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+          (uploads.length > 0 ? PICTURE_NOTE : "") +
+          greyedRuns(all) +
+          bcbMoves(others, others.length > 0);
+        return { system, letters: rb.letters, sent: rb.sent };
+      };
       const yvonneSystem = async (): Promise<string> =>
         (await instructionsFor(kit.db, "Yvonne")) +
         (part === "" ? "" : `\n\nFor this conversation:\n${part}`) +
@@ -1419,7 +1582,14 @@ export const room: Room = {
         (uploads.length > 0 ? PICTURE_NOTE : "");
       // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
       // number), the quick model first, and a question it hands on to the deep one.
-      type Answered = { answer: string; written: number; cost: number; all: MessageRow[] };
+      type Answered = {
+        answer: string;
+        written: number;
+        cost: number;
+        all: MessageRow[];
+        letters: Map<string, string>;
+        sent: Read[];
+      };
       const answerIn = async (t: ThreadRow, others: OtherThread[]): Promise<Answered> => {
         const all = await messagesOf(kit.db, t.id);
         const past = (where.bcb ? all.filter((m) => !m.junk) : all).slice(-KEEP_MESSAGES);
@@ -1427,7 +1597,10 @@ export const room: Room = {
         const pictures = await picturesIn(kit.db, t.id);
         const seen = new Set(past.slice(-PICTURE_MESSAGES).map((m) => m.id));
         const hasPictures = [...pictures.keys()].some((id) => seen.has(id));
-        const system = where.bcb ? await bcbSystem(t, others) : await yvonneSystem();
+        const brief = where.bcb
+          ? await bcbSystem(t, others, all)
+          : { system: await yvonneSystem(), letters: new Map<string, string>(), sent: [] };
+        const { system, letters, sent } = brief;
         const messages: AiMessage[] = [];
         for (const m of past) {
           const role = m.role === "user" ? ("user" as const) : ("assistant" as const);
@@ -1444,9 +1617,9 @@ export const room: Room = {
           );
         }
         const ai = kit.ai;
-        if (ai === null) return { answer: "", written: 0, cost: 0, all };
+        if (ai === null) return { answer: "", written: 0, cost: 0, all, letters, sent };
         const r = await ai.reply({ system, messages, level: "quick", ...stop });
-        let out = { answer: r.text.trim(), written: r.written, cost: r.cost, all };
+        let out = { answer: r.text.trim(), written: r.written, cost: r.cost, all, letters, sent };
         if (marksOf(out.answer).has("deeper") && !(await stopped())) {
           const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
           const d = await ai.reply({ system: deepSystem, messages, level: "deep", ...stop });
@@ -1455,6 +1628,8 @@ export const room: Room = {
             written: out.written + d.written * DEEP_COST,
             cost: out.cost + d.cost,
             all,
+            letters,
+            sent,
           };
         }
         return out;
@@ -1463,6 +1638,8 @@ export const room: Room = {
       let written = 0;
       let cost = 0;
       let all: MessageRow[] = [];
+      let letters = new Map<string, string>();
+      let sent: Read[] = [];
       let marks = new Set<string>();
       let changed = false;
       let switchedTo = "";
@@ -1495,10 +1672,30 @@ export const room: Room = {
             };
           }
         }
+        // Peeking back (LNP33): it asked for greyed messages or reads again; they come back and
+        // it answers once more (no switching), and may grey them again in that answer.
+        const peek = where.bcb ? markedBy(r.answer, UNGREY_MARK) : null;
+        if (peek !== null && peek.numbers.length + peek.letters.length > 0 && !(await stopped())) {
+          for (const n of peek.numbers) {
+            const m = r.all[n - 1];
+            if (m !== undefined && m.junk)
+              await kit.db.sql`
+                update assistants_messages set junk = false, junk_note = ''
+                where id = ${m.id} and thread_id = ${thread.id}`;
+          }
+          for (const l of peek.letters) {
+            const key = r.letters.get(l);
+            if (key !== undefined) await ungreyRead(kit.db, thread.id, key);
+          }
+          const again = await answerIn(thread, []);
+          r = { ...again, written: r.written + again.written, cost: r.cost + again.cost };
+        }
         answer = r.answer;
         written = r.written;
         cost = r.cost;
         all = r.all;
+        letters = r.letters;
+        sent = r.sent;
         marks = marksOf(answer);
         if (await stopped()) answer = "";
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
@@ -1523,17 +1720,24 @@ export const room: Room = {
           `note=${encodeURIComponent("The AI helper did not answer. Please try again.")}`,
         );
       }
-      // Messages the BCB greyed out: never the one just sent.
+      // Messages the BCB greyed out (never the one just sent), and reads, with its note.
       let greyed = 0;
       if (where.bcb) {
-        const wanted = new Set(greyNumbers(answer));
+        const marked = markedBy(answer, GREY_MARK);
+        const wanted = new Set(marked.numbers);
         const ids = all
           .filter((m, i) => wanted.has(i + 1) && m.id !== messageId && !m.junk)
           .map((m) => m.id);
         for (const id of ids)
           await kit.db.sql`
-            update assistants_messages set junk = true where id = ${id} and thread_id = ${thread.id}`;
+            update assistants_messages set junk = true, junk_note = ${marked.note}
+            where id = ${id} and thread_id = ${thread.id}`;
         greyed = ids.length;
+        for (const l of marked.letters) {
+          const key = letters.get(l);
+          if (key !== undefined && key !== INTERESTS_READ)
+            await greyRead(kit.db, thread.id, key, marked.note);
+        }
         answer = keptAnswer(answer);
         if (answer === "") answer = "OK.";
       }
@@ -1560,6 +1764,11 @@ export const room: Room = {
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
         values (${answerId}, ${thread.id}, 'assistant', ${answer})`;
+      for (const r of sent)
+        await kit.db.sql`
+          insert into assistants_reads (message_id, key, title)
+          values (${answerId}, ${r.key}, ${r.title.slice(0, 200)})
+          on conflict (message_id, key) do nothing`;
       const shown = where.bcb ? withoutMoves(shownAnswer(answer)) : shownAnswer(answer);
       await kit.db.sql`
         update assistants_threads set last_message = ${short(shown, 250)},
@@ -1636,6 +1845,19 @@ export const room: Room = {
       return c.redirect(chatAddress(where, from.id), 303);
     });
 
+    // A read greyed out or back by the person (LNP33): on=yes greys it in that chat.
+    router.post("/reads/grey", async (c) => {
+      const form = await c.req.parseBody();
+      const t = await ownThread(kit.db, holderOf(c), text(form, "thread"));
+      const key = text(form, "key");
+      if (t !== null && /^[0-9a-z-]{1,40}$/.test(key) && key !== INTERESTS_READ) {
+        if (text(form, "on") === "yes") await greyRead(kit.db, t.id, key, "greyed by you");
+        else await ungreyRead(kit.db, t.id, key);
+      }
+      const back = text(form, "back");
+      return c.redirect(/^\/(BCB|AI|assistants)[^\s]*$/.test(back) ? back : "/BCB", 303);
+    });
+
     // Un-grey (LNP32): a message the BCB greyed out is sent to it again.
     router.post("/messages/:id/keep", async (c) => {
       const form = await c.req.parseBody();
@@ -1644,7 +1866,7 @@ export const room: Room = {
       const t = await ownThread(kit.db, holderOf(c), rows[0]?.thread_id ?? "");
       if (t !== null)
         await kit.db
-          .sql`update assistants_messages set junk = false where id = ${c.req.param("id")}`;
+          .sql`update assistants_messages set junk = false, junk_note = '' where id = ${c.req.param("id")}`;
       const back = text(form, "back");
       return c.redirect(/^\/(BCB|AI|assistants)[^\s]*$/.test(back) ? back : "/BCB", 303);
     });
