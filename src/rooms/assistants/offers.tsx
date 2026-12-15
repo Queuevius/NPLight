@@ -11,6 +11,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
+import type { AiMessage, AiPicture } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { BlockedWord, Button, Hidden, STAMP, SendBox, TextArea } from "../../theme/offers.tsx";
 import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
@@ -125,6 +126,14 @@ export const MODAID_DEFAULT = [
 const DEEP_NOTE =
   "\n\nYou are the stronger helper a hard question was handed to. Never reply [[deeper]].";
 const FALLBACK = "";
+// Told to her when the newest message has pictures: DeepSeek's Pro, the deep model, reads
+// words only, so a picture question is never handed on.
+const PICTURE_NOTE =
+  "\n\nThe person's newest message has pictures with it. Look at them carefully and help with " +
+  "what they show. Read pictures with the same care for people's safety as words: the same " +
+  "marks apply. Never reply [[deeper]] to this message: the bigger helper can't see pictures.";
+const DEEP_PICTURE_NOTE =
+  "\n\nThis chat has pictures you can't see. If the answer depends on what they show, say so.";
 // A deep answer costs about five times a quick one, so it takes five times the credits.
 const DEEP_COST = 5;
 // Abusive messages allowed in a day before Yvonne switches off for that person for the day,
@@ -137,6 +146,14 @@ const KNOW_PIECE = 2500;
 
 // How much of a chat the AI is shown, and how much of a post.
 const KEEP_MESSAGES = 30;
+// Pictures (LNP28, Tony: "I'd love to be able to help users with visual stuff"): up to four a
+// message, each up to 5 MB, JPEG or PNG. The AI sees the pictures of the last six messages (older
+// ones are left out to keep the cost down). Each picture takes 300 credits: the AI reads it
+// as about that many words-pieces.
+const MAX_PICTURES = 4;
+const PICTURE_BYTES = 5 * 1024 * 1024;
+const PICTURE_MESSAGES = 6;
+const PICTURE_CREDITS = 300;
 const POST_WORDS = 6000;
 const MAX_ASK = 4000;
 const PER_PAGE = 25;
@@ -187,6 +204,67 @@ async function ownThread(db: Database, h: Holder, id: string): Promise<ThreadRow
 async function messagesOf(db: Database, threadId: string): Promise<MessageRow[]> {
   return db.sql<MessageRow[]>`
     select id, role, body, ip, at from assistants_messages where thread_id = ${threadId} order by at, n`;
+}
+
+// ---- Pictures sent to Yvonne ----
+
+type PictureRow = { id: string; message_id: string; type: string; file_key: string };
+
+async function picturesIn(db: Database, threadId: string): Promise<Map<string, PictureRow[]>> {
+  const rows = await db.sql<PictureRow[]>`
+    select id, message_id, type, file_key from assistants_pictures
+    where thread_id = ${threadId} order by at, id`;
+  const byMessage = new Map<string, PictureRow[]>();
+  for (const r of rows) byMessage.set(r.message_id, [...(byMessage.get(r.message_id) ?? []), r]);
+  return byMessage;
+}
+
+// JPEG or PNG, told by the first bytes of the file.
+function pictureType(bytes: Uint8Array): "image/jpeg" | "image/png" | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (png.every((b, i) => bytes[i] === b)) return "image/png";
+  return null;
+}
+
+type Upload = { type: "image/jpeg" | "image/png"; bytes: Uint8Array };
+
+// The pictures sent with a message, checked; a string says what was wrong.
+async function uploadsOf(value: unknown): Promise<Upload[] | string> {
+  const list = (Array.isArray(value) ? value : [value]).filter(
+    (f): f is File => f instanceof File && f.size > 0,
+  );
+  if (list.length > MAX_PICTURES) return `Please send at most ${MAX_PICTURES} pictures at a time.`;
+  const out: Upload[] = [];
+  for (const f of list) {
+    if (f.size > PICTURE_BYTES) return "Each picture can be up to 5 MB.";
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const type = pictureType(bytes);
+    if (type === null) return "Pictures must be JPEG or PNG.";
+    out.push({ type, bytes });
+  }
+  return out;
+}
+
+// Removes the kept picture files of these chats (their rows go with the messages).
+async function dropPictureFiles(kit: Kit, threadIds: string[]): Promise<void> {
+  if (threadIds.length === 0) return;
+  const rows = await kit.db.sql<{ file_key: string }[]>`
+    select file_key from assistants_pictures where thread_id in ${kit.db.sql(threadIds)}`;
+  for (const r of rows) await kit.files.remove(r.file_key);
+}
+
+function Pictures(props: { list: PictureRow[] | undefined; label: string }) {
+  if (props.list === undefined || props.list.length === 0) return null;
+  return (
+    <span class="chat-pictures">
+      {props.list.map((p) => (
+        <a href={`/assistants/pictures/${p.id}`} target="_blank">
+          <img class="chat-picture" src={`/assistants/pictures/${p.id}`} alt={props.label} />
+        </a>
+      ))}
+    </span>
+  );
 }
 
 // Credits left for a holder; a holder seen for the first time gets the starting amount.
@@ -624,6 +702,7 @@ function chatAddress(w: Where, threadId: string | null, extra = ""): string {
 function Chat(props: {
   thread: ThreadRow | null;
   messages: MessageRow[];
+  pictures: Map<string, PictureRow[]>;
   where: Where;
   helper: string;
   credits: number;
@@ -663,6 +742,7 @@ function Chat(props: {
         ) : (
           props.messages.map((m) => (
             <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
+              <Pictures list={props.pictures.get(m.id)} label="Your picture" />
               {m.role === "user" ? m.body : said(shownAnswer(m.body))}
             </p>
           ))
@@ -674,12 +754,17 @@ function Chat(props: {
       {props.credits <= 0 ? (
         <p class="chat-note">You have run out of AI credits.</p>
       ) : (
-        <form class="chat-form" method="post" action="/assistants/send">
+        <form
+          class="chat-form"
+          method="post"
+          action="/assistants/send"
+          enctype="multipart/form-data"
+        >
           <Hidden name="thread" value={props.thread?.id ?? ""} />
           <Hidden name="sidebar" value={props.where.inBar ? "false" : ""} />
           <Hidden name="post" value={props.where.post} />
           <Hidden name="group" value={props.where.group} />
-          <SendBox label="Message Yvonne" name="body" />
+          <SendBox label="Message Yvonne" name="body" pictures="pictures" />
         </form>
       )}
     </div>
@@ -741,6 +826,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
   if (!fresh)
     thread = (await ownThread(kit.db, h, asked)) ?? (asked === "" ? (threads[0] ?? null) : null);
   const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
+  const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
   const helper = "Yvonne";
   const until = await pausedUntil(kit.db, h.key);
   const paused =
@@ -749,6 +835,7 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
     <Chat
       thread={thread}
       messages={messages}
+      pictures={pictures}
       where={where}
       helper={helper}
       credits={(await unlimited(kit, c)) ? 1 : await creditsOf(kit.db, h)}
@@ -805,6 +892,12 @@ export const room: Room = {
     kit.events.on("accounts.deleted", async (event) => {
       const p = event.data["person"];
       if (typeof p !== "string") return;
+      const theirs = await kit.db.sql<{ id: string }[]>`
+        select id from assistants_threads where person_id = ${p}`;
+      await dropPictureFiles(
+        kit,
+        theirs.map((t) => t.id),
+      );
       await kit.db.sql`
         delete from assistants_messages
         where thread_id in (select id from assistants_threads where person_id = ${p})
@@ -868,14 +961,21 @@ export const room: Room = {
 
     // A message from the person: saved, answered by the AI, the answer saved, credits taken.
     router.post("/send", async (c) => {
-      const form = await c.req.parseBody();
+      const form = await c.req.parseBody({ all: true });
       const where = whereOf((k) => text(form, k));
       const h = holderOf(c);
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "assistants.chat")) return c.redirect(chatAddress(where, null), 303);
       let thread = await ownThread(kit.db, h, text(form, "thread"));
       const back = (extra = "") => c.redirect(chatAddress(where, thread?.id ?? null, extra), 303);
-      const checked = await kit.doorIn.takeIn(text(form, "body").slice(0, MAX_ASK), "site");
+      const uploads = await uploadsOf(form["pictures"]);
+      if (typeof uploads === "string") return back(`note=${encodeURIComponent(uploads)}`);
+      // A picture may go with no words.
+      const words = text(form, "body").slice(0, MAX_ASK);
+      const checked =
+        uploads.length > 0 && words.trim() === ""
+          ? { ok: true as const, text: "" }
+          : await kit.doorIn.takeIn(words, "site");
       if (!checked.ok)
         return back(
           checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
@@ -888,15 +988,28 @@ export const room: Room = {
         const id = newId();
         await kit.db.sql`
           insert into assistants_threads (id, person_id, visitor_id, assistant, title)
-          values (${id}, ${h.personId}, ${h.visitorId}, ${kind.name}, ${short(checked.text, 80)})`;
+          values (${id}, ${h.personId}, ${h.visitorId}, ${kind.name},
+            ${short(checked.text, 80) || "A picture"})`;
         thread = await ownThread(kit.db, h, id);
         if (thread === null) return back();
       }
       const ip = c.req.header("cf-connecting-ip") ?? "";
+      const messageId = newId();
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body, ip)
-        values (${newId()}, ${thread.id}, 'user', ${checked.text}, ${ip})`;
+        values (${messageId}, ${thread.id}, 'user', ${checked.text}, ${ip})`;
+      for (const u of uploads) {
+        const pictureId = newId();
+        const key = `assistants/pictures/${pictureId}`;
+        await kit.files.put(key, { bytes: u.bytes, type: u.type });
+        await kit.db.sql`
+          insert into assistants_pictures (id, message_id, thread_id, type, size, file_key)
+          values (${pictureId}, ${messageId}, ${thread.id}, ${u.type}, ${u.bytes.length}, ${key})`;
+      }
       const past = (await messagesOf(kit.db, thread.id)).slice(-KEEP_MESSAGES);
+      const pictures = await picturesIn(kit.db, thread.id);
+      const seen = new Set(past.slice(-PICTURE_MESSAGES).map((m) => m.id));
+      const hasPictures = [...pictures.keys()].some((id) => seen.has(id));
       const onTour = h.personId === null ? null : await tourStepFor(kit.db, h.personId);
       const part = await instructionsFor(kit.db, kind.helper);
       const system =
@@ -906,15 +1019,26 @@ export const room: Room = {
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
-        (h.personId === null ? "" : await settingsHow(kit.db, h.personId));
+        (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+        (uploads.length > 0 ? PICTURE_NOTE : "");
       let answer = "";
       let written = 0;
       let marks = new Set<string>();
       let changed = false;
-      const messages = past.map((m) => ({
-        role: m.role === "user" ? ("user" as const) : ("assistant" as const),
-        text: m.body,
-      }));
+      const messages: AiMessage[] = [];
+      for (const m of past) {
+        const role = m.role === "user" ? ("user" as const) : ("assistant" as const);
+        const shared: AiPicture[] = [];
+        if (seen.has(m.id))
+          for (const p of pictures.get(m.id) ?? []) {
+            const file = await kit.files.get(p.file_key);
+            const type = file === null ? null : pictureType(file.bytes);
+            if (file !== null && type !== null) shared.push({ type, bytes: file.bytes });
+          }
+        messages.push(
+          shared.length === 0 ? { role, text: m.body } : { role, text: m.body, pictures: shared },
+        );
+      }
       try {
         // The quick model first; a question it hands on goes to the deep one.
         const r = await kit.ai.reply({ system, messages, level: "quick" });
@@ -922,7 +1046,8 @@ export const room: Room = {
         written = r.written;
         marks = marksOf(answer);
         if (marks.has("deeper")) {
-          const d = await kit.ai.reply({ system: system + DEEP_NOTE, messages, level: "deep" });
+          const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
+          const d = await kit.ai.reply({ system: deepSystem, messages, level: "deep" });
           answer = d.text.trim();
           written += d.written * DEEP_COST;
           marks = marksOf(answer);
@@ -965,7 +1090,9 @@ export const room: Room = {
           updated_at = now()
         where id = ${thread.id}`;
       await kit.db.sql`
-        update assistants_credits set credits = credits - ${free ? 0 : written}, updated_at = now()
+        update assistants_credits
+        set credits = credits - ${free ? 0 : written + uploads.length * PICTURE_CREDITS},
+          updated_at = now()
         where holder = ${h.key}`;
       return back(changed ? "changed=yes" : "");
     });
@@ -973,8 +1100,30 @@ export const room: Room = {
     // Deletes one of the person's own chats.
     router.post("/threads/:id/delete", async (c) => {
       const t = await ownThread(kit.db, holderOf(c), c.req.param("id"));
-      if (t !== null) await kit.db.sql`delete from assistants_threads where id = ${t.id}`;
+      if (t !== null) {
+        await dropPictureFiles(kit, [t.id]);
+        await kit.db.sql`delete from assistants_threads where id = ${t.id}`;
+      }
       return c.redirect("/assistants", 303);
+    });
+
+    // A picture sent to Yvonne: for the chat's owner, and for admins who read chats.
+    router.get("/pictures/:id", async (c) => {
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const rows = await kit.db.sql<{ thread_id: string; file_key: string }[]>`
+        select thread_id, file_key from assistants_pictures where id = ${id}`;
+      const r = rows[0];
+      if (r === undefined) return c.notFound();
+      const mine = (await ownThread(kit.db, holderOf(c), r.thread_id)) !== null;
+      if (!mine && !allowed(await actorOf(kit.db, c), "assistants.read-all-chats"))
+        return c.notFound();
+      const file = await kit.files.get(r.file_key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "private, max-age=86400",
+      });
     });
 
     // Master admin: every conversation, newest first, 25 at a time, as the old Conversations page.
@@ -1095,6 +1244,7 @@ export const room: Room = {
       )[0];
       if (t === undefined) return c.notFound();
       const messages = await messagesOf(kit.db, t.id);
+      const pictures = await picturesIn(kit.db, t.id);
       const name = t.person_id === null ? null : await nameOf(kit.db, t.person_id);
       const credits = t.person_id === null ? null : await personCredits(kit.db, t.person_id);
       const body = (
@@ -1142,6 +1292,7 @@ export const room: Room = {
                   {when(m.at)}
                   {m.ip === "" ? "" : ` | ${m.ip}`}
                 </div>
+                <Pictures list={pictures.get(m.id)} label="A picture the person sent" />
                 <p>{m.body}</p>
               </div>
             ))

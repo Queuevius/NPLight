@@ -1074,3 +1074,25 @@ Tony asked: "This pop up only happens for a person's first time creating a group
 - Now it is: the pop-up opens once, right after a person creates their first group (not a
   layer). Opening a group never opens it. People who already saw it in LNP27 don't see it again.
 - Journey: mod-aids (extended).
+
+## LNP28b (14 Dec 2026): pictures for Yvonne
+
+Tony: "Oh, we're using the new DSV4.1 flash for most tasks now, right? I heard it can handle
+images! I'd love to be able to help users with visual stuff."
+
+- A picture button sits in the left corner of Yvonne's box (the full page and the small helper):
+  JPEG or PNG, up to 4 a message, up to 5 MB each; the box says "1 picture ready". A picture can
+  go with no words. Wrong files or too many come back with a note.
+- Pictures are kept (table assistants_pictures, files under assistants/pictures/), shown in the
+  chat to its owner (and to admins on Chat Thread pages), at /assistants/pictures/ID, and go
+  with a deleted chat or account.
+- The AI connection carries pictures (core adapters, Tony's say: AiMessage has pictures): sent to
+  OpenRouter as image parts and to Claude as image blocks. The AI sees the pictures of the last
+  six messages. DeepSeek's Pro (the deep model) reads words only: Yvonne is told never to hand a
+  picture message on ([[deeper]]); if she does anyway, the deep model gets the words with a note
+  that a picture was there.
+- Credits: each picture takes 300 credits on top of the answer's (admins still free).
+- Safety: Yvonne is told to read pictures with the same care as words, and the same marks
+  (harm, serious, abuse) apply, so the same log and admin alerts follow.
+- On the test copies the stand-in AI says "(and 1 picture)" when it got one.
+- Journey: yvonne-pictures.

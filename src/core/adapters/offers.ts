@@ -43,7 +43,17 @@ export interface FileStore {
   remove(key: string): Promise<void>;
 }
 
-export type AiMessage = { role: "user" | "assistant"; text: string };
+// A picture sent to the AI with a message (LNP28, Tony: "I'd love to be able to help users with
+// visual stuff"): a JPEG or PNG.
+export type AiPicture = { type: "image/jpeg" | "image/png"; bytes: Uint8Array };
+export type AiMessage = { role: "user" | "assistant"; text: string; pictures?: AiPicture[] };
+
+function base64Of(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString("base64");
+}
+
+// Models that read words only: pictures sent to them become a short note instead.
+const WORDS_ONLY_NOTE = "(A picture was shared here. You can't see pictures.)";
 
 // level picks the model on an OpenRouter key: quick (cheap, first try) or deep (hard
 // questions, second looks). Without it the copy's usual model answers.
@@ -190,15 +200,24 @@ export function standInAdapters(): StandIns {
     reply(r: AiRequest): Promise<AiReply> {
       const kept: AiRequest = {
         system: r.system,
-        messages: r.messages.map((m) => ({ role: m.role, text: m.text })),
+        messages: r.messages.map((m) =>
+          m.pictures === undefined || m.pictures.length === 0
+            ? { role: m.role, text: m.text }
+            : { role: m.role, text: m.text, pictures: m.pictures },
+        ),
       };
       if (r.level !== undefined) kept.level = r.level;
       aiRequests.push(kept);
-      const lastUser = r.messages.reduce<string | undefined>((prev, m) => {
-        if (m.role === "user") return m.text;
+      const lastUser = r.messages.reduce<AiMessage | undefined>((prev, m) => {
+        if (m.role === "user") return m;
         return prev;
       }, undefined);
-      const text = "Stand-in reply to: " + (lastUser ?? "");
+      // The stand-in says when it got pictures; the deep model reads words only.
+      const seen = r.level === "deep" ? 0 : (lastUser?.pictures?.length ?? 0);
+      const text =
+        "Stand-in reply to: " +
+        (lastUser?.text ?? "") +
+        (seen === 0 ? "" : ` (and ${seen} ${seen === 1 ? "picture" : "pictures"})`);
       return Promise.resolve({ text, cost: 0, written: text.split(" ").length });
     },
   };
@@ -316,7 +335,20 @@ export function claudeAi(key: string): AiService {
           model: AI_MODEL,
           max_tokens: 8000,
           system: r.system,
-          messages: r.messages.map((m) => ({ role: m.role, content: m.text })),
+          messages: r.messages.map((m) =>
+            m.pictures === undefined || m.pictures.length === 0
+              ? { role: m.role, content: m.text }
+              : {
+                  role: m.role,
+                  content: [
+                    ...m.pictures.map((p) => ({
+                      type: "image",
+                      source: { type: "base64", media_type: p.type, data: base64Of(p.bytes) },
+                    })),
+                    { type: "text", text: m.text === "" ? "(A picture.)" : m.text },
+                  ],
+                },
+          ),
         }),
         signal: AbortSignal.timeout(120000),
       });
@@ -345,9 +377,27 @@ export const LEVEL_MODELS: Record<AiLevel, string> = {
   deep: "deepseek/deepseek-v4-pro-0813",
 };
 
+// The models above that read words only (DeepSeek's Pro): pictures go to them as a note.
+export const WORDS_ONLY_MODELS = [LEVEL_MODELS.deep];
+
+function routerContent(m: AiMessage, seesPictures: boolean) {
+  const pictures = m.pictures ?? [];
+  if (pictures.length === 0) return m.text;
+  if (!seesPictures) return `${m.text}\n${WORDS_ONLY_NOTE}`.trim();
+  return [
+    { type: "text", text: m.text === "" ? "(A picture.)" : m.text },
+    ...pictures.map((p) => ({
+      type: "image_url",
+      image_url: { url: `data:${p.type};base64,${base64Of(p.bytes)}` },
+    })),
+  ];
+}
+
 export function routerAi(key: string, model: string): AiService {
   return {
     async reply(r: AiRequest): Promise<AiReply> {
+      const using = r.level === undefined ? model : LEVEL_MODELS[r.level];
+      const sees = !WORDS_ONLY_MODELS.includes(using);
       const res = await fetch(ROUTER_ADDRESS, {
         method: "POST",
         headers: {
@@ -356,12 +406,12 @@ export function routerAi(key: string, model: string): AiService {
           "x-title": "Needpedia",
         },
         body: JSON.stringify({
-          model: r.level === undefined ? model : LEVEL_MODELS[r.level],
+          model: using,
           max_tokens: 4000,
           usage: { include: true },
           messages: [
             { role: "system", content: r.system },
-            ...r.messages.map((m) => ({ role: m.role, content: m.text })),
+            ...r.messages.map((m) => ({ role: m.role, content: routerContent(m, sees) })),
           ],
         }),
         signal: AbortSignal.timeout(120000),

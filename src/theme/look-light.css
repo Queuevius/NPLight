@@ -5388,6 +5388,52 @@ body:has(.tour-panel) main {
   gap: 0;
 }
 
+/* LNP28: the picture button in Yvonne's box, in the bottom corner opposite the arrow. */
+.send-box-pictures textarea {
+  padding-inline-start: 2.4rem;
+}
+.send-picture {
+  position: absolute;
+  inset-block-end: 0.45rem;
+  inset-inline-start: 0.6rem;
+  display: inline-flex;
+  color: var(--color-muted);
+  cursor: pointer;
+  z-index: 1;
+}
+.send-picture .icon {
+  inline-size: 1.4rem;
+  block-size: 1.4rem;
+}
+.send-picture:hover {
+  color: var(--color-accent);
+}
+.send-picture input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+.send-picked {
+  display: block;
+  font-size: var(--text-small);
+  color: var(--color-muted);
+}
+.send-picked:empty {
+  display: none;
+}
+.chat-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-block-end: 0.25rem;
+}
+.chat-picture {
+  max-inline-size: 12rem;
+  max-block-size: 12rem;
+  border-radius: 0.5rem;
+}
+
 /* Yvonne's box to write in stays at the bottom of her chat. */
 .chat-frame-page .chat-form {
   position: sticky;

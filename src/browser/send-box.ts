@@ -17,7 +17,21 @@
     box.addEventListener("keydown", (e) => {
       if (phone || e.key !== "Enter" || e.shiftKey || e.isComposing) return;
       e.preventDefault();
-      if (box.value.trim() !== "") box.form?.requestSubmit();
+      if (box.value.trim() !== "" || picked(box) > 0) box.form?.requestSubmit();
     });
+    // A picture button in the same box: say how many pictures are ready to go.
+    const button = box.form?.querySelector<HTMLInputElement>("input[data-send-pictures]");
+    const said = box.form?.querySelector<HTMLElement>("[data-send-picked]");
+    if (button !== null && button !== undefined && said !== null && said !== undefined) {
+      button.addEventListener("change", () => {
+        const n = button.files?.length ?? 0;
+        said.textContent = n === 0 ? "" : n === 1 ? "1 picture ready" : `${n} pictures ready`;
+      });
+    }
   }
 })();
+
+function picked(box: HTMLTextAreaElement): number {
+  const button = box.form?.querySelector<HTMLInputElement>("input[data-send-pictures]");
+  return button?.files?.length ?? 0;
+}

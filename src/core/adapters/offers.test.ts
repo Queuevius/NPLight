@@ -134,6 +134,17 @@ test("ai stand-in records and replies", async () => {
   assert.equal(s.record.ai[0]?.messages[2]?.text, "third");
 });
 
+test("ai stand-in says when it got pictures, and the deep model reads words only", async () => {
+  const s = standInAdapters();
+  const picture = { type: "image/png" as const, bytes: new Uint8Array([137, 80, 78, 71]) };
+  const messages = [{ role: "user" as const, text: "what is this", pictures: [picture] }];
+  const r = await s.ai.reply({ system: "sys", messages, level: "quick" });
+  assert.equal(r.text, "Stand-in reply to: what is this (and 1 picture)");
+  assert.equal(s.record.ai[0]?.messages[0]?.pictures?.length, 1);
+  const d = await s.ai.reply({ system: "sys", messages, level: "deep" });
+  assert.equal(d.text, "Stand-in reply to: what is this");
+});
+
 test("each standInAdapters call is fresh", () => {
   const a = standInAdapters();
   const b = standInAdapters();

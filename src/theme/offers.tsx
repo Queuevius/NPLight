@@ -202,10 +202,37 @@ export function TextArea(props: {
 // A box to write in with a round arrow button in its bottom corner, as chat apps have. On a
 // computer Enter sends and Shift with Enter starts a new line; the box grows with the words
 // (send-box in the browser code) and keeps its resize corner.
-export function SendBox(props: { name: string; label: string; id?: string; rows?: number }) {
+// With pictures (a field name), a picture button sits by the arrow: JPEG or PNG, a few at once,
+// and the box says how many are ready (LNP28, pictures for Yvonne). Its form needs
+// enctype="multipart/form-data".
+export function SendBox(props: {
+  name: string;
+  label: string;
+  id?: string;
+  rows?: number;
+  pictures?: string;
+}) {
   if (!/^[a-z0-9_-]+$/.test(props.name)) throw new Error(`Bad field name: ${props.name}`);
+  const pictures = props.pictures;
+  if (pictures !== undefined && !/^[a-z0-9_-]+$/.test(pictures))
+    throw new Error(`Bad field name: ${pictures}`);
   return (
-    <div class="send-box">
+    <div class={pictures === undefined ? "send-box" : "send-box send-box-pictures"}>
+      {pictures === undefined ? null : (
+        <>
+          <label class="send-picture" title="Add a picture">
+            <Icon name="bi-images" label="Add a picture" />
+            <input
+              type="file"
+              name={pictures}
+              accept="image/jpeg,image/png"
+              multiple
+              data-send-pictures="yes"
+            />
+          </label>
+          <span class="send-picked" data-send-picked="yes"></span>
+        </>
+      )}
       <textarea
         id={props.id ?? "field-" + props.name}
         name={props.name}
