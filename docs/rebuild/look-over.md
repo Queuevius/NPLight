@@ -1262,3 +1262,41 @@ expensive... it would completely fuck over an ultra poor person."
 **Can't see / not the same yet:** OpenRouter says stopping a stream ends billing only for some
 AI companies; for others the part written before Stop may still be billed to us (the person is
 never charged). Auto-switch still has its bugs when turned on.
+
+## LNP33 (15 Dec 2026): What the BCB read, notes on greyed parts, peeking back
+
+Toward the Nexus BCB. Tony (BC33): "an expandable section for users to read what the AI read.
+And use CTRL F." (BC33 close): collapsible sections showing what the AI read "should also go
+grey if irrelevant". (BC35): "Can we enable the AI to ungrey stuff automatically. Theoretically
+it could peek at something and re-grey it for the next AI reading/response. Bonus points if the
+AI could add or edit notes on greyed out text" and "short notes on grey text can be super short,
+just keywords and a word or token count in some cases".
+
+- What I read: under every BCB answer, a folded "What I read (N)" lists the notes it was given
+  for that answer (knowledge entries: its pinned thread's, Project Leapfrog's for teachers, and
+  the ones matching the message; plus what they said in Your Interests, shown as a link). Each
+  read's words show the first time it appears in a chat (later answers say "shown above"), so a
+  browser's find-in-page finds them even folded. Kept in assistants_reads (answer, key, title):
+  the words come from the knowledge entry as it is now, not a copy (keeps the table small).
+  Could instead have saved a copy per answer.
+- Reads can go grey: each read is lettered for the BCB, (read B), and the same grey line takes
+  letters: [[grey: 3, B]]. A greyed read stops being sent in that chat (assistants_read_greys)
+  and shows faded under the answers, with Un-grey. The person can Grey out or Un-grey any read
+  themselves. Your Interests is never greyed.
+- Notes: the grey line can end with a short note after a bar, like
+  `[[grey: 3, 5-7 | France quiz done]]`. Greyed messages now say "3 messages greyed out (not
+  needed anymore): France quiz done, 240 words" (the page shows a dash before the count). The
+  BCB is told each greyed run in one line (numbers, note, word count), and greyed reads by
+  letter and note, not their words.
+- Peeking back: a reply of [[ungrey: 4]] or [[ungrey: B]] brings those back and it answers
+  again at once (once per message, no switching), and it may grey them again in that answer.
+- Thread picker wording (Tony BC30 on teachers: "make sure their BCBs aren't always reverting
+  to past convos unless there's an ideal past convo"): when auto-switch is on, the BCB is told to
+  switch only when an old thread is an ideal fit (the same piece of work); a new lesson plan,
+  story or quiz like an old one stays as its own chat. Auto-switch's bugs aren't touched (Tony:
+  "I don't have time to fix it rn").
+- journeys/bcb-reads.test.ts checks all of it with the stand-in AI.
+
+**Can't see / not the same yet:** grey notes can't be edited later by the BCB (only set when it
+greys); a read's words are today's, so an edited knowledge entry shows its new words under old
+answers. Reads are only knowledge and Your Interests: the BCB can't read web pages or uploads yet.
