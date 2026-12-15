@@ -832,6 +832,317 @@ export async function pdfWords(b: Uint8Array): Promise<DocWords> {
   return { kind: "PDF", words };
 }
 
+// ---- Rich text (LNP35) ----
+// Groups in braces and control words; the words are what's left once the tables (fonts, colors,
+// styles, pictures) are skipped. A letter by number is followed by a stand-in that's dropped.
+
+const RTF_SKIP = new Set([
+  "fonttbl",
+  "colortbl",
+  "stylesheet",
+  "info",
+  "pict",
+  "object",
+  "header",
+  "headerl",
+  "headerr",
+  "headerf",
+  "footer",
+  "footerl",
+  "footerr",
+  "footerf",
+  "listtable",
+  "listoverridetable",
+  "revtbl",
+  "rsidtbl",
+  "generator",
+  "xmlnstbl",
+  "themedata",
+  "colorschememapping",
+  "latentstyles",
+  "datastore",
+  "fldinst",
+  "pgdsctbl",
+  "nonshppict",
+  "shpinst",
+  "filetbl",
+  "pnseclvl",
+]);
+
+const RTF_SAYS: Record<string, string> = {
+  par: "\n",
+  line: "\n",
+  sect: "\n",
+  page: "\n",
+  row: "\n",
+  tab: "\t",
+  cell: "\t",
+  emdash: String.fromCharCode(0x2014),
+  endash: String.fromCharCode(0x2013),
+  lquote: String.fromCharCode(0x2018),
+  rquote: String.fromCharCode(0x2019),
+  ldblquote: String.fromCharCode(0x201c),
+  rdblquote: String.fromCharCode(0x201d),
+  bullet: String.fromCharCode(0x2022),
+  emspace: " ",
+  enspace: " ",
+};
+
+export function rtfWords(rtf: string): string {
+  let out = "";
+  const outer: { skip: boolean; uc: number }[] = [];
+  let skip = false;
+  let uc = 1;
+  let drop = 0;
+  let fresh = false;
+  const add = (s: string) => {
+    if (drop > 0) drop--;
+    else if (!skip) out += s;
+  };
+  let i = 0;
+  while (i < rtf.length) {
+    const ch = rtf[i] ?? "";
+    if (ch === "{") {
+      outer.push({ skip, uc });
+      fresh = true;
+      i++;
+      continue;
+    }
+    if (ch === "}") {
+      const was = outer.pop();
+      if (was !== undefined) ({ skip, uc } = was);
+      fresh = false;
+      i++;
+      continue;
+    }
+    if (ch === "\r" || ch === "\n") {
+      i++;
+      continue;
+    }
+    if (ch !== "\\") {
+      fresh = false;
+      add(ch);
+      i++;
+      continue;
+    }
+    const next = rtf[i + 1] ?? "";
+    if (next === "'") {
+      fresh = false;
+      add(latin.decode(Uint8Array.of(parseInt(rtf.slice(i + 2, i + 4), 16) || 63)));
+      i += 4;
+      continue;
+    }
+    const m = /^([a-z]{1,32})(-?\d{1,10})? ?/i.exec(rtf.slice(i + 1, i + 50));
+    if (m === null) {
+      if (next === "*" && fresh) skip = true;
+      else if (next === "~") add(" ");
+      else if (next === "_") add("-");
+      else if (next === "\\" || next === "{" || next === "}") add(next);
+      else if (next === "\n" || next === "\r") add("\n");
+      i += 2;
+      continue;
+    }
+    i += 1 + m[0].length;
+    const word = (m[1] ?? "").toLowerCase();
+    const n = m[2] === undefined ? null : Number(m[2]);
+    if (fresh && RTF_SKIP.has(word)) skip = true;
+    fresh = false;
+    if (word === "bin") i += Math.max(0, n ?? 0);
+    else if (word === "uc") uc = Math.max(0, n ?? 1);
+    else if (word === "u" && n !== null) {
+      drop = 0;
+      add(String.fromCharCode(n < 0 ? n + 65536 : n));
+      drop = uc;
+    } else {
+      const says = RTF_SAYS[word];
+      if (says !== undefined) {
+        drop = 0;
+        add(says);
+      }
+    }
+  }
+  return tidy(out);
+}
+
+// ---- Older Word files (LNP35) ----
+// An older Office file is a container of fixed-size blocks holding named streams, each a chain
+// of blocks; small streams sit in a mini stream of 64-byte blocks. A Word file's text is in its
+// WordDocument stream, in pieces listed in its table stream.
+
+const CHAIN_END = 0xfffffffa;
+
+function joined(parts: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+function tableOf(b: Uint8Array): Uint32Array {
+  const out = new Uint32Array(Math.floor(b.length / 4));
+  for (let k = 0; k < out.length; k++) out[k] = u32(b, k * 4);
+  return out;
+}
+
+// The streams in an older Office file, by name. Null when it isn't one.
+export function oldOfficeStreams(b: Uint8Array): Map<string, Uint8Array> | null {
+  if (u32(b, 0) !== 0xe011cfd0 || u32(b, 4) !== 0xe11ab1a1) return null;
+  const size = 2 ** u16(b, 0x1e);
+  const mini = 2 ** u16(b, 0x20);
+  if ((size !== 512 && size !== 4096) || mini !== 64) return null;
+  const block = (n: number) => b.subarray((n + 1) * size, (n + 2) * size);
+  const per = size / 4;
+  const fatBlocks: number[] = [];
+  for (let k = 0; k < 109; k++) {
+    const s = u32(b, 0x4c + k * 4);
+    if (s < CHAIN_END) fatBlocks.push(s);
+  }
+  let more = u32(b, 0x44);
+  for (let guard = 0; more < CHAIN_END && guard < 50000; guard++) {
+    const s = block(more);
+    for (let k = 0; k < per - 1; k++) {
+      const v = u32(s, k * 4);
+      if (v < CHAIN_END) fatBlocks.push(v);
+    }
+    more = u32(s, (per - 1) * 4);
+  }
+  const fat = tableOf(joined(fatBlocks.map(block)));
+  const chain = (start: number, table: Uint32Array): number[] => {
+    const list: number[] = [];
+    for (let s = start; s < CHAIN_END && s < table.length && list.length < table.length;) {
+      list.push(s);
+      s = table[s] ?? CHAIN_END;
+    }
+    return list;
+  };
+  const whole = (start: number) => joined(chain(start, fat).map(block));
+  const dir = whole(u32(b, 0x30));
+  const miniFat = tableOf(whole(u32(b, 0x3c)));
+  const cutoff = u32(b, 0x38);
+  let miniStream: Uint8Array = new Uint8Array(0);
+  const out = new Map<string, Uint8Array>();
+  for (let at = 0; at + 128 <= dir.length; at += 128) {
+    const type = dir[at + 0x42];
+    const nameBytes = Math.min(64, Math.max(0, u16(dir, at + 0x40) - 2));
+    const name = new TextDecoder("utf-16le").decode(dir.subarray(at, at + nameBytes));
+    const start = u32(dir, at + 0x74);
+    const length = u32(dir, at + 0x78);
+    if (type === 5) miniStream = whole(start).subarray(0, length);
+    else if (type === 2 && length < cutoff) {
+      const parts = chain(start, miniFat).map((s) =>
+        miniStream.subarray(s * mini, s * mini + mini),
+      );
+      out.set(name, joined(parts).subarray(0, length));
+    } else if (type === 2) out.set(name, whole(start).subarray(0, length));
+  }
+  return out;
+}
+
+// Word's marks in its text: paragraph and line ends, table cells (two in a row end the row),
+// and fields, whose code part is left out and whose shown part is kept.
+function wordMarks(s: string): string {
+  let out = "";
+  const fields: boolean[] = [];
+  for (const ch of s) {
+    const c = ch.charCodeAt(0);
+    if (c === 0x13) fields.push(true);
+    else if (c === 0x14) fields[fields.length - 1] = false;
+    else if (c === 0x15) fields.pop();
+    else if (fields.includes(true)) continue;
+    else if (c === 13 || c === 11 || c === 12) out += "\n";
+    else if (c === 7) out = out.endsWith("\t") ? `${out.slice(0, -1)}\n` : `${out}\t`;
+    else if (c === 30) out += "-";
+    else if (c >= 32 || c === 9) out += ch;
+  }
+  return out;
+}
+
+export function oldWordWords(streams: Map<string, Uint8Array>): DocWords {
+  const main = streams.get("WordDocument");
+  if (main === undefined)
+    return {
+      problem:
+        "That's an older PowerPoint or Excel file, which the BCB can't read yet. " +
+        "Please save it as a newer file (Save As) and send that.",
+    };
+  const flags = u16(main, 0x0a);
+  if (u16(main, 0) !== 0xa5ec || (flags & 0x0100) !== 0)
+    return { problem: "That Word file is locked or damaged, so the BCB can't read it." };
+  const table = streams.get((flags & 0x0200) !== 0 ? "1Table" : "0Table") ?? new Uint8Array(0);
+  const textLength = u32(main, 0x4c);
+  const clxStart = u32(main, 0x1a2);
+  const clxEnd = clxStart + u32(main, 0x1a6);
+  let at = clxStart;
+  while (at < clxEnd && table[at] === 1) at += 3 + u16(table, at + 1);
+  if (table[at] !== 2) return { problem: "That Word file is damaged, so the BCB can't read it." };
+  const list = at + 5;
+  const count = Math.floor((u32(table, at + 1) - 4) / 12);
+  const wide = new TextDecoder("utf-16le");
+  let text = "";
+  for (let k = 0; k < count && text.length < textLength && text.length < MOST_KEPT * 2; k++) {
+    const letters = Math.min(u32(table, list + (k + 1) * 4) - u32(table, list + k * 4), MOST_KEPT);
+    const fc = u32(table, list + (count + 1) * 4 + k * 8 + 2);
+    if ((fc & 0x40000000) !== 0) {
+      const from = (fc & 0x3fffffff) / 2;
+      text += latin.decode(main.subarray(from, from + letters));
+    } else text += wide.decode(main.subarray(fc, fc + letters * 2));
+  }
+  return { kind: "Word (older)", words: tidy(wordMarks(text.slice(0, textLength))) };
+}
+
+// ---- Slides (LNP35) ----
+
+// PowerPoint: each slide's words in the order the deck shows them, headed Slide 1, Slide 2.
+export async function powerPointWords(
+  zip: Map<string, () => Promise<Uint8Array>>,
+): Promise<string> {
+  const read = async (name: string) => {
+    const get = zip.get(name);
+    return get === undefined ? "" : new TextDecoder().decode(await get());
+  };
+  const links = new Map<string, string>();
+  for (const m of (await read("ppt/_rels/presentation.xml.rels")).matchAll(
+    /<Relationship\b[^>]*>/g,
+  )) {
+    const id = /\bId="([^"]+)"/.exec(m[0])?.[1];
+    const target = /\bTarget="([^"]+)"/.exec(m[0])?.[1];
+    if (id !== undefined && target !== undefined)
+      links.set(id, `ppt/${target.replace(/^\/?ppt\//, "")}`);
+  }
+  const shown = [
+    ...(await read("ppt/presentation.xml")).matchAll(/<p:sldId\b[^>]*\br:id="([^"]+)"/g),
+  ]
+    .map((m) => links.get(m[1] ?? "") ?? "")
+    .filter((n) => zip.has(n));
+  const numbered = (n: string) => Number(/(\d+)\.xml$/.exec(n)?.[1] ?? "0");
+  const slides =
+    shown.length > 0
+      ? shown
+      : [...zip.keys()]
+          .filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+          .sort((a, b) => numbered(a) - numbered(b));
+  const out: string[] = [];
+  for (const [k, name] of slides.entries()) {
+    let words = "";
+    const parts = /<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>|<a:br\b[^>]*\/>|<\/a:p>/g;
+    for (const m of (await read(name)).matchAll(parts))
+      words += m[1] !== undefined ? entities(m[1]) : "\n";
+    out.push(`Slide ${k + 1}\n${tidy(words)}`);
+  }
+  return out.join("\n\n");
+}
+
+// LibreOffice Impress: each page's words, headed the same way.
+export function impressWords(xml: string): string {
+  const pages = [...xml.matchAll(/<draw:page[\s>][\s\S]*?<\/draw:page>/g)].map((m) =>
+    m[0].replace(/<presentation:notes[\s>][\s\S]*?<\/presentation:notes>/g, ""),
+  );
+  return pages.map((p, k) => `Slide ${k + 1}\n${writerWords(p)}`).join("\n\n");
+}
+
 // ---- Any file ----
 
 function ending(name: string): string {
@@ -862,20 +1173,29 @@ export async function docWords(name: string, b: Uint8Array): Promise<DocWords> {
     const writer = zip?.get("content.xml");
     if (word !== undefined)
       out = { kind: "Word", words: wordWords(new TextDecoder().decode(await word())) };
-    else if (writer !== undefined)
-      out = { kind: "LibreOffice", words: writerWords(new TextDecoder().decode(await writer())) };
-    else
+    else if (zip?.has("ppt/presentation.xml") === true)
+      out = { kind: "PowerPoint", words: await powerPointWords(zip) };
+    else if (writer !== undefined) {
+      const xml = new TextDecoder().decode(await writer());
+      out = xml.includes("<office:presentation")
+        ? { kind: "LibreOffice slides", words: impressWords(xml) }
+        : { kind: "LibreOffice", words: writerWords(xml) };
+    } else
       out = {
-        problem: "That's a zip file the BCB can't read yet (Word, LibreOffice and PDF work).",
+        problem:
+          "That's a zip file the BCB can't read yet (Word, LibreOffice, PowerPoint and PDF work).",
       };
   } else {
-    const s = asText(b);
+    const office = oldOfficeStreams(b);
+    const s = office === null ? asText(b) : "";
     if (s === null)
       return {
         problem: `The BCB can't read ${end === "" ? "this kind of" : `.${end}`} files yet.`,
       };
     const page = end === "html" || end === "htm" || /^\s*<(!doctype html|html)/i.test(s);
-    out = page ? { kind: "Web page", words: pageWords(s) } : { kind: "Text", words: tidy(s) };
+    if (office !== null) out = oldWordWords(office);
+    else if (/^\s*\{\\rtf/.test(s)) out = { kind: "Rich text", words: rtfWords(s) };
+    else out = page ? { kind: "Web page", words: pageWords(s) } : { kind: "Text", words: tidy(s) };
   }
   if ("words" in out) {
     if (out.words.trim() === "") return { problem: "That file has no words in it." };

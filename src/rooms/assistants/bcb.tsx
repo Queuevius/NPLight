@@ -204,17 +204,29 @@ export async function leapfrogRead(db: Database): Promise<Read | null> {
   return knowledgeById(db, LEAPFROG_KNOWLEDGE);
 }
 
-// Files the person attached in this chat (LNP34): each is a read, keyed doc- and its ID. The BCB
-// gets the first part of a long one, and is told how much was left out.
+// Files the person attached in this chat (LNP34): each is a read, keyed doc- and its ID. A long
+// one is in parts of DOC_SENT letters; the BCB gets one part at a time, the first unless it asked
+// for another (LNP35, reading on), and is told which part it has and how much is around it.
 export const DOC_READ = "doc-";
 export const DOC_SENT = 12000;
 
-export type Doc = { id: string; message_id: string; name: string; kind: string; words: string };
+export type Doc = {
+  id: string;
+  message_id: string;
+  name: string;
+  kind: string;
+  words: string;
+  part: number;
+};
 
 export async function docsIn(db: Database, threadId: string): Promise<Doc[]> {
   return db.sql<Doc[]>`
-    select id, message_id, name, kind, words from assistants_docs
+    select id, message_id, name, kind, words, part from assistants_docs
     where thread_id = ${threadId} order by at, id`;
+}
+
+export function partsOf(words: string): number {
+  return Math.max(1, Math.ceil(words.length / DOC_SENT));
 }
 
 export function wordCount(s: string): number {
@@ -237,15 +249,39 @@ export function linksIn(said: string): string[] {
 }
 
 export function docRead(d: Doc): Read {
-  const cut = d.words.length > DOC_SENT;
-  const left = cut ? wordCount(d.words.slice(DOC_SENT)) : 0;
+  const parts = partsOf(d.words);
+  const part = Math.min(Math.max(d.part, 0), parts - 1);
+  const from = part * DOC_SENT;
+  const which = parts === 1 ? "" : `, part ${part + 1} of ${parts}`;
+  const before = wordCount(d.words.slice(0, from));
+  const after = wordCount(d.words.slice(from + DOC_SENT));
+  const around = [
+    before > 0 ? `${before} words come before it` : "",
+    after > 0 ? `${after} more words come after it` : "this is the end",
+  ].filter((x) => x !== "");
   return {
     key: `${DOC_READ}${d.id}`,
-    title: `${isLink(d) ? "A page they linked" : "Their file"}: ${d.name} (${d.kind}, ${wordCount(d.words)} words)`,
-    body: cut
-      ? `${d.words.slice(0, DOC_SENT)}\n[The rest, ${left} more words, wasn't sent.]`
-      : d.words,
+    title: `${isLink(d) ? "A page they linked" : "Their file"}: ${d.name} (${d.kind}, ${wordCount(d.words)} words${which})`,
+    body:
+      parts === 1
+        ? d.words
+        : `${d.words.slice(from, from + DOC_SENT)}\n[Part ${part + 1} of ${parts}: ${around.join(", ")}.]`,
   };
+}
+
+// Reading on (LNP35): [[read-on: B]] asks for the next part of a long file (read B), and
+// [[read-on: B, 3]] for its part 3. Gives back each letter with the part wanted (null: the next).
+export const READ_ON_MARK = /\[\[\s*read[\s_-]?on\s*:([^\]]*)\]\]/gi;
+
+export function readOnOf(answer: string): { letter: string; part: number | null }[] {
+  const out: { letter: string; part: number | null }[] = [];
+  for (const m of answer.matchAll(READ_ON_MARK)) {
+    const letter = /\b([A-Za-z])\b/.exec((m[1] ?? "").replace(/\bread\b|\bpart\b/gi, ""));
+    const part = /\b(\d{1,4})\b/.exec(m[1] ?? "");
+    if (letter?.[1] !== undefined && !out.some((o) => o.letter === letter[1]?.toUpperCase()))
+      out.push({ letter: letter[1].toUpperCase(), part: part === null ? null : Number(part[1]) });
+  }
+  return out;
 }
 
 // A chat's greyed reads, with the BCB's note on each.
@@ -456,6 +492,10 @@ export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
     "- Peeking back. If you need something greyed out (listed above with its note), reply with",
     "  only [[ungrey: 4]] or [[ungrey: B]]: it's sent to you again and you answer then. You can",
     "  grey it again in that answer once you've used it.",
+    "- Reading on. A long file or page comes in parts, one at a time, and says which part you",
+    "  have. If you need another part to answer, reply with only [[read-on: B]] for the next",
+    "  part of read B, or [[read-on: B, 3]] for its part 3: you get that part and answer then.",
+    "  It stays on that part in this chat until you ask for another.",
     "- Fixing notes. To add or change the note on something already greyed out (listed",
     "  above), add a last line like [[grey-note: 3-5, B | new keywords]]: it stays greyed with",
     "  the new note. Name a whole greyed run, as listed.",
@@ -523,6 +563,7 @@ export function markedBy(answer: string, mark: RegExp): Marked {
 // A BCB answer as people see it: no moves, no copied numbers.
 export function withoutMoves(answer: string): string {
   return answer
+    .replace(READ_ON_MARK, "")
     .replace(NOTE_MARK, "")
     .replace(GREY_MARK, "")
     .replace(UNGREY_MARK, "")
@@ -540,6 +581,7 @@ export function isDone(answer: string): boolean {
 // grey and switch marks and any copied message numbers go.
 export function keptAnswer(answer: string): string {
   return answer
+    .replace(READ_ON_MARK, "")
     .replace(NOTE_MARK, "")
     .replace(GREY_MARK, "")
     .replace(UNGREY_MARK, "")

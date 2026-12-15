@@ -205,10 +205,11 @@ export function TextArea(props: {
 // With pictures (a field name), a picture button sits by the arrow: JPEG or PNG, a few at once,
 // and the box says how many are ready (LNP28, pictures for Yvonne). Its form needs
 // enctype="multipart/form-data".
-// What a BCB can read (LNP34): pictures, text, saved web pages, Word, LibreOffice and PDF files.
+// What a BCB can read (LNP34): pictures, text, saved web pages, Word, LibreOffice and PDF files;
+// older Word files, rich text and slides too (LNP35).
 const FILE_TYPES = [
   "image/jpeg,image/png,text/plain,text/markdown,text/csv,text/html,application/pdf",
-  ".txt,.md,.csv,.html,.htm,.docx,.odt,.pdf",
+  ".txt,.md,.csv,.html,.htm,.docx,.odt,.pdf,.doc,.rtf,.pptx,.odp",
 ].join(",");
 
 export function SendBox(props: {

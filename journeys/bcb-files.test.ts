@@ -90,7 +90,7 @@ test("files the BCB reads, notes it fixes, and a thanks that ends the task", asy
     });
     let page = await open(base, ed, "/BCB");
     assert.match(page, /data-send-pictures="files"/, "the BCB's box takes files");
-    assert.match(page, /accept="[^"]*\.docx[^"]*\.odt[^"]*\.pdf/);
+    assert.match(page, /accept="[^"]*\.docx[^"]*\.odt[^"]*\.pdf[^"]*\.doc,\.rtf,\.pptx,\.odp/);
 
     // A new chat with a text file and a PDF: both are read, named in the bubble and under the
     // answer, and the BCB is told which read each is.
@@ -183,6 +183,32 @@ test("files the BCB reads, notes it fixes, and a thanks that ends the task", asy
       { name: "photo.bin", bytes: Uint8Array.from([0, 1, 2, 0, 9]), type: "x" },
     ]);
     assert.match(decodeURIComponent(to), /photo\.bin: The BCB can't read \.bin files yet\./);
+
+    // A long file comes in parts (LNP35): the BCB gets part 1 and asks for another with
+    // read-on; it stays on that part, and the mark never shows.
+    const long = Array.from({ length: 3000 }, (_v, i) => `Line ${i}: the river flows on.`);
+    to = await sendFiles(base, ed, { thread: "", bcb: "yes", body: "Find the last line" }, [
+      {
+        name: "long.txt",
+        bytes: enc.encode(`${long.join("\n")}\nThe end word is pineapple.`),
+        type: "text/plain",
+      },
+    ]);
+    const longThread = /thread=([0-9a-z]{26})/.exec(to)?.[1] ?? "";
+    page = await open(base, ed, to.replace("#end", ""));
+    assert.match(page, /Their file: long.txt \(Text, \d+ words, part 1 of 8\)/);
+    const letter = /They attached a file: long.txt, \(read ([A-Z])\)/.exec(page)?.[1] ?? "";
+    assert.ok(letter !== "", "the file has a letter");
+    to = await send(base, ed, "/assistants/send", {
+      thread: longThread,
+      body: `Read on [[read-on: ${letter}, 8]]`,
+    });
+    page = await open(base, ed, to.replace("#end", ""));
+    assert.match(page, /Their file: long.txt \(Text, \d+ words, part 8 of 8\)/);
+    assert.doesNotMatch(page, /chat-assistant">[^<]*\[\[read-on/);
+    const part = await db.sql<{ part: number }[]>`
+      select part from assistants_docs where thread_id = ${longThread}`;
+    assert.equal(part[0]?.part, 7);
 
     // Yvonne still takes pictures only.
     to = await sendFiles(base, ed, { thread: "", body: "Read this" }, [

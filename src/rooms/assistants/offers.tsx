@@ -59,6 +59,8 @@ import {
   markedBy,
   readGreys,
   readsBrief,
+  readOnOf,
+  partsOf,
   ungreyRead,
   autoSwitchOn,
   setAutoSwitch,
@@ -1787,6 +1789,7 @@ export const room: Room = {
       let marks = new Set<string>();
       let changed = false;
       let switchedTo = "";
+      let partCredits = 0;
       try {
         const switching =
           where.bcb && h.personId !== null && (await autoSwitchOn(kit.db, h.personId));
@@ -1819,9 +1822,30 @@ export const room: Room = {
           }
         }
         // Peeking back (LNP33): it asked for greyed messages or reads again; they come back and
-        // it answers once more (no switching), and may grey them again in that answer.
-        const peek = where.bcb ? markedBy(r.answer, UNGREY_MARK) : null;
-        if (peek !== null && peek.numbers.length + peek.letters.length > 0 && !(await stopped())) {
+        // it answers once more (no switching), and may grey them again in that answer. Reading on
+        // (LNP35): it asked for another part of a long file; it gets it and answers once more.
+        // At most three more answers for one message.
+        for (let round = 0; where.bcb && round < 3; round++) {
+          const peek = markedBy(r.answer, UNGREY_MARK);
+          const onward = readOnOf(r.answer);
+          if (peek.numbers.length + peek.letters.length + onward.length === 0) break;
+          if (await stopped()) break;
+          if (onward.length > 0) {
+            const docs = new Map((await docsIn(kit.db, thread.id)).map((d) => [d.id, d]));
+            for (const o of onward) {
+              const d = docs.get((r.letters.get(o.letter) ?? "").slice(DOC_READ.length));
+              if (d === undefined) continue;
+              const parts = partsOf(d.words);
+              const part = Math.min(
+                parts - 1,
+                Math.max(0, o.part === null ? d.part + 1 : o.part - 1),
+              );
+              await kit.db.sql`
+                update assistants_docs set part = ${part} where id = ${d.id} and thread_id = ${thread.id}`;
+              const letters = d.words.slice(part * DOC_SENT, (part + 1) * DOC_SENT).length;
+              partCredits += Math.max(DOC_LEAST, Math.ceil(letters / 20));
+            }
+          }
           for (const n of peek.numbers) {
             const m = r.all[n - 1];
             if (m !== undefined && m.junk)
@@ -1939,7 +1963,7 @@ export const room: Room = {
         where id = ${thread.id}`;
       await kit.db.sql`
         update assistants_credits
-        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS + docCredits(docs)},
+        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS + docCredits(docs) + partCredits},
           updated_at = now()
         where holder = ${h.key}`;
       const extras = [

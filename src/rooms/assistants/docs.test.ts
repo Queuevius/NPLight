@@ -117,3 +117,98 @@ test("files it can't read say so", async () => {
   const empty = await docWords("blank.pdf", onePagePdf("BT ET"));
   assert.ok("problem" in empty);
 });
+
+// An older Word file (LNP35) with this text kept one byte a letter: a container of 512-byte
+// blocks with a block table, a list of streams, the WordDocument stream and its table stream.
+function oldWordFile(text: string): Uint8Array {
+  const b = new Uint8Array(512 + 18 * 512);
+  const view = new DataView(b.buffer);
+  const put32 = (at: number, n: number) => view.setUint32(at, n >>> 0, true);
+  const put16 = (at: number, n: number) => view.setUint16(at, n, true);
+  const block = (n: number) => 512 + n * 512;
+  put32(0, 0xe011cfd0);
+  put32(4, 0xe11ab1a1);
+  put16(0x18, 0x3e);
+  put16(0x1a, 3);
+  put16(0x1c, 0xfffe);
+  put16(0x1e, 9);
+  put16(0x20, 6);
+  put32(0x2c, 1);
+  put32(0x30, 1);
+  put32(0x38, 4096);
+  put32(0x3c, 0xfffffffe);
+  put32(0x44, 0xfffffffe);
+  for (let k = 0; k < 109; k++) put32(0x4c + k * 4, k === 0 ? 0 : 0xffffffff);
+  const fat = [0xfffffffd, 0xfffffffe];
+  for (let s = 2; s < 18; s++) fat.push(s === 9 || s === 17 ? 0xfffffffe : s + 1);
+  for (let k = 0; k < 128; k++) put32(block(0) + k * 4, fat[k] ?? 0xffffffff);
+  const entry = (n: number, name: string, type: number, start: number, size: number) => {
+    const at = block(1) + n * 128;
+    for (let k = 0; k < name.length; k++) put16(at + k * 2, name.charCodeAt(k));
+    put16(at + 0x40, (name.length + 1) * 2);
+    b[at + 0x42] = type;
+    put32(at + 0x74, start);
+    put32(at + 0x78, size);
+  };
+  entry(0, "Root Entry", 5, 0xfffffffe, 0);
+  entry(1, "WordDocument", 2, 2, 4096);
+  entry(2, "0Table", 2, 10, 4096);
+  const main = block(2);
+  put16(main, 0xa5ec);
+  put32(main + 0x4c, text.length);
+  put32(main + 0x1a2, 0);
+  put32(main + 0x1a6, 21);
+  for (let k = 0; k < text.length; k++) b[main + 2048 + k] = text.charCodeAt(k);
+  const table = block(10);
+  b[table] = 2;
+  put32(table + 1, 16);
+  put32(table + 5, 0);
+  put32(table + 9, text.length);
+  put32(table + 15, 0x40000000 | 4096);
+  return b;
+}
+
+test("an older Word file gives its paragraphs and table, without field codes", async () => {
+  const c = String.fromCharCode;
+  const text = `Rivers${c(13)}Niger${c(7)}Benue${c(7)}${c(7)}Page ${c(0x13)} PAGE ${c(0x14)}1${c(0x15)}${c(13)}`;
+  const r = await docWords("old.doc", oldWordFile(text));
+  assert.deepEqual(r, { kind: "Word (older)", words: "Rivers\nNiger\tBenue\nPage 1" });
+});
+
+test("rich text gives its words, not its tables of fonts and colors", async () => {
+  const rtf =
+    "{\\rtf1\\ansi{\\fonttbl{\\f0 Times;}}{\\colortbl;\\red0;}{\\*\\generator Pad;}" +
+    "\\pard Caf\\'e9 notes\\par Say \\u7864?ku aaro\\tab now\\par}";
+  const r = await docWords("notes.rtf", enc.encode(rtf));
+  assert.deepEqual(r, {
+    kind: "Rich text",
+    words: `Caf${String.fromCharCode(0xe9)} notes\nSay ${String.fromCharCode(0x1eb8)}ku aaro\tnow`,
+  });
+});
+
+test("slides give each slide's words in the order they're shown", async () => {
+  const slide = (words: string) =>
+    `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p><a:p><a:r><a:t>more</a:t></a:r></a:p></p:sld>`;
+  const pptx = storedZip({
+    "ppt/presentation.xml":
+      '<p:presentation><p:sldIdLst><p:sldId id="1" r:id="rId3"/><p:sldId id="2" r:id="rId2"/>' +
+      "</p:sldIdLst></p:presentation>",
+    "ppt/_rels/presentation.xml.rels":
+      '<Relationships><Relationship Id="rId2" Target="slides/slide1.xml"/>' +
+      '<Relationship Id="rId3" Target="slides/slide2.xml"/></Relationships>',
+    "ppt/slides/slide1.xml": slide("Second"),
+    "ppt/slides/slide2.xml": slide("First"),
+  });
+  assert.deepEqual(await docWords("talk.pptx", pptx), {
+    kind: "PowerPoint",
+    words: "Slide 1\nFirst\nmore\n\nSlide 2\nSecond\nmore",
+  });
+  const xml =
+    '<office:presentation><draw:page draw:name="a"><text:p>Halves</text:p>' +
+    "<presentation:notes><text:p>secret</text:p></presentation:notes></draw:page>" +
+    '<draw:page draw:name="b"><text:p>Quarters</text:p></draw:page></office:presentation>';
+  assert.deepEqual(await docWords("talk.odp", storedZip({ mimetype: "x", "content.xml": xml })), {
+    kind: "LibreOffice slides",
+    words: "Slide 1\nHalves\n\nSlide 2\nQuarters",
+  });
+});
