@@ -137,9 +137,11 @@ test("the BCB looks and works like the Nexus BCB", async () => {
     assert.match(page, />After: Boat day</);
 
     // Chat type (LNP36b): Thread, Normal, Symposium; effort with four levels.
-    page = await open(base, di, "/BCB");
+    page = await open(base, di, "/BCB?type=thread");
     assert.match(page, /id="bcb-chat-type" name="type"/);
-    assert.match(page, />Symposium Mode</);
+    assert.doesNotMatch(page, />Symposium Mode</);
+    assert.match(page, /id="bcb-thread-pick" name="of"/);
+    assert.match(page, />15 rounds</);
     assert.match(page, /name="effort" value="max"/);
     assert.match(page, /data-feedback-toggle="yes"/);
     to = await send(base, di, "/assistants/send", {

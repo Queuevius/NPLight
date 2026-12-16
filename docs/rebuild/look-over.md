@@ -1496,3 +1496,18 @@ it's writing. I just need that stop button to work."
 **Can't see / not the same yet:** Tony's own Nexus BCB isn't in his NP Light account; symposiums
 take only one person's threads (no everyone-together symposium yet); a symposium answers in one
 go, without the live view of who is talking.
+
+## LNP36c (15 Dec 2026): BCB tidy-up
+
+Tony (LNP36): "Let's remove the "Give Feedback ^" tho since we have a button for feedback now."
+"When someone chooses chat type: thread the spot below that should let you choose which thread."
+"Let's make it say that again instead of trying to explain that Max is higher than normal like
+we're doing now. Everyone already knows that, the number of calls tells you how much so, which is
+more useful."
+
+- Give Feedback opens only from the thumbs button (its folded words are hidden in the BCB).
+- The back link to Needpedia and the Symposium Mode button are gone (the site bar and New Chat
+  do those jobs).
+- Chat type Thread shows a Thread picker under it.
+- The effort menu says each level's rounds: Fast 2, Med 4, High 8, Max 15 (how many more answers
+  one message may take when the BCB peeks back or reads on).

@@ -881,8 +881,9 @@ export function effortOf(s: string): Effort {
   return s === "fast" || s === "high" || s === "max" ? s : "medium";
 }
 
+// Rounds: how many more answers one message may take when it peeks back or reads on.
 export function effortRounds(e: Effort): number {
-  return e === "fast" ? 1 : e === "max" ? 6 : 3;
+  return e === "fast" ? 2 : e === "medium" ? 4 : e === "high" ? 8 : 15;
 }
 
 // Symposium (the Nexus BCB's third chat type): Composer runs a group chat and asks fresh copies

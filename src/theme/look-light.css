@@ -7052,3 +7052,8 @@ body.bcb-dragging {
     height: 40px;
   }
 }
+
+/* LNP36c: the thumbs button opens Give Feedback, so its folded words are hidden in the BCB. */
+.bcb-app .chat-feedback summary {
+  display: none;
+}

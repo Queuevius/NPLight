@@ -1385,7 +1385,7 @@ function EffortPick() {
           <label class="eff-pick">
             <input type="radio" name="effort" value={e.name} checked={e.name === "medium"} />
             <span class="eff-box">{e.label}</span>
-            <span class="eff-says">{e.says}</span>
+            <span class="eff-says">{effortRounds(e.name)} rounds</span>
           </label>
         ))}
       </div>
@@ -1579,6 +1579,7 @@ function BcbLeft(props: {
   mode: Mode;
   threadKey: string;
   threadTitle: string;
+  threads: BcbThread[];
 }) {
   const where: Where = { inBar: false, post: "", group: "", bcb: true };
   const words = props.find.split(/\s+/).filter((w) => w.length >= 2);
@@ -1638,16 +1639,24 @@ function BcbLeft(props: {
           </button>
         </noscript>
       </form>
-      <a
-        class="bcb-newchat bcb-symp-btn"
-        href={newChatAddress(SYMP, "")}
-        title="Starts a new symposium: copies of your threads talking together"
-      >
-        Symposium Mode
-      </a>
-      <a class="bcb-goback" href="/" title="Back to Needpedia">
-        {"\u2190"} Needpedia
-      </a>
+      {props.mode === "thread" ? (
+        <form class="bcb-chattype" method="get" action="/BCB">
+          <Hidden name="type" value="thread" />
+          <label for="bcb-thread-pick">Thread:</label>
+          <select id="bcb-thread-pick" name="of" onchange="this.form.submit()">
+            {props.threads.map((t) => (
+              <option value={t.key} selected={t.key === props.threadKey}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <noscript>
+            <button class="bcb-small-btn" type="submit">
+              Go
+            </button>
+          </noscript>
+        </form>
+      ) : null}
       {props.found !== null ? (
         <>
           <div class="bcb-results-bar">
@@ -2125,6 +2134,7 @@ export const room: Room = {
               mode={mode}
               threadKey={threadKey}
               threadTitle={threadTitle}
+              threads={threadsAll}
             />
             <section class="bcb-center">
               <a
