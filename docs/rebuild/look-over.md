@@ -1465,3 +1465,34 @@ Light's BCB already did (greying, what it read, files, links, reading on, look m
 **Can't see / not the same yet:** the Nexus BCB's thread sessions (Thread chats, Normal chats,
 Symposium), effort levels, the model and web switches, the key money chip, jumping between
 handoffs, thumbs on each answer, and the boxes where threads talk to each other.
+
+## LNP36b (15 Dec 2026): Chat types, Symposium and effort in the BCB
+
+Tony (LNP36): "We still need to add the 'chat type', let's not forget symposium mode either."
+"I see the attach button and the one for sending/entering/submitting text, but I don't see the
+ratings button or the one for changing the effort level, in the new BCB yet. The resize button
+also needs to be right above those, right above the text input section. The enter button should
+be at the bottom and the menu it brings up needs to be visible on mobile and desktop, which can be
+a little challenging." "we don't need that because the AIs circle thing changes to say stop when
+it's writing. I just need that stop button to work."
+
+- Chat type (left): Thread, Normal, Symposium, plus the Symposium Mode button. Thread: the
+  left lists the picked thread's sessions; Your Threads on the right with New Thread (a name and
+  what it's about); New Chat starts the thread's next session, which gets what its earlier
+  sessions said; Task done in a session opens the thread's next session. Normal: chats tied to
+  no thread; the threads side folds away.
+- Symposium: the message goes to Composer, which asks copies of the person's threads (ASK
+  blocks); each copy answers in the group chat and may hold one side talk with another copy, then
+  reports back; at most four rounds, or Stop. The right side lists Composer and the copies that
+  talked (each opens its own part). Wrap up: each copy writes a note for its real thread; Save
+  puts the notes in each thread's newest session. Paid like any BCB answer.
+- Effort (the gauge button): Fast, Med, High (the deep AI answers), Max (deep AI, more reading
+  on and peeking back); kept on the device; its menu opens above the button on a computer and in
+  the middle of a phone's screen.
+- The typing box's buttons, top to bottom: effort, thumbs (Give Feedback, always there), clip,
+  send. The resize line sits above the box. The send arrow stays an arrow while the AI works;
+  Stop is the red stop sign on the round picture.
+
+**Can't see / not the same yet:** Tony's own Nexus BCB isn't in his NP Light account; symposiums
+take only one person's threads (no everyone-together symposium yet); a symposium answers in one
+go, without the live view of who is talking.
