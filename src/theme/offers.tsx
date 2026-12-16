@@ -516,6 +516,13 @@ function TallSendBox(props: {
   const files = props.files === true;
   return (
     <div class="send-box send-box-pictures send-box-tall" data-drop-files="yes">
+      <div
+        class="send-tall-resize"
+        data-resize-box="yes"
+        title="Drag up or down to resize the typing box"
+      >
+        {"\u283F"}
+      </div>
       <textarea
         id={props.id ?? "field-" + props.name}
         name={props.name}
@@ -544,13 +551,6 @@ function TallSendBox(props: {
         </button>
       </div>
       <span class="send-picked" data-send-picked="yes"></span>
-      <div
-        class="send-tall-resize"
-        data-resize-box="yes"
-        title="Drag up or down to resize the typing box"
-      >
-        {"\u283F"}
-      </div>
       <script src={`/browser/send-box.js?v=${STAMP}`} defer></script>
     </div>
   );

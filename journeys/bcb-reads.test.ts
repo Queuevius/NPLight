@@ -53,7 +53,9 @@ test("what the BCB read, grey notes, and peeking back", async () => {
       password: `Aa1!${randomBytes(18).toString("base64url")}`,
     });
     let page = await open(base, di, "/BCB");
-    const ids = [...page.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
+    // The three threads, in order, as Your Threads lists them (LNP36b).
+    const right = page.slice(page.indexOf(`id="bcb-right"`));
+    const ids = [...right.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
     const [interests, needpedia] = ids;
     assert.ok(interests !== undefined && needpedia !== undefined);
     const known = "01lnp31knowneedpedia000000";

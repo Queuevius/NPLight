@@ -62,7 +62,9 @@ test("everyone's BCB", async () => {
     for (const title of ["Your Interests", "What Needpedia and its tech are", "Running your own"])
       assert.ok(page.includes(title), `${title} is pinned`);
     assert.match(page, /href="\/AI">Ask Yvonne/);
-    const ids = [...page.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
+    // The three threads, in order, as Your Threads lists them (LNP36b).
+    const right = page.slice(page.indexOf(`id="bcb-right"`));
+    const ids = [...right.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
     const [interests, needpedia] = ids;
     assert.ok(interests !== undefined && needpedia !== undefined);
 

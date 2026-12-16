@@ -71,7 +71,7 @@ export const BCB_DEFAULT = [
 ].join("\n");
 
 // What each pinned thread is for, told to the AI in that thread.
-const PIN_PURPOSE: Record<Pin, string> = {
+export const PIN_PURPOSE: Record<Pin, string> = {
   interests:
     "This chat is Your Interests: it's all about this person. Get to know what they care " +
     "about, what they're working on and what they'd like help with, one question at a time. " +
@@ -781,5 +781,234 @@ export function formatted(text: string): Child[] {
     if (text[at] === "\n") at++;
   }
   out.push(...plain(text.slice(at)));
+  return out;
+}
+
+// ---- LNP36b: chat types (Thread, Normal, Symposium) and effort, as in the Nexus BCB ----
+
+// A thread: the three every BCB has (key is the pin) and ones the person started (key t- and
+// its id). A chat is a session of a thread when its pin or of_thread holds that key.
+export type BcbThread = { key: string; title: string; about: string; code: string };
+
+export const SYMP = "symp";
+
+export function codeOf(title: string, taken: Set<string>): string {
+  const base =
+    title
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "")
+      .slice(0, 12) || "THREAD";
+  let code = base;
+  for (let i = 2; taken.has(code); i++) code = `${base}${i}`;
+  taken.add(code);
+  return code;
+}
+
+export async function bcbThreads(db: Database, personId: string): Promise<BcbThread[]> {
+  const own = await db.sql<{ id: string; title: string; about: string }[]>`
+    select id, title, about from assistants_bcb_threads where person_id = ${personId} order by at`;
+  const taken = new Set<string>();
+  const built = [
+    { key: "interests", code: "INTERESTS" },
+    { key: "needpedia", code: "NEEDPEDIA" },
+    { key: "own-systems", code: "OWNSYSTEMS" },
+  ];
+  for (const b of built) taken.add(b.code);
+  return [
+    ...PINS.map((p, i) => ({
+      key: p.pin,
+      title: p.title,
+      about: PIN_PURPOSE[p.pin],
+      code: built[i]?.code ?? "THREAD",
+    })),
+    ...own.map((t) => ({
+      key: `t-${t.id}`,
+      title: t.title,
+      about:
+        t.about === "" ? `This thread is about: ${t.title}.` : `This thread is about: ${t.about}`,
+      code: codeOf(t.title, taken),
+    })),
+  ];
+}
+
+// The thread a chat belongs to ("" for a normal chat or a symposium).
+export function threadKeyOf(t: { pin: string; of_thread: string }): string {
+  return t.pin !== "" ? t.pin : t.of_thread;
+}
+
+// What a later session of a thread is told: the thread's purpose, and what was said near the end
+// of its earlier sessions (like the Nexus threads' notes carrying from session to session).
+export async function threadBrief(
+  db: Database,
+  personId: string,
+  key: string,
+  chatId: string,
+): Promise<{ purpose: string; reads: Read[] }> {
+  const all = await bcbThreads(db, personId);
+  const t = all.find((x) => x.key === key);
+  if (t === undefined) return { purpose: "", reads: [] };
+  const rows = await db.sql<{ role: string; body: string; title: string }[]>`
+    select m.role, m.body, c.title from assistants_messages m
+      inner join assistants_threads c on c.id = m.thread_id
+    where c.person_id = ${personId} and c.assistant = ${BCB} and c.id <> ${chatId}
+      and (c.pin = ${key} or c.of_thread = ${key}) and not m.junk
+    order by m.at desc, m.n desc limit 12`;
+  const reads: Read[] = [];
+  if (rows.length > 0)
+    reads.push({
+      key: `thread-${key}`,
+      title: `Earlier sessions of the thread ${t.title}`,
+      body: rows
+        .reverse()
+        .map((r) => `${r.role === "user" ? "They said" : "You said"}: ${r.body.slice(0, 700)}`)
+        .join("\n")
+        .slice(-5000),
+    });
+  return { purpose: `\n\nThis chat is a session of their thread ${t.title}. ${t.about}`, reads };
+}
+
+// Effort (the Nexus BCB's gauge button): which AI answers and how many more answers one message
+// may take when it peeks back or reads on.
+export type Effort = "fast" | "medium" | "high" | "max";
+export const EFFORTS: { name: Effort; label: string; says: string }[] = [
+  { name: "fast", label: "Fast", says: "quick AI, fewest extra reads" },
+  { name: "medium", label: "Med", says: "quick AI, deep AI when needed" },
+  { name: "high", label: "High", says: "deep AI, costs more" },
+  { name: "max", label: "Max", says: "deep AI, reads the most" },
+];
+
+export function effortOf(s: string): Effort {
+  return s === "fast" || s === "high" || s === "max" ? s : "medium";
+}
+
+export function effortRounds(e: Effort): number {
+  return e === "fast" ? 1 : e === "max" ? 6 : 3;
+}
+
+// Symposium (the Nexus BCB's third chat type): Composer runs a group chat and asks fresh copies
+// of the person's threads; a copy may start one side talk with another copy; Wrap up has each
+// copy write a note for its real thread, and Save puts the notes in those threads.
+export const SY_ASK =
+  /^[ \t]*===[ \t]*(?:ASK|TO)(?:[ \t]+THREADS?)?[ \t]*:[ \t]*([^=\n]+?)[ \t]*===[ \t]*\n([\s\S]*?)\n[ \t]*===[ \t]*END[ \t]*===/gim;
+export const SY_TALK =
+  /^[ \t]*===[ \t]*TALK WITH[ \t]*:[ \t]*([A-Za-z0-9]+)[ \t]*===[ \t]*\n([\s\S]*?)\n[ \t]*===[ \t]*END[ \t]*===/im;
+export const TALK_DONE = /^[ \t]*===[ \t]*TALK DONE[ \t]*===[ \t]*$/im;
+export const SY_ROUNDS = 4;
+export const SY_TALK_TURNS = 4;
+
+export const COMPOSER = "Composer";
+export const NOTES_WHO = "notes";
+export const NOTE_WHO = "note";
+
+function threadList(all: BcbThread[]): string {
+  return all.map((t) => `${t.code} (${t.title})`).join(", ");
+}
+
+export function composerSystem(all: BcbThread[]): string {
+  return [
+    "You are Composer, the coordinator of a symposium: a side quest where fresh copies of this",
+    "person's BCB threads talk together. The person and every thread copy see the group chat.",
+    "To put a question to thread copies, write a block, each marker on its own line:",
+    "===ASK: INTERESTS, NEEDPEDIA===",
+    "The question, complete and plain.",
+    "===END===",
+    "Write ALL instead of names to ask every thread. Ask every thread that could plausibly help,",
+    "and skip ones clearly unrelated. When their answers are in, either ask follow-up questions",
+    "with new blocks, or write the person a clear, plain summary with no block: that ends the",
+    "round and waits for them. Do not ask again what was already answered.",
+    `Thread copies you can ask: ${threadList(all)}.`,
+    "",
+    ...SAFETY.slice(0, SAFETY.indexOf("")),
+  ].join("\n");
+}
+
+export function copySystem(t: BcbThread, all: BcbThread[], knows: string): string {
+  return [
+    `You are a fresh side-quest copy of this person's BCB thread ${t.title}, in a symposium.`,
+    `${t.about} Nothing here is a session of your thread. Composer, the coordinator, asks`,
+    "questions in a group chat that the person and every copy see.",
+    "Answer what you were asked from what your thread knows: plain, complete, short where you",
+    "can. If your thread has nothing useful to add, write only: Nothing to add.",
+    "If one other thread copy could fill a gap, you may start one side talk with it by adding",
+    "this block, each marker on its own line:",
+    "===TALK WITH: NEEDPEDIA===",
+    "Your question for it.",
+    "===END===",
+    `Thread copies: ${threadList(all.filter((x) => x.key !== t.key))}.`,
+    "",
+    `What your thread knows (its latest messages):\n${knows === "" ? "Nothing yet." : knows}`,
+    "",
+    ...SAFETY.slice(0, SAFETY.indexOf("")),
+  ].join("\n");
+}
+
+// What a thread copy starts from: the end of its thread's newest sessions.
+export async function threadKnows(db: Database, personId: string, key: string): Promise<string> {
+  const rows = await db.sql<{ role: string; body: string }[]>`
+    select m.role, m.body from assistants_messages m
+      inner join assistants_threads c on c.id = m.thread_id
+    where c.person_id = ${personId} and c.assistant = ${BCB}
+      and (c.pin = ${key} or c.of_thread = ${key}) and not m.junk
+    order by m.at desc, m.n desc limit 12`;
+  return rows
+    .reverse()
+    .map((r) => `${r.role === "user" ? "They said" : "You said"}: ${r.body.slice(0, 600)}`)
+    .join("\n")
+    .slice(-5000);
+}
+
+export type SyLine = { role: string; who: string; body: string };
+
+export function transcript(lines: SyLine[]): string {
+  return lines
+    .map((m) =>
+      m.role === "user"
+        ? `THE PERSON: ${m.body}`
+        : m.who === COMPOSER
+          ? `COMPOSER: ${m.body}`
+          : m.who === NOTE_WHO || m.who === NOTES_WHO
+            ? `(${m.body.slice(0, 300)})`
+            : `${m.who}: ${m.body}`,
+    )
+    .join("\n\n")
+    .slice(-24000);
+}
+
+// The questions Composer put to the copies: each thread's code with what it was asked.
+export function asksOf(answer: string, all: BcbThread[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const codes = new Set(all.map((t) => t.code));
+  for (const m of answer.matchAll(SY_ASK)) {
+    const raw = (m[1] ?? "").trim().toUpperCase();
+    const to = ["ALL", "EVERYONE", "ALL THREADS", "EVERY THREAD"].includes(raw)
+      ? [...codes]
+      : raw.split(/[,\s]+/).filter((x) => codes.has(x));
+    for (const c of to)
+      out.set(c, `${out.has(c) ? `${out.get(c) ?? ""}\n\n` : ""}${(m[2] ?? "").trim()}`);
+  }
+  return out;
+}
+
+// Composer's blocks drawn for people: "Asked NEEDPEDIA: question".
+export function shownSymp(body: string): string {
+  return body
+    .replace(SY_ASK, (_m, to: string, q: string) => `[Asked ${to.trim()}]\n${q.trim()}`)
+    .replace(
+      new RegExp(SY_TALK.source, "gim"),
+      (_m, to: string, q: string) => `[Side talk with ${to}]\n${q.trim()}`,
+    )
+    .trim();
+}
+
+// Wrap-up notes are kept as one message: a FOR line per thread, then its note.
+export function notesText(notes: Map<string, string>): string {
+  return [...notes].map(([code, note]) => `=== FOR: ${code} ===\n${note}`).join("\n\n");
+}
+
+export function notesOf(body: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const parts = body.split(/^=== FOR: ([A-Z0-9]+) ===$/m);
+  for (let i = 1; i + 1 < parts.length; i += 2)
+    out.set(parts[i] ?? "", (parts[i + 1] ?? "").trim());
   return out;
 }

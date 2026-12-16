@@ -56,7 +56,9 @@
   document.addEventListener("click", (e) => {
     const t = e.target as Element | null;
     for (const d of Array.from(
-      win.querySelectorAll<HTMLDetailsElement>(".bcb-settings[open], .bcb-conv-menu[open]"),
+      win.querySelectorAll<HTMLDetailsElement>(
+        ".bcb-settings[open], .bcb-conv-menu[open], .send-effort[open], .bcb-new-thread[open]",
+      ),
     ))
       if (t === null || !d.contains(t)) d.open = false;
   });
@@ -187,6 +189,73 @@
     );
   }
 
+  // Effort (LNP36b): the gauge shows the level picked, which is kept on this device. Its menu
+  // opens just above the button on a computer, and in the middle of a phone's screen.
+  const effort = win.querySelector<HTMLDetailsElement>("[data-effort]");
+  if (effort !== null) {
+    const EKEY = "bcb-effort";
+    const levels = ["fast", "medium", "high", "max"];
+    const labels = ["Fast", "Med", "High", "Max"];
+    const paint = (): void => {
+      const picked = effort.querySelector<HTMLInputElement>("input[name=effort]:checked");
+      const n = levels.indexOf(picked?.value ?? "medium") + 1;
+      effort
+        .querySelectorAll(".eff-gauge .eff-bar")
+        .forEach((b, i) => b.classList.toggle("on", i < n));
+      effort.querySelector("summary")?.setAttribute("title", `Effort: ${labels[n - 1] ?? "Med"}`);
+    };
+    try {
+      const kept = window.localStorage.getItem(EKEY) ?? "";
+      const box = effort.querySelector<HTMLInputElement>(`input[name=effort][value="${kept}"]`);
+      if (levels.includes(kept) && box !== null) box.checked = true;
+    } catch {
+      // Storage can be off; the level is still sent with the message.
+    }
+    paint();
+    const menu = effort.querySelector<HTMLElement>(".send-effort-menu");
+    const place = (): void => {
+      if (menu === null || !effort.open) return;
+      if (phone()) {
+        menu.style.removeProperty("right");
+        menu.style.removeProperty("bottom");
+        return;
+      }
+      const r = (effort.querySelector("summary") ?? effort).getBoundingClientRect();
+      menu.style.bottom = `${window.innerHeight - r.top + 8}px`;
+      menu.style.right = `${Math.max(window.innerWidth - r.right, 8)}px`;
+    };
+    effort.addEventListener("toggle", place);
+    window.addEventListener("resize", place);
+    effort.addEventListener("change", () => {
+      paint();
+      const picked = effort.querySelector<HTMLInputElement>("input[name=effort]:checked");
+      try {
+        window.localStorage.setItem(EKEY, picked?.value ?? "medium");
+      } catch {
+        // Not kept, but used for this message.
+      }
+      effort.open = false;
+    });
+  }
+
+  // Stop lives on the round picture of the Thinking bubble, not in the typing box (Tony, LNP36:
+  // "the AIs circle thing changes to say stop when it's writing"). The send arrow stays an arrow,
+  // and only the stop sign may press it once the message is on its way.
+  let mayStop = false;
+  const buttons = box?.querySelector<HTMLElement>(".send-tall-buttons") ?? null;
+  buttons?.addEventListener(
+    "click",
+    (e) => {
+      const arrow = (e.target as Element | null)?.closest(".send-arrow");
+      if (arrow === null || arrow === undefined) return;
+      if ((arrow as HTMLButtonElement).type === "button" && !mayStop) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true,
+  );
+
   // Sent: the message shows at once, and a Thinking bubble whose round picture stops the AI.
   const form = win.querySelector<HTMLFormElement>("form.chat-form");
   const log = win.querySelector<HTMLElement>(".chat-log");
@@ -218,13 +287,23 @@
       stop.setAttribute("aria-label", "Stop the AI");
       stop.textContent = "STOP";
       stop.addEventListener("click", () => {
+        mayStop = true;
         form.querySelector<HTMLButtonElement>(".send-arrow")?.click();
+        stop.textContent = "STOP";
         stop.disabled = true;
       });
       const waitBox = document.createElement("div");
       waitBox.className = "bcb-bubble bcb-thinking";
       waitBox.textContent = "Thinking";
       wait.append(stop, waitBox);
+      const arrow = form.querySelector<HTMLButtonElement>(".send-arrow");
+      if (arrow !== null) {
+        arrow.classList.remove("send-stop");
+        arrow.classList.add("bcb-sending");
+        arrow.textContent = "\u27A4";
+        arrow.title = "Sending";
+        arrow.setAttribute("aria-label", "Sending");
+      }
       log.insertBefore(mine, end);
       log.insertBefore(wait, end);
       wait.scrollIntoView({ block: "end" });

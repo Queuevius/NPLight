@@ -6680,7 +6680,7 @@ main:has(> .bcb-app) {
 
 .send-tall-buttons {
   position: absolute;
-  top: 4px;
+  top: 20px;
   right: 20px;
   display: flex;
   flex-direction: column;
@@ -6709,15 +6709,6 @@ main:has(> .bcb-app) {
 
 .send-tall-buttons .send-feedback {
   font-size: 11px;
-}
-
-.send-tall-buttons .send-arrow.send-stop {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: #c62828;
-  font-size: 0.55rem;
-  filter: none;
 }
 
 .send-tall-buttons > *:hover {
@@ -6810,6 +6801,253 @@ body.bcb-dragging {
   .send-tall-buttons .send-arrow,
   .send-tall-buttons .send-feedback,
   .send-tall-buttons .send-arrow.send-stop {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* LNP36b: chat type, Symposium, New Thread and effort, as in the Nexus BCB. Normal chats fold
+   the threads side away. */
+.bcb-normal .bcb-right,
+.bcb-normal .bcb-fold-right {
+  display: none;
+}
+
+.bcb-chattype {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.55rem 0.8rem 0;
+  color: var(--bcb-muted);
+  font-size: 0.82rem;
+}
+
+.bcb-chattype select {
+  flex: 1;
+  padding: 0.35rem 0.4rem;
+  border: 1px solid var(--bcb-border);
+  border-radius: 6px;
+  background: var(--bcb-surface2);
+  color: var(--bcb-text);
+  font: inherit;
+}
+
+.bcb-symp-btn {
+  font-weight: 400;
+}
+
+.bcb-right-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.bcb-new-thread {
+  position: relative;
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.bcb-new-thread summary {
+  list-style: none;
+}
+
+.bcb-new-thread summary::-webkit-details-marker {
+  display: none;
+}
+
+.bcb-new-thread form {
+  position: absolute;
+  right: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  width: 15rem;
+  margin-top: 0.3rem;
+  padding: 0.6rem;
+  border: 1px solid var(--bcb-border);
+  border-radius: 8px;
+  background: var(--bcb-surface3);
+}
+
+.bcb-new-thread input {
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--bcb-border);
+  border-radius: 6px;
+  background: var(--bcb-surface2);
+  color: var(--bcb-text);
+  font: inherit;
+}
+
+.bcb-symp-note {
+  margin: 0.2rem 0;
+  color: var(--bcb-muted);
+  font-size: 0.8rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.bcb-symp-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.4rem 0;
+  color: var(--bcb-muted);
+  font-size: 0.85rem;
+}
+
+.bcb-symp-bar form {
+  margin: 0;
+}
+
+.bcb-symp-for {
+  margin-top: 0.5rem;
+}
+
+.send-effort {
+  position: relative;
+}
+
+.send-effort summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #ffffff;
+  border-radius: 8px;
+  background: #000000;
+  cursor: pointer;
+  list-style: none;
+}
+
+.send-effort summary::-webkit-details-marker {
+  display: none;
+}
+
+.eff-gauge {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+}
+
+.eff-bar {
+  width: 4px;
+  border-radius: 1px;
+  background: #555555;
+}
+
+.eff-bar:nth-child(1) {
+  height: 6px;
+}
+
+.eff-bar:nth-child(2) {
+  height: 10px;
+}
+
+.eff-bar:nth-child(3) {
+  height: 14px;
+}
+
+.eff-bar:nth-child(4) {
+  height: 18px;
+}
+
+.eff-bar.on {
+  background: #ffffff;
+}
+
+.send-effort-menu {
+  position: fixed;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  max-width: 92vw;
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 0.3rem;
+  border: 1px solid #333333;
+  border-radius: 10px;
+  background: #1a1a1a;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+  color: #e8e8e8;
+}
+
+.eff-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.45rem;
+  border-radius: 7px;
+  font-size: 0.86rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.eff-pick:hover {
+  background: #242424;
+}
+
+.eff-pick input {
+  position: absolute;
+  opacity: 0;
+}
+
+.eff-pick:has(input:checked) {
+  background: #4f8ef7;
+  color: #ffffff;
+}
+
+.eff-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid #333333;
+  border-radius: 6px;
+  background: #242424;
+  font-weight: 600;
+}
+
+.eff-pick:has(input:checked) .eff-box {
+  border-color: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.eff-says {
+  color: #aaaaaa;
+  font-size: 0.8rem;
+}
+
+.eff-pick:has(input:checked) .eff-says {
+  color: #ffffff;
+}
+
+.send-tall-buttons .send-arrow.bcb-sending {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.send-box-tall .send-tall-resize {
+  border-top: 1px solid var(--bcb-border, #333333);
+}
+
+@media (max-width: 800px) {
+  .send-effort-menu {
+    top: 50%;
+    left: 50%;
+    max-width: calc(100vw - 24px);
+    transform: translate(-50%, -50%);
+  }
+
+  .send-effort summary {
     width: 40px;
     height: 40px;
   }

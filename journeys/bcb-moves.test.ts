@@ -55,7 +55,9 @@ test("the BCB's own moves, Stop and Give Feedback", async () => {
       password: `Aa1!${randomBytes(18).toString("base64url")}`,
     });
     let page = await open(base, cy, "/BCB");
-    const ids = [...page.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
+    // The three threads, in order, as Your Threads lists them (LNP36b).
+    const right = page.slice(page.indexOf(`id="bcb-right"`));
+    const ids = [...right.matchAll(/href="\/BCB\?thread=([0-9a-z]{26})#end"/g)].map((m) => m[1]);
     const [interests, needpedia] = ids;
     assert.ok(interests !== undefined && needpedia !== undefined);
     assert.match(page, /data-stop="\/assistants\/stop"/, "the box can stop");

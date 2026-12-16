@@ -88,6 +88,30 @@ import {
   pastFinds,
   searchChats,
   type Found,
+  COMPOSER,
+  EFFORTS,
+  NOTES_WHO,
+  NOTE_WHO,
+  SY_ROUNDS,
+  SY_TALK,
+  SY_TALK_TURNS,
+  SYMP,
+  TALK_DONE,
+  asksOf,
+  bcbThreads,
+  composerSystem,
+  copySystem,
+  effortOf,
+  effortRounds,
+  notesOf,
+  notesText,
+  shownSymp,
+  threadBrief,
+  threadKeyOf,
+  threadKnows,
+  transcript,
+  type BcbThread,
+  type Effort,
 } from "./bcb.tsx";
 import {
   TEACHER_DEFAULT,
@@ -274,6 +298,9 @@ type ThreadRow = {
   pin: string;
   // LNP36: how many messages the chat had when they said "no thanks" to Task done.
   done_no: number;
+  // LNP36b: the thread a later session belongs to, and symp for a symposium.
+  of_thread: string;
+  kind: string;
   created_at: Date;
   updated_at: Date;
 };
@@ -286,6 +313,7 @@ type MessageRow = {
   at: Date;
   junk: boolean;
   junk_note: string;
+  who: string;
 };
 
 // A holder's chats with Yvonne, or (bcb) with their BCB.
@@ -310,7 +338,7 @@ async function ownThread(db: Database, h: Holder, id: string): Promise<ThreadRow
 
 async function messagesOf(db: Database, threadId: string): Promise<MessageRow[]> {
   return db.sql<MessageRow[]>`
-    select id, role, body, ip, at, junk, junk_note from assistants_messages
+    select id, role, body, ip, at, junk, junk_note, who from assistants_messages
     where thread_id = ${threadId} order by at, n`;
 }
 
@@ -1068,8 +1096,12 @@ function Chat(props: {
   switched?: Switched | null;
   greyed?: number;
   reads?: ReadsShown | null;
+  // LNP36b: a symposium (group chat with thread copies), or the thread a new session starts in.
+  symp?: boolean;
+  of?: string;
 }) {
   const bcb = props.where.bcb;
+  const symp = props.symp === true;
   const shownOnce = new Set<string>();
   const said = (body: string) => {
     if (bcb)
@@ -1112,11 +1144,19 @@ function Chat(props: {
           {user ? "\u{1F464}" : "\u{1F535}"}
         </span>
         <div class="bcb-bubble">
-          {user ? null : <div class="bcb-name">BCB</div>}
+          {user ? null : (
+            <div class="bcb-name">
+              {m.who === "" ? "BCB" : m.who === COMPOSER ? COMPOSER : m.who}
+            </div>
+          )}
           <div class={user ? "chat-message chat-user" : "chat-message chat-assistant"}>
             <Pictures list={props.pictures.get(m.id)} label="Your picture" />
             <Files list={props.files?.get(m.id)} />
-            {user ? m.body : said(shownAnswer(m.body))}
+            {user
+              ? m.body
+              : m.who !== ""
+                ? formatted(shownSymp(m.body))
+                : said(shownAnswer(m.body))}
           </div>
           {user ? null : readList(m)}
         </div>
@@ -1124,7 +1164,11 @@ function Chat(props: {
     );
   };
   const one = (m: MessageRow) =>
-    bcb ? (
+    bcb && (m.who === NOTES_WHO || m.who === `${NOTES_WHO}-saved`) ? (
+      <SympNotes m={m} thread={props.thread?.id ?? ""} />
+    ) : bcb && m.who === NOTE_WHO ? (
+      <div class="bcb-symp-note">{m.body}</div>
+    ) : bcb ? (
       bcbOne(m)
     ) : (
       <>
@@ -1171,7 +1215,19 @@ function Chat(props: {
         </div>
       )}
       <div class="chat-log">
-        {props.messages.length === 0 && bcb ? (
+        {props.messages.length === 0 && symp ? (
+          <div class="bcb-empty">
+            <div class="bcb-empty-big" aria-hidden="true">
+              {"\u{1F3DB}"}
+            </div>
+            <p>
+              New symposium. Ask Composer anything, for example: what are my threads working
+              towards, and what should I do next? Composer brings in fresh copies of the threads
+              that can help. They talk in this group chat, and no thread changes until you save
+              their notes.
+            </p>
+          </div>
+        ) : props.messages.length === 0 && bcb ? (
           <div class="bcb-empty">
             <div class="bcb-empty-big" aria-hidden="true">
               {"\u{1F3DB}"}
@@ -1233,6 +1289,9 @@ function Chat(props: {
             </form>
           </div>
         ) : null}
+        {symp && props.thread !== null ? (
+          <SympBar messages={props.messages} thread={props.thread.id} />
+        ) : null}
         <span id="end"></span>
         <button
           class="chat-down"
@@ -1264,7 +1323,7 @@ function Chat(props: {
           <form
             class="chat-form"
             method="post"
-            action="/assistants/send"
+            action={symp ? "/assistants/symposium" : "/assistants/send"}
             enctype="multipart/form-data"
             data-stop="/assistants/stop"
             data-back={back.replace("#end", "")}
@@ -1274,29 +1333,123 @@ function Chat(props: {
             <Hidden name="post" value={props.where.post} />
             <Hidden name="group" value={props.where.group} />
             <Hidden name="bcb" value={bcb ? "yes" : ""} />
+            <Hidden name="of" value={props.of ?? ""} />
             <Hidden name="ask" value="" />
             <SendBox
-              label={bcb ? "Message your BCB" : "Message Yvonne"}
+              label={symp ? "Message Composer" : bcb ? "Message your BCB" : "Message Yvonne"}
               name="body"
               pictures="pictures"
               files={bcb}
               tall={bcb}
               extra={
-                bcb && props.thread !== null ? (
-                  <button
-                    type="button"
-                    class="send-feedback"
-                    data-feedback-toggle="yes"
-                    title="How is this chat going?"
-                  >
-                    {"\u{1F44D}\u{1F44E}"}
-                  </button>
+                bcb ? (
+                  <>
+                    <EffortPick />
+                    <button
+                      type="button"
+                      class="send-feedback"
+                      data-feedback-toggle="yes"
+                      title={
+                        props.thread === null
+                          ? "How is this chat going? (after your first message)"
+                          : "How is this chat going?"
+                      }
+                    >
+                      {"\u{1F44D}\u{1F44E}"}
+                    </button>
+                  </>
                 ) : null
               }
             />
           </form>
         </>
       )}
+    </div>
+  );
+}
+
+// Effort (LNP36b, the Nexus BCB's gauge button): four bars, more lit for more effort; its menu
+// opens above the button on a computer and in the middle of a phone's screen.
+function EffortPick() {
+  return (
+    <details class="send-effort" data-effort="yes">
+      <summary title="Effort: Med" aria-label="Effort">
+        <span class="eff-gauge" data-effort-gauge="yes">
+          {[1, 2, 3, 4].map((n) => (
+            <span class={n <= 2 ? "eff-bar on" : "eff-bar"}></span>
+          ))}
+        </span>
+      </summary>
+      <div class="send-effort-menu">
+        {EFFORTS.map((e) => (
+          <label class="eff-pick">
+            <input type="radio" name="effort" value={e.name} checked={e.name === "medium"} />
+            <span class="eff-box">{e.label}</span>
+            <span class="eff-says">{e.says}</span>
+          </label>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+// A symposium's wrap-up notes: one per thread, with Save to put them in the real threads.
+function SympNotes(props: { m: MessageRow; thread: string }) {
+  const notes = notesOf(props.m.body);
+  const saved = props.m.who !== NOTES_WHO;
+  return (
+    <div class="bcb-msg bcb-msg-ai">
+      <span class="bcb-avatar" aria-hidden="true">
+        C
+      </span>
+      <div class="bcb-bubble">
+        <div class="bcb-name">Wrap-up: notes for the real threads</div>
+        {notes.size === 0 ? (
+          <div class="chat-message chat-assistant">
+            No thread copy had anything its real thread needs.
+          </div>
+        ) : (
+          [...notes].map(([code, note]) => (
+            <div class="bcb-symp-for">
+              <b>For {code}</b>
+              <div class="chat-message chat-assistant">{formatted(note)}</div>
+            </div>
+          ))
+        )}
+        {notes.size === 0 ? null : saved ? (
+          <div class="meta">Saved to the threads.</div>
+        ) : (
+          <form method="post" action="/assistants/symposium/save">
+            <Hidden name="thread" value={props.thread} />
+            <button class="bcb-done-btn" type="submit">
+              Save these to the threads
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Under a symposium: Wrap up, once copies have talked and since the last wrap-up.
+function SympBar(props: { messages: MessageRow[]; thread: string }) {
+  const lastNotes = props.messages.map((m) => m.who).lastIndexOf(NOTES_WHO);
+  const lastSaved = props.messages.map((m) => m.who).lastIndexOf(`${NOTES_WHO}-saved`);
+  const since = props.messages.slice(Math.max(lastNotes, lastSaved) + 1);
+  const talked = since.some(
+    (m) => m.role !== "user" && m.who !== "" && m.who !== COMPOSER && !m.who.startsWith(NOTE_WHO),
+  );
+  return (
+    <div class="bcb-symp-bar">
+      <span>Waiting for you</span>
+      {talked ? (
+        <form method="post" action="/assistants/symposium/wrap">
+          <Hidden name="thread" value={props.thread} />
+          <button class="bcb-done-btn" type="submit">
+            Wrap up
+          </button>
+        </form>
+      ) : null}
     </div>
   );
 }
@@ -1407,20 +1560,40 @@ function ThreadList(props: {
 // delete it). Middle: the chat, with the settings gear and the tabs that fold each side away.
 // Right: Your Threads, the three that are always there. On a phone each side covers the screen
 // and <<Back to Chat closes it.
+type Mode = "thread" | "normal" | "symp";
+
+function modeOf(s: string): Mode | null {
+  return s === "thread" || s === "normal" || s === SYMP ? (s as Mode) : null;
+}
+
+// The address that opens a new chat of a type (a thread's next session names the thread).
+function newChatAddress(mode: Mode, key: string): string {
+  return mode === "thread" ? `/BCB?new=yes&type=thread&of=${key}` : `/BCB?new=yes&type=${mode}`;
+}
+
 function BcbLeft(props: {
-  threads: ThreadRow[];
+  chats: ThreadRow[];
   current: string | null;
   find: string;
   found: Found[] | null;
+  mode: Mode;
+  threadKey: string;
+  threadTitle: string;
 }) {
   const where: Where = { inBar: false, post: "", group: "", bcb: true };
   const words = props.find.split(/\s+/).filter((w) => w.length >= 2);
+  const label =
+    props.mode === "thread"
+      ? `Sessions of ${props.threadTitle}`
+      : props.mode === SYMP
+        ? "Symposium chats"
+        : "Normal chats";
   return (
     <aside class="bcb-left" id="bcb-left">
       <a class="bcb-back-chat" href="#end" data-back-chat="yes">
         {"<<Back to Chat"}
       </a>
-      <a class="bcb-newchat" href="/BCB?new=yes">
+      <a class="bcb-newchat" href={newChatAddress(props.mode, props.threadKey)}>
         New Chat
       </a>
       <form class="bcb-search" method="get" action="/BCB">
@@ -1446,6 +1619,32 @@ function BcbLeft(props: {
           maxlength={2000}
         />
       </form>
+      <form class="bcb-chattype" method="get" action="/BCB">
+        <label for="bcb-chat-type">Chat type:</label>
+        <select id="bcb-chat-type" name="type" onchange="this.form.submit()">
+          <option value="thread" selected={props.mode === "thread"}>
+            Thread
+          </option>
+          <option value="normal" selected={props.mode === "normal"}>
+            Normal
+          </option>
+          <option value="symp" selected={props.mode === SYMP}>
+            Symposium
+          </option>
+        </select>
+        <noscript>
+          <button class="bcb-small-btn" type="submit">
+            Go
+          </button>
+        </noscript>
+      </form>
+      <a
+        class="bcb-newchat bcb-symp-btn"
+        href={newChatAddress(SYMP, "")}
+        title="Starts a new symposium: copies of your threads talking together"
+      >
+        Symposium Mode
+      </a>
       <a class="bcb-goback" href="/" title="Back to Needpedia">
         {"\u2190"} Needpedia
       </a>
@@ -1474,40 +1673,42 @@ function BcbLeft(props: {
         </>
       ) : (
         <>
-          <div class="bcb-sessions-label">Chats</div>
+          <div class="bcb-sessions-label">{label}</div>
           <div class="bcb-conv-list">
-            {props.threads.length === 0 ? (
-              <div class="bcb-conv-empty">No chats yet. New Chat starts one.</div>
+            {props.chats.length === 0 ? (
+              <div class="bcb-conv-empty">Nothing here yet. New Chat starts one.</div>
             ) : null}
-            {props.threads.map((t) => (
+            {props.chats.map((t) => (
               <div class={t.id === props.current ? "bcb-conv active" : "bcb-conv"}>
                 <div class="bcb-conv-row">
                   <a class="bcb-conv-title" href={chatAddress(where, t.id)}>
                     {short(t.title || t.last_message || "New chat", 80)}
                   </a>
-                  <details class="bcb-conv-menu">
-                    <summary title="Rename or delete this chat" aria-label="Chat menu">
-                      {"\u22EF"}
-                    </summary>
-                    <div class="bcb-conv-menu-box">
-                      <form method="post" action={`/assistants/threads/${t.id}/rename`}>
-                        <input
-                          name="title"
-                          value={t.title}
-                          aria-label="New name for this chat"
-                          maxlength={120}
-                        />
-                        <button class="bcb-small-btn" type="submit">
-                          Rename
-                        </button>
-                      </form>
-                      <form method="post" action={`/assistants/threads/${t.id}/delete`}>
-                        <button class="bcb-small-btn" type="submit">
-                          Delete
-                        </button>
-                      </form>
-                    </div>
-                  </details>
+                  {t.pin !== "" ? null : (
+                    <details class="bcb-conv-menu">
+                      <summary title="Rename or delete this chat" aria-label="Chat menu">
+                        {"\u22EF"}
+                      </summary>
+                      <div class="bcb-conv-menu-box">
+                        <form method="post" action={`/assistants/threads/${t.id}/rename`}>
+                          <input
+                            name="title"
+                            value={t.title}
+                            aria-label="New name for this chat"
+                            maxlength={120}
+                          />
+                          <button class="bcb-small-btn" type="submit">
+                            Rename
+                          </button>
+                        </form>
+                        <form method="post" action={`/assistants/threads/${t.id}/delete`}>
+                          <button class="bcb-small-btn" type="submit">
+                            Delete
+                          </button>
+                        </form>
+                      </div>
+                    </details>
+                  )}
                 </div>
                 <a class="bcb-conv-meta" href={chatAddress(where, t.id)}>
                   {when(t.updated_at)}
@@ -1521,27 +1722,88 @@ function BcbLeft(props: {
   );
 }
 
-function BcbRight(props: { threads: ThreadRow[]; current: string | null; children?: Child }) {
+// Right: in Thread chats, Your Threads with New Thread; in a symposium, Composer and the thread
+// copies that talked (each opens its own part of the chat). Normal chats fold it away.
+function BcbRight(props: {
+  mode: Mode;
+  threads: BcbThread[];
+  newest: Map<string, ThreadRow>;
+  threadKey: string;
+  current: string | null;
+  copies: string[];
+  copy: string;
+}) {
   const where: Where = { inBar: false, post: "", group: "", bcb: true };
-  const pinned = PINS.map((p) => props.threads.find((t) => t.pin === p.pin)).filter(
-    (t): t is ThreadRow => t !== undefined,
-  );
+  if (props.mode === SYMP)
+    return (
+      <aside class="bcb-right" id="bcb-right">
+        <a class="bcb-back-chat" href="#end" data-back-chat="yes">
+          {"<<Back to Chat"}
+        </a>
+        <div class="bcb-right-head">Symposium</div>
+        <ul class="bcb-pinned">
+          <li class={props.copy === "" ? "bcb-thread active" : "bcb-thread"}>
+            <a href={props.current === null ? "#end" : chatAddress(where, props.current)}>
+              <span class="bcb-thread-name">Composer (group chat)</span>
+              <span class="bcb-conv-snip">Everything important lands here</span>
+            </a>
+          </li>
+          {props.copies.map((c) => (
+            <li class={props.copy === c ? "bcb-thread active" : "bcb-thread"}>
+              <a href={`/BCB?thread=${props.current ?? ""}&copy=${encodeURIComponent(c)}#end`}>
+                <span class="bcb-thread-name">{c}</span>
+                <span class="bcb-conv-snip">Its part of the symposium</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+        {props.copies.length === 0 ? (
+          <div class="bcb-conv-empty">Thread copies show up here as Composer brings them in.</div>
+        ) : null}
+      </aside>
+    );
   return (
     <aside class="bcb-right" id="bcb-right">
       <a class="bcb-back-chat" href="#end" data-back-chat="yes">
         {"<<Back to Chat"}
       </a>
-      <div class="bcb-right-head">Your Threads</div>
-      {props.children}
+      <div class="bcb-right-head">
+        <span>Your Threads</span>
+        <details class="bcb-new-thread">
+          <summary class="bcb-small-btn" title="Start a new thread at its first session">
+            New Thread
+          </summary>
+          <form method="post" action="/assistants/bcb-threads/new">
+            <input name="title" placeholder="Name, like Grant writing" maxlength={80} required />
+            <input name="about" placeholder="What it's about (optional)" maxlength={400} />
+            <button class="bcb-done-btn" type="submit">
+              Start thread
+            </button>
+          </form>
+        </details>
+      </div>
       <ul class="bcb-pinned">
-        {pinned.map((t) => (
-          <li class={t.id === props.current ? "bcb-thread active" : "bcb-thread"}>
-            <a href={chatAddress(where, t.id)}>
-              <span class="bcb-thread-name">{t.title}</span>
-              <span class="bcb-conv-snip">{short(t.last_message, 140)}</span>
-            </a>
-          </li>
-        ))}
+        {props.threads.map((t) => {
+          const last = props.newest.get(t.key);
+          return (
+            <li
+              class={
+                t.key === props.threadKey && props.mode === "thread"
+                  ? "bcb-thread active"
+                  : "bcb-thread"
+              }
+            >
+              <a
+                href={
+                  last === undefined ? newChatAddress("thread", t.key) : chatAddress(where, last.id)
+                }
+              >
+                <span class="bcb-thread-name">{t.title}</span>
+                <span class="bcb-conv-snip">{short(last?.last_message ?? "", 140)}</span>
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </aside>
   );
@@ -1593,7 +1855,12 @@ function framed(c: Context, title: string, body: Child) {
   );
 }
 
-async function chatParts(c: Context, kit: Kit, where: Where) {
+async function chatParts(
+  c: Context,
+  kit: Kit,
+  where: Where,
+  extras: { symp?: boolean; of?: string; copy?: string } = {},
+) {
   const h = holderOf(c);
   const fresh = c.req.query("new") === "yes";
   const asked = c.req.query("thread") ?? "";
@@ -1618,7 +1885,15 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
     if (thread === null && asked === "" && where.bcb)
       thread = await ownThread(kit.db, h, interests);
   }
-  const messages = thread === null ? [] : await messagesOf(kit.db, thread.id);
+  const allMessages = thread === null ? [] : await messagesOf(kit.db, thread.id);
+  // One thread copy's part of a symposium (LNP36b): what it said, and its side talks.
+  const copy = extras.copy ?? "";
+  const messages =
+    copy === ""
+      ? allMessages
+      : allMessages.filter(
+          (m) => m.who === copy || (m.who.startsWith("Side talk") && m.who.includes(copy)),
+        );
   const pictures = thread === null ? new Map() : await picturesIn(kit.db, thread.id);
   const files = new Map<string, Doc[]>();
   if (where.bcb && thread !== null)
@@ -1661,6 +1936,8 @@ async function chatParts(c: Context, kit: Kit, where: Where) {
       switched={switched}
       greyed={Math.min(200, Number(c.req.query("greyed") ?? "0") || 0)}
       reads={where.bcb && thread !== null ? await readsShown(kit.db, thread, h.personId) : null}
+      symp={extras.symp === true || thread?.kind === SYMP}
+      of={thread === null ? (extras.of ?? "") : ""}
     />
   );
   const autoSwitch =
@@ -1757,11 +2034,76 @@ export const room: Room = {
         return screen(c, kit, "Your BCB", body);
       }
       const where = { inBar: false, post: "", group: "", bcb: true };
-      const { h, threads, thread, chat, teacher, autoSwitch, credits, free } = await chatParts(
-        c,
-        kit,
-        where,
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/BCB", 303);
+      // Chat type (LNP36b): asked for, or the type of the chat being opened.
+      const asked = c.req.query("thread") ?? "";
+      const fresh = c.req.query("new") === "yes";
+      const typed = modeOf(c.req.query("type") ?? "");
+      const ofAsked = c.req.query("of") ?? "";
+      const threadsAll = await bcbThreads(kit.db, me);
+      const known = (k: string) => threadsAll.some((t) => t.key === k);
+      // A type picked without a chat opens that type's newest chat (a new one if none).
+      if (typed !== null && asked === "" && !fresh) {
+        const chats = await threadsOf(kit.db, holderOf(c), true);
+        const key = known(ofAsked) ? ofAsked : "interests";
+        const pick =
+          typed === SYMP
+            ? chats.find((t) => t.kind === SYMP)
+            : typed === "normal"
+              ? chats.find((t) => t.kind === "" && threadKeyOf(t) === "")
+              : chats.find((t) => threadKeyOf(t) === key);
+        return c.redirect(
+          pick === undefined ? newChatAddress(typed, key) : `/BCB?thread=${pick.id}#end`,
+          303,
+        );
+      }
+      const ofKey = known(ofAsked) ? ofAsked : "interests";
+      const copy = (c.req.query("copy") ?? "").slice(0, 120);
+      const parts = await chatParts(c, kit, where, {
+        symp: fresh && typed === SYMP,
+        of: fresh && typed === "thread" ? ofKey : "",
+        copy,
+      });
+      const { h, threads, thread, chat, teacher, autoSwitch, credits, free } = parts;
+      const mode: Mode =
+        thread !== null
+          ? thread.kind === SYMP
+            ? SYMP
+            : threadKeyOf(thread) !== ""
+              ? "thread"
+              : "normal"
+          : (typed ?? "normal");
+      const threadKey = thread !== null && threadKeyOf(thread) !== "" ? threadKeyOf(thread) : ofKey;
+      const threadTitle = threadsAll.find((t) => t.key === threadKey)?.title ?? "this thread";
+      const chats = threads.filter((t) =>
+        mode === SYMP
+          ? t.kind === SYMP
+          : mode === "thread"
+            ? threadKeyOf(t) === threadKey
+            : t.kind === "" && threadKeyOf(t) === "",
       );
+      const newest = new Map<string, ThreadRow>();
+      for (const t of threads) {
+        const k = threadKeyOf(t);
+        if (k !== "" && !newest.has(k)) newest.set(k, t);
+      }
+      const copies =
+        thread === null || thread.kind !== SYMP
+          ? []
+          : [
+              ...new Set(
+                (await messagesOf(kit.db, thread.id))
+                  .map((m) => m.who)
+                  .filter(
+                    (w) =>
+                      w !== "" &&
+                      w !== COMPOSER &&
+                      !w.startsWith(NOTE_WHO) &&
+                      !w.startsWith("Side talk"),
+                  ),
+              ),
+            ];
       const find = (c.req.query("find") ?? "").trim().slice(0, 200);
       const found =
         find === "" || h.personId === null ? null : await searchChats(kit.db, h.personId, find);
@@ -1774,12 +2116,15 @@ export const room: Room = {
       const body = (
         <>
           {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
-          <div class="bcb-app" data-bcb-app="yes">
+          <div class={mode === "normal" ? "bcb-app bcb-normal" : "bcb-app"} data-bcb-app="yes">
             <BcbLeft
-              threads={threads.filter((t) => t.pin === "")}
+              chats={chats}
               current={current}
               find={find}
               found={found}
+              mode={mode}
+              threadKey={threadKey}
+              threadTitle={threadTitle}
             />
             <section class="bcb-center">
               <a
@@ -1801,7 +2146,15 @@ export const room: Room = {
               <BcbSettings current={current} autoSwitch={autoSwitch === true} credits={left} />
               {chat}
             </section>
-            <BcbRight threads={threads} current={current} />
+            <BcbRight
+              mode={mode}
+              threads={threadsAll}
+              newest={newest}
+              threadKey={threadKey}
+              current={current}
+              copies={copies}
+              copy={copy}
+            />
           </div>
           <script src={`/browser/bcb-app.js?v=${STAMP}`} defer></script>
         </>
@@ -1908,12 +2261,22 @@ export const room: Room = {
           : h.personId !== null
             ? FOR_PEOPLE
             : FOR_VISITORS;
+      // Effort (LNP36b): which AI answers, and how many more answers one message may take.
+      const effort: Effort = effortOf(text(form, "effort"));
       if (thread === null) {
         const id = newId();
+        // A new session of a thread (LNP36b) names the thread.
+        const ofWanted = text(form, "of");
+        const of =
+          where.bcb && h.personId !== null && ofWanted !== ""
+            ? (await bcbThreads(kit.db, h.personId)).some((t) => t.key === ofWanted)
+              ? ofWanted
+              : ""
+            : "";
         await kit.db.sql`
-          insert into assistants_threads (id, person_id, visitor_id, assistant, title)
+          insert into assistants_threads (id, person_id, visitor_id, assistant, title, of_thread)
           values (${id}, ${h.personId}, ${h.visitorId}, ${kind.name},
-            ${short(checked.text, 80) || short(docs[0]?.name ?? "", 80) || "A picture"})`;
+            ${short(checked.text, 80) || short(docs[0]?.name ?? "", 80) || "A picture"}, ${of})`;
         thread = await ownThread(kit.db, h, id);
         if (thread === null) return back();
       }
@@ -1993,10 +2356,21 @@ export const room: Room = {
         others: OtherThread[],
         all: MessageRow[],
       ): Promise<Brief> => {
-        const brief =
+        // A later session of a thread (LNP36b) gets what its thread's earlier sessions said.
+        const key = threadKeyOf(t);
+        const built = key === "interests" || key === "needpedia" || key === "own-systems";
+        const base =
           h.personId === null
             ? { purpose: "", reads: [] }
-            : await bcbBrief(kit.db, h.personId, t.id, t.pin);
+            : await bcbBrief(kit.db, h.personId, t.id, built ? key : "");
+        const more =
+          h.personId === null || key === "" || t.pin !== ""
+            ? { purpose: "", reads: [] }
+            : await threadBrief(kit.db, h.personId, key, t.id);
+        const brief = {
+          purpose: base.purpose !== "" ? base.purpose : more.purpose,
+          reads: [...base.reads, ...more.reads],
+        };
         const lf = teacher === null ? null : await leapfrogRead(kit.db);
         const reads: Read[] = [];
         // Files they attached in this chat, the newest eight (LNP34).
@@ -2091,9 +2465,24 @@ export const room: Room = {
         }
         const ai = kit.ai;
         if (ai === null) return { answer: "", written: 0, cost: 0, all, letters, sent };
-        const r = await ai.reply({ system, messages, level: "quick", ...stop });
-        let out = { answer: r.text.trim(), written: r.written, cost: r.cost, all, letters, sent };
-        if (marksOf(out.answer).has("deeper") && !(await stopped())) {
+        const deepFirst = where.bcb && (effort === "high" || effort === "max");
+        const r = await ai.reply({
+          system,
+          messages,
+          level: deepFirst ? "deep" : "quick",
+          ...stop,
+        });
+        const firstWritten = deepFirst ? r.written * DEEP_COST : r.written;
+        let out = {
+          answer: r.text.trim(),
+          written: firstWritten,
+          cost: r.cost,
+          all,
+          letters,
+          sent,
+        };
+        const mayGoDeeper = !deepFirst;
+        if (mayGoDeeper && marksOf(out.answer).has("deeper") && !(await stopped())) {
           const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
           const d = await ai.reply({ system: deepSystem, messages, level: "deep", ...stop });
           out = {
@@ -2152,7 +2541,7 @@ export const room: Room = {
         // it answers once more (no switching), and may grey them again in that answer. Reading on
         // (LNP35): it asked for another part of a long file; it gets it and answers once more.
         // At most three more answers for one message.
-        for (let round = 0; where.bcb && round < 3; round++) {
+        for (let round = 0; where.bcb && round < effortRounds(effort); round++) {
           const peek = markedBy(r.answer, UNGREY_MARK);
           const onward = readOnOf(r.answer);
           if (peek.numbers.length + peek.letters.length + onward.length === 0) break;
@@ -2523,12 +2912,288 @@ export const room: Room = {
         note;
       const id = newId();
       await kit.db.sql`
-        insert into assistants_threads (id, person_id, visitor_id, assistant, title, last_message)
-        values (${id}, ${h.personId}, ${null}, ${BCB}, ${title}, ${short(opening, 250)})`;
+        insert into assistants_threads (id, person_id, visitor_id, assistant, title, last_message, of_thread)
+        values (${id}, ${h.personId}, ${null}, ${BCB}, ${title}, ${short(opening, 250)}, ${threadKeyOf(t)})`;
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
         values (${newId()}, ${id}, 'assistant', ${opening})`;
       return c.redirect(`/BCB?thread=${id}#end`, 303);
+    });
+
+    // New Thread (LNP36b, the Nexus BCB's right side): a thread of the person's own, opened at
+    // its first session.
+    router.post("/bcb-threads/new", async (c) => {
+      const form = await c.req.parseBody();
+      const personId = whoIs(c)?.personId ?? null;
+      const title = text(form, "title").replace(/\s+/g, " ").trim().slice(0, 80);
+      if (personId === null || title === "") return c.redirect("/BCB?type=thread", 303);
+      const id = newId();
+      await kit.db.sql`
+        insert into assistants_bcb_threads (id, person_id, title, about)
+        values (${id}, ${personId}, ${title}, ${text(form, "about").trim().slice(0, 400)})`;
+      return c.redirect(`/BCB?new=yes&type=thread&of=t-${id}`, 303);
+    });
+
+    // ---- Symposium (LNP36b), copied from the Nexus BCB: the person's message goes to Composer,
+    // which asks thread copies with ASK blocks; each copy answers in the group chat and may hold
+    // one side talk with another copy, then reports back. Rounds go on until Composer answers
+    // with no block (at most four), or Stop. Paid like any BCB answer.
+    type Pay = { written: number; cost: number };
+    const sympPrice = async (c: Context, h: Holder, pay: Pay): Promise<string> => {
+      if (await unlimited(kit, c)) return "";
+      const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
+      if (teacher !== null) return chargeTeacher(kit, teacher, pay.cost);
+      await kit.db.sql`
+        update assistants_credits set credits = credits - ${pay.written}, updated_at = now()
+        where holder = ${h.key}`;
+      return "";
+    };
+    const sympCanPay = async (c: Context, h: Holder): Promise<boolean> => {
+      if (kit.ai === null) return false;
+      if (await unlimited(kit, c)) return true;
+      const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
+      return (teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h)) > 0;
+    };
+    const sympSay = async (chat: string, who: string, body: string) => {
+      await kit.db.sql`
+        insert into assistants_messages (id, thread_id, role, body, who)
+        values (${newId()}, ${chat}, ${who === "" ? "user" : "assistant"}, ${body}, ${who})`;
+    };
+    const sympLines = async (chat: string) =>
+      (await messagesOf(kit.db, chat)).map((m) => ({ role: m.role, who: m.who, body: m.body }));
+
+    router.post("/symposium", async (c) => {
+      const form = await c.req.parseBody({ all: true });
+      const h = holderOf(c);
+      const personId = h.personId;
+      if (personId === null) return c.redirect("/BCB", 303);
+      let chat = await ownThread(kit.db, h, text(form, "thread"));
+      if (chat !== null && chat.kind !== SYMP) chat = null;
+      const back = (extra = "") =>
+        c.redirect(
+          chat === null
+            ? "/BCB?new=yes&type=symp"
+            : `/BCB?thread=${chat.id}${extra === "" ? "" : `&${extra}`}#end`,
+          303,
+        );
+      const words = text(form, "body").slice(0, MAX_ASK).trim();
+      if (words === "") return back();
+      const checked = await kit.doorIn.takeIn(words, "site");
+      if (!checked.ok)
+        return back(
+          checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
+        );
+      if (!(await sympCanPay(c, h)) || (await pausedUntil(kit.db, h.key)) !== null) return back();
+      if (chat === null) {
+        const id = newId();
+        await kit.db.sql`
+          insert into assistants_threads (id, person_id, visitor_id, assistant, title, kind)
+          values (${id}, ${personId}, ${null}, ${BCB}, ${short(checked.text, 80)}, ${SYMP})`;
+        chat = await ownThread(kit.db, h, id);
+        if (chat === null) return back();
+      }
+      const chatId = chat.id;
+      await sympSay(chatId, "", checked.text);
+      const effort = effortOf(text(form, "effort"));
+      const level = effort === "high" || effort === "max" ? ("deep" as const) : ("quick" as const);
+      const ask = /^[0-9a-z-]{6,40}$/.test(text(form, "ask")) ? text(form, "ask") : "";
+      const stopped = async (): Promise<boolean> => {
+        if (ask === "") return false;
+        const rows = await kit.db.sql<{ ask: string }[]>`
+          select ask from assistants_stops where ask = ${ask} and holder = ${h.key}`;
+        return rows.length > 0;
+      };
+      const cut = ask === "" ? null : new AbortController();
+      if (cut !== null) running.set(`${h.key} ${ask}`, cut);
+      const stop = cut === null ? {} : { stop: cut.signal };
+      const pay: Pay = { written: 0, cost: 0 };
+      const call = async (system: string, said: string): Promise<string> => {
+        const ai = kit.ai;
+        if (ai === null) return "";
+        const r = await ai.reply({
+          system,
+          messages: [{ role: "user", text: said }],
+          level,
+          ...stop,
+        });
+        pay.written += level === "deep" ? r.written * DEEP_COST : r.written;
+        pay.cost += r.cost;
+        return r.text.replace(MARKS, "").trim();
+      };
+      const all = await bcbThreads(kit.db, personId);
+      const byCode = new Map(all.map((t) => [t.code, t]));
+      const knows = new Map<string, string>();
+      for (const t of all) knows.set(t.code, await threadKnows(kit.db, personId, t.key));
+      const copyOf = (t: BcbThread) => copySystem(t, all, knows.get(t.code) ?? "");
+      // A side talk between two copies, then the one that started it reports back.
+      const sideTalk = async (a: BcbThread, b: BcbThread, q: string) => {
+        const turns: { who: BcbThread; text: string }[] = [{ who: a, text: q }];
+        let who = b;
+        while (turns.length < SY_TALK_TURNS && !(await stopped())) {
+          const other = who === a ? b : a;
+          const said = await call(
+            copyOf(who),
+            `A one-to-one side talk between your copy and the ${other.title} copy, inside the ` +
+              `symposium. The group chat so far:\n\n${transcript(await sympLines(chatId))}` +
+              `\n\nThe side talk so far:\n\n${turns.map((t) => `${t.who.title}: ${t.text}`).join("\n\n")}` +
+              `\n\nWrite your next message to the ${other.title} copy: plain, short where you can. ` +
+              "When the side talk has done its job, end with this line on its own: ===TALK DONE===",
+          );
+          const done = TALK_DONE.test(said);
+          turns.push({ who, text: said.replace(TALK_DONE, "").trim() || "(nothing more to add)" });
+          if (done) break;
+          who = other;
+        }
+        await sympSay(
+          chatId,
+          `Side talk: ${a.title} and ${b.title}`,
+          turns.map((t) => `${t.who.title}: ${t.text}`).join("\n\n"),
+        );
+        if (await stopped()) return;
+        const report = await call(
+          copyOf(a),
+          `Your side talk with the ${b.title} copy is over. The group chat so far:\n\n` +
+            `${transcript(await sympLines(chatId))}\n\nWrite a post for the group chat with anything ` +
+            "important from that side talk that the group does not have yet. If there is nothing, " +
+            "write only: NOTHING",
+        );
+        if (report !== "" && !report.toUpperCase().startsWith("NOTHING"))
+          await sympSay(chatId, a.title, report);
+      };
+      try {
+        for (let round = 0; round < SY_ROUNDS && !(await stopped()); round++) {
+          const said = await call(
+            composerSystem(all),
+            `THE GROUP CHAT SO FAR, oldest first:\n\n${transcript(await sympLines(chatId))}` +
+              "\n\nYour turn, Composer.",
+          );
+          if (said === "" || (await stopped())) break;
+          await sympSay(chatId, COMPOSER, said);
+          const asks = asksOf(said, all);
+          if (asks.size === 0) break;
+          const group = transcript(await sympLines(chatId));
+          await Promise.all(
+            [...asks].map(async ([code, q]) => {
+              const t = byCode.get(code);
+              if (t === undefined) return;
+              const answer = await call(
+                copyOf(t),
+                `THE GROUP CHAT SO FAR, oldest first:\n\n${group}\n\nCOMPOSER asks you:\n${q}`,
+              );
+              if (await stopped()) return;
+              const side = SY_TALK.exec(answer);
+              const post = answer.replace(new RegExp(SY_TALK.source, "gim"), "").trim();
+              if (post !== "") await sympSay(chatId, t.title, post);
+              const other = side === null ? undefined : byCode.get((side[1] ?? "").toUpperCase());
+              if (side !== null && other !== undefined && other !== t)
+                await sideTalk(t, other, (side[2] ?? "").trim());
+            }),
+          );
+        }
+      } catch {
+        await sympSay(
+          chatId,
+          NOTE_WHO,
+          "The symposium hit a problem and stopped. Please try again.",
+        );
+      } finally {
+        if (cut !== null) running.delete(`${h.key} ${ask}`);
+      }
+      if (await stopped()) await sympSay(chatId, NOTE_WHO, "Stopped by you.");
+      const note = await sympPrice(c, h, pay);
+      if (note !== "") await sympSay(chatId, NOTE_WHO, note.trim());
+      const lines = await sympLines(chatId);
+      await kit.db.sql`
+        update assistants_threads set last_message = ${short(lines[lines.length - 1]?.body ?? "", 250)},
+          updated_at = now() where id = ${chatId}`;
+      return back();
+    });
+
+    // Wrap up: each copy that talked writes the note its real thread should get.
+    router.post("/symposium/wrap", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const chat = await ownThread(kit.db, h, text(form, "thread"));
+      if (chat === null || chat.kind !== SYMP || h.personId === null)
+        return c.redirect("/BCB", 303);
+      const back = c.redirect(`/BCB?thread=${chat.id}#end`, 303);
+      if (!(await sympCanPay(c, h))) return back;
+      const personId = h.personId;
+      const all = await bcbThreads(kit.db, personId);
+      const lines = await sympLines(chat.id);
+      const talked = all.filter((t) => lines.some((m) => m.who === t.title));
+      const pay: Pay = { written: 0, cost: 0 };
+      const notes = new Map<string, string>();
+      const ai = kit.ai;
+      if (ai !== null)
+        await Promise.all(
+          talked.map(async (t) => {
+            try {
+              const r = await ai.reply({
+                system: copySystem(t, all, await threadKnows(kit.db, personId, t.key)),
+                messages: [
+                  {
+                    role: "user",
+                    text:
+                      `THE GROUP CHAT, oldest first:\n\n${transcript(lines)}\n\nThe person is ` +
+                      `wrapping up this symposium. Write the note your real ${t.title} thread should ` +
+                      "get: what came out of this symposium that matters to it (decisions, ideas, " +
+                      "things to check), complete and plain, since that thread never saw this chat. " +
+                      "If nothing here matters to it, write only: NOTHING",
+                  },
+                ],
+                level: "quick",
+              });
+              pay.written += r.written;
+              pay.cost += r.cost;
+              const note = r.text.replace(MARKS, "").trim();
+              if (note !== "" && !note.toUpperCase().startsWith("NOTHING")) notes.set(t.code, note);
+            } catch {
+              // A copy that can't answer just leaves no note.
+            }
+          }),
+        );
+      await sympSay(chat.id, NOTES_WHO, notesText(notes));
+      await sympPrice(c, h, pay);
+      return back;
+    });
+
+    // Save: each note goes into its real thread's newest session (a first one if it has none).
+    router.post("/symposium/save", async (c) => {
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const chat = await ownThread(kit.db, h, text(form, "thread"));
+      if (chat === null || chat.kind !== SYMP || h.personId === null)
+        return c.redirect("/BCB", 303);
+      const rows = await kit.db.sql<{ id: string; body: string }[]>`
+        select id, body from assistants_messages where thread_id = ${chat.id} and who = ${NOTES_WHO}
+        order by at desc, n desc limit 1`;
+      const row = rows[0];
+      if (row !== undefined) {
+        const all = await bcbThreads(kit.db, h.personId);
+        const chats = await threadsOf(kit.db, h, true);
+        for (const [code, note] of notesOf(row.body)) {
+          const t = all.find((x) => x.code === code);
+          if (t === undefined) continue;
+          let into = chats.find((x) => threadKeyOf(x) === t.key)?.id;
+          if (into === undefined) {
+            into = newId();
+            await kit.db.sql`
+              insert into assistants_threads (id, person_id, visitor_id, assistant, title, of_thread)
+              values (${into}, ${h.personId}, ${null}, ${BCB}, ${t.title}, ${t.key})`;
+          }
+          const words = `From a symposium ("${chat.title}"):\n\n${note}`;
+          await kit.db.sql`
+            insert into assistants_messages (id, thread_id, role, body)
+            values (${newId()}, ${into}, 'assistant', ${words})`;
+          await kit.db.sql`
+            update assistants_threads set last_message = ${short(words, 250)}, updated_at = now()
+            where id = ${into}`;
+        }
+        await kit.db.sql`
+          update assistants_messages set who = ${`${NOTES_WHO}-saved`} where id = ${row.id}`;
+      }
+      return c.redirect(`/BCB?thread=${chat.id}#end`, 303);
     });
 
     // "no thanks" under Task done: not offered again for ten more messages.
