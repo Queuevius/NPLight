@@ -1,7 +1,15 @@
 // Tests for receptionists (LNP38): what's kept out of what it's told, its marks, today's allowance.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { RECEPTION_DAILY, hidden, leftToday, marksIn, receptionSystem } from "./reception.tsx";
+import {
+  RECEPTION_DAILY,
+  hidden,
+  leftToday,
+  marksIn,
+  readsIn,
+  receptionSystem,
+  sheetLinks,
+} from "./reception.tsx";
 
 test("passwords, keys and long codes never reach a receptionist", () => {
   const out = hidden(
@@ -35,4 +43,17 @@ test("people are told when today's free questions run low, and when they're gone
   assert.equal(leftToday(0), "");
   assert.match(leftToday(RECEPTION_DAILY - 10), /running low/);
   assert.match(leftToday(RECEPTION_DAILY), /all of today/);
+});
+
+test("it asks to read posts and links by number or address, at most four at once", () => {
+  assert.deepEqual(readsIn("[[read: P2]]\n[[ read : L1 ]]\n[[read: P2]]"), ["P2", "L1"]);
+  assert.equal(readsIn("[[read: P1]][[read: P2]][[read: P3]][[read: P4]][[read: P5]]").length, 4);
+  assert.deepEqual(sheetLinks("See https://a.test/x, and https://b.test/y."), [
+    "https://a.test/x",
+    "https://b.test/y",
+  ]);
+  assert.match(
+    receptionSystem("Ana", "", "Bo", "", false, "Their public posts: none yet."),
+    /none yet/,
+  );
 });

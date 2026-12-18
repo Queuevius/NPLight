@@ -363,6 +363,26 @@ export const NOTICE_ROWS: Row[] = [
   { kind: "mod-aid", group: "Groups", label: "Your group's mod aid has an update for you" },
   { kind: "gig-accepted", group: "Time Bank", label: "Someone accepts your gig" },
   { kind: "gig-awarded", group: "Time Bank", label: "Someone awards you time credit" },
+  {
+    kind: "receptionist-message",
+    group: "Your receptionist",
+    label: "It takes a message for you",
+  },
+  {
+    kind: "receptionist-suspicious",
+    group: "Your receptionist",
+    label: "It turns down a question that looks suspicious",
+  },
+  {
+    kind: "receptionist-new",
+    group: "Your receptionist",
+    label: "Someone new starts asking it",
+  },
+  {
+    kind: "receptionist-flood",
+    group: "Your receptionist",
+    label: "It gets a flood of questions (30 or more in an hour)",
+  },
 ];
 
 export const HOW = ["off", "bell", "instant", "daily"] as const;
@@ -408,6 +428,23 @@ export async function howFor(db: Database, personId: string, kind: string): Prom
     select how from notifications_choices where person_id = ${personId} and kind = ${kind}
   `;
   return rows[0]?.how ?? "bell";
+}
+
+// Sets how this person hears about one kind of notice (the receptionist page saves its own rows
+// here, LNP39, so Settings and that page show the same choice).
+export async function setHow(
+  db: Database,
+  personId: string,
+  kind: string,
+  how: How,
+): Promise<void> {
+  const row = NOTICE_ROWS.find((r) => r.kind === kind);
+  if (row === undefined) return;
+  const kept = how === "off" && row.noOff === true ? "bell" : how;
+  await db.sql`delete from notifications_choices where person_id = ${personId} and kind = ${kind}`;
+  await db.sql`
+    insert into notifications_choices (person_id, kind, how) values (${personId}, ${kind}, ${kept})
+  `;
 }
 
 // Puts a notice in line for an email: right away, or in the person's daily email.

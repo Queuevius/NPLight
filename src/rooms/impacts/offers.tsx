@@ -63,6 +63,17 @@ function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1).toLowerCase();
 }
 
+// A person's impacts for their receptionist (LNP39): badge and what it was for, oldest first.
+export async function impactsOf(
+  db: Database,
+  personId: string,
+): Promise<{ badge: string; description: string; at: Date }[]> {
+  return db.sql<{ badge: string; description: string; at: Date }[]>`
+    select badge, description, at from impacts_items where person_id = ${personId}
+    order by at, id limit 60
+  `;
+}
+
 export const room: Room = {
   key: "impacts",
   mount(router, kit) {

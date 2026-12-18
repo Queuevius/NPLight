@@ -8,7 +8,7 @@
 import type { Context } from "hono";
 import type { Kit, Reading, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { actorOf, allowed } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { writingSince } from "../posts/offers.tsx";
@@ -77,6 +77,9 @@ export const KINDS: Record<string, string> = {
   "space-full":
     "A person's own space (the pages and files their BCB makes) is full, or all spaces together " +
     "are: they were told to contact Tony for more.",
+  receptionist:
+    "Your receptionist: it took a message, turned down a suspicious question, someone new " +
+    "asked it, or it got a flood of questions (the ones you picked on your receptionist page).",
   "ai-check-failing": "The AI check could not reach the AI three times in a row.",
   "ai-check-behind": "More new writing than the AI check's hourly limit; it catches up later.",
   "old-site-visitors": "The old site has visitors.",
@@ -593,10 +596,55 @@ export async function checkWriting(kit: Kit): Promise<void> {
   }
 }
 
-async function events(db: Database, after: number, limit: number): Promise<Event[]> {
-  return db.sql<Event[]>`
-    select n::text as n, at, kind, level, people, said, detail, link from phone_alerts_events
-    where n > ${after} order by n desc limit ${limit}
+// The site-wide alerts (the master admin's), or one person's own when personId is given.
+async function events(
+  db: Database,
+  after: number,
+  limit: number,
+  personId: string | null = null,
+): Promise<Event[]> {
+  return personId === null
+    ? db.sql<Event[]>`
+        select n::text as n, at, kind, level, people, said, detail, link from phone_alerts_events
+        where n > ${after} and person_id is null order by n desc limit ${limit}
+      `
+    : db.sql<Event[]>`
+        select n::text as n, at, kind, level, people, said, detail, link from phone_alerts_events
+        where n > ${after} and person_id = ${personId} order by n desc limit ${limit}
+      `;
+}
+
+// One person's own key for reading only their own alerts (LNP39), made the first time.
+export async function ownFeedKey(db: Database, personId: string): Promise<string> {
+  const had = await db.sql<{ key: string }[]>`
+    select key from phone_alerts_keys where person_id = ${personId}`;
+  if (had[0] !== undefined) return had[0].key;
+  const key = newId() + newId();
+  await db.sql`
+    insert into phone_alerts_keys (person_id, key) values (${personId}, ${key})
+    on conflict do nothing`;
+  return ownFeedKey(db, personId);
+}
+
+async function ownerOfKey(db: Database, key: string): Promise<string | null> {
+  if (key === "") return null;
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from phone_alerts_keys where key = ${key}`;
+  return rows[0]?.person_id ?? null;
+}
+
+// An alert for one person. A master admin's goes on the site-wide list their phone app reads.
+async function personAlert(
+  db: Database,
+  personId: string,
+  kind: string,
+  said: string,
+  link: string,
+): Promise<void> {
+  const own = (await levelOf(db, personId)) === "master_admin" ? null : personId;
+  await db.sql`
+    insert into phone_alerts_events (kind, level, people, said, link, person_id)
+    values (${kind}, 0, 0, ${said}, ${link}, ${own})
   `;
 }
 
@@ -790,6 +838,20 @@ export const room: Room = {
       });
     });
 
+    // Receptionists (LNP39): an alert their person chose to get on their phone.
+    kit.events.on("assistants.receptionist-alert", async (event) => {
+      const who = typeof event.actor.personId === "string" ? event.actor.personId : "";
+      if (who === "") return;
+      const link = String(event.data["link"] ?? "");
+      await personAlert(
+        kit.db,
+        who,
+        "receptionist",
+        String(event.data["said"] ?? "Your receptionist").slice(0, 400),
+        link.startsWith("/") ? link : "",
+      );
+    });
+
     router.get("/", (c) => c.redirect("/phone-alerts/activity"));
 
     // The master admin Activity page (old-style address /master_admin/activity).
@@ -799,13 +861,32 @@ export const room: Room = {
       return activityPage(c, kit);
     });
 
+    // A signed-in person's own alerts address (LNP39), for the phone app to read their alerts.
+    router.get("/my-key", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.json({ signedIn: false }, 403);
+      const key = await ownFeedKey(kit.db, actor.personId);
+      return c.json({ signedIn: true, key, feed: `${kit.home}/phone-alerts/feed?key=${key}` });
+    });
+
     // The alerts as data, for the phone app, with the feed key.
     router.get("/feed", async (c) => {
-      if ((c.req.query("key") ?? "") !== (await feedKey(kit.db))) return c.text("wrong key", 403);
+      const key = c.req.query("key") ?? "";
       const after = Number(c.req.query("after") ?? "0");
+      const from = Number.isFinite(after) && after > 0 ? after : 0;
+      // A person's own key: only their own alerts (LNP39).
+      if (key !== (await feedKey(kit.db))) {
+        const own = await ownerOfKey(kit.db, key);
+        if (own === null) return c.text("wrong key", 403);
+        const mine = await events(kit.db, from, 50, own);
+        return c.json({
+          kinds: { receptionist: KINDS["receptionist"] ?? "" },
+          alerts: mine.reverse().map((e) => ({ ...e, n: Number(e.n) })),
+        });
+      }
       const r = kit.activity.now();
       const old = await oldSite(kit.db);
-      const list = await events(kit.db, Number.isFinite(after) && after > 0 ? after : 0, 50);
+      const list = await events(kit.db, from, 50);
       return c.json({
         now: { ...r, level: levelFor(r.people) },
         oldSite: { people: old.people, robots: old.robots, at: old.at },

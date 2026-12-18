@@ -12,7 +12,7 @@ import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import type { AiMessage, AiPicture } from "../../core/adapters/offers.ts";
-import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, levelOf, type Actor } from "../../core/permissions/offers.ts";
 import {
   BlockedWord,
   Button,
@@ -143,6 +143,8 @@ import {
   markNotesSeen,
   ownerChats,
   ownerNotes,
+  alertChoices,
+  saveAlerts,
   receptionHow,
   receptionButton,
   receptionOf,
@@ -3081,6 +3083,8 @@ export const room: Room = {
           saved={c.req.query("saved") === "yes"}
           tried={tried === null ? [] : await chatMessages(kit.db, tried.id)}
           note={(c.req.query("note") ?? "").slice(0, 300)}
+          alerts={await alertChoices(kit.db, me)}
+          phoneOk={(await levelOf(kit.db, me)) === "master_admin"}
         />
       );
       await markNotesSeen(kit.db, me);
@@ -3091,6 +3095,7 @@ export const room: Room = {
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const form = await c.req.parseBody();
       await saveReception(kit.db, me, text(form, "on") === "yes", text(form, "sheet"));
+      await saveAlerts(kit.db, me, form);
       return c.redirect("/receptionist?saved=yes", 303);
     });
     // Trying it (LNP38): the owner asks their own receptionist; nothing is passed on.
@@ -3141,6 +3146,7 @@ export const room: Room = {
           owner={owner.name}
           handle={handle}
           on={r.on}
+          paused={r.stoppedWhy !== ""}
           messages={chat === null ? [] : await chatMessages(kit.db, chat.id)}
           signedIn={h.personId !== null}
           note={(c.req.query("note") ?? "").slice(0, 300)}

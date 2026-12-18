@@ -2808,6 +2808,46 @@ export async function writingSince(db: Database, after: Date): Promise<NewWritin
   ].sort((a, b) => a.at.getTime() - b.at.getTime());
 }
 
+// A person's public posts for their receptionist (LNP39): their wiki, wall and other posts that
+// anyone may see, and Social media posts others put on their Wall. Newest first, as plain text.
+export type PublicPost = {
+  number: string;
+  type: PostType;
+  title: string;
+  text: string;
+  byThem: boolean;
+  writerId: string;
+  at: Date;
+};
+
+export async function publicPostsOf(
+  db: Database,
+  personId: string,
+  most = 60,
+): Promise<PublicPost[]> {
+  const rows = await db.sql<Row[]>`
+    select p.* from posts_posts p
+    where (p.owner_id = ${personId} or (p.posted_to = ${personId} and p.post_type = 'social'))
+      and p.deleted_at is null and p.post_type <> 'layer'
+      and ${seeable(db, { me: "", admin: false })}
+    order by p.updated_at desc limit ${most}
+  `;
+  return rows.map((r) => {
+    const post = fromRow(r);
+    return {
+      number: post.number,
+      type: post.type,
+      title: post.title,
+      text: textOf(post.body)
+        .replace(/\n{3,}/g, "\n\n")
+        .trim(),
+      byThem: post.ownerId === personId,
+      writerId: post.ownerId,
+      at: post.updatedAt,
+    };
+  });
+}
+
 // One comment that is still there, for the admins' Flags page, or null.
 export async function commentById(
   db: Database,
