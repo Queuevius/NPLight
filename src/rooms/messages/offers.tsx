@@ -17,6 +17,7 @@ import {
   screen,
 } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
+import { receptionButton } from "../assistants/offers.tsx";
 
 const PER_PAGE = 12;
 const MAX_MESSAGE = 5000;
@@ -236,6 +237,8 @@ export async function profileSidebar(
   const u = uuid === "" ? "" : `?uuid=${uuid}`;
   const friends = (await friendIds(db, personId)).length;
   const asks = mine ? await waitingCount(db, personId) : 0;
+  // Their receptionist (LNP38): yours to set up, or someone else's to ask when it's on.
+  const reception = await receptionButton(db, viewerId, personId);
   const soon = "Not on NP Light yet";
   const item = (icon: string, label: string, href?: string, count?: number) =>
     href === undefined ? (
@@ -298,6 +301,7 @@ export async function profileSidebar(
             {item("bi-person-check", "All Friends", `/friends${u}`, friends)}
             {mine ? item("bi-person-plus", "Requests", `/friend_request${u}`, asks) : null}
           </details>
+          {reception === null ? null : item("bi-chat-dots", "Receptionist", reception)}
           {item("bi-award", "Impacts", `/impacts${u}`)}
           {item("bi-images", "Pictures", `/pictures${u}`)}
           {item("bi-info-circle", "About", `/about${u}`)}

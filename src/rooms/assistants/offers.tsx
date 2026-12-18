@@ -144,6 +144,7 @@ import {
   ownerChats,
   ownerNotes,
   receptionHow,
+  receptionButton,
   receptionOf,
   saveReception,
   usedToday,
@@ -1728,10 +1729,10 @@ function BcbLeft(props: {
       </a>
       <a
         class="bcb-space-open"
-        href="/BCB/receptionist"
+        href="/receptionist"
         title="Who asked your receptionist, and messages it took for you"
       >
-        Your receptionist
+        Receptionist
       </a>
       {props.found !== null ? (
         <>
@@ -2043,6 +2044,8 @@ async function postContext(kit: Kit, c: Context, number: string): Promise<string
   );
 }
 
+export { receptionButton };
+
 export const room: Room = {
   key: "assistants",
   mount(router, kit) {
@@ -2278,7 +2281,7 @@ export const room: Room = {
             <p class="chat-own-links">
               <a href="/BCB">Your BCB</a>
               {" \u00B7 "}
-              <a href="/BCB/receptionist">Your receptionist</a> (who asked it, and messages for you)
+              <a href="/receptionist">Receptionist</a>
             </p>
           )}
           <div class="chatbot chat-page">
@@ -3068,6 +3071,7 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const notes = await ownerNotes(kit.db, me);
+      const tried = await askerChat(kit.db, me, `p${me}`);
       const body = (
         <ReceptionSetup
           r={await receptionOf(kit.db, me)}
@@ -3075,28 +3079,52 @@ export const room: Room = {
           notes={notes}
           chats={await ownerChats(kit.db, me)}
           saved={c.req.query("saved") === "yes"}
+          tried={tried === null ? [] : await chatMessages(kit.db, tried.id)}
+          note={(c.req.query("note") ?? "").slice(0, 300)}
         />
       );
       await markNotesSeen(kit.db, me);
-      return screen(c, kit, "Your receptionist", body);
+      return screen(c, kit, "Receptionist", body);
     });
     router.post("/receptionist", async (c) => {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const form = await c.req.parseBody();
       await saveReception(kit.db, me, text(form, "on") === "yes", text(form, "sheet"));
-      return c.redirect("/BCB/receptionist?saved=yes", 303);
+      return c.redirect("/receptionist?saved=yes", 303);
+    });
+    // Trying it (LNP38): the owner asks their own receptionist; nothing is passed on.
+    router.post("/receptionist/try", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const res = await ask(kit, {
+        ownerId: me,
+        asker: `p${me}`,
+        askerPerson: me,
+        askerName: (await nameOf(kit.db, me)) ?? "",
+        ip: c.req.header("cf-connecting-ip") ?? "",
+        words: text(form, "body"),
+        free: await unlimited(kit, c),
+        testing: true,
+      });
+      return c.redirect(
+        res.ok || res.why === ""
+          ? "/receptionist#end"
+          : `/receptionist?note=${encodeURIComponent(res.why)}`,
+        303,
+      );
     });
     router.get("/receptionist/chats/:id", async (c) => {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const chat = await chatById(kit.db, c.req.param("id"));
-      if (chat === null || chat.owner_id !== me) return c.redirect("/BCB/receptionist", 302);
+      if (chat === null || chat.owner_id !== me) return c.redirect("/receptionist", 302);
       const owner = (await nameOf(kit.db, me)) ?? "";
       const body = (
         <OwnerChatPage chat={chat} messages={await chatMessages(kit.db, chat.id)} owner={owner} />
       );
-      return screen(c, kit, "Your receptionist", body);
+      return screen(c, kit, "Receptionist", body);
     });
     // The page people ask at, /ask/THEIR_NAME: their own conversation with it.
     router.get("/ask/:handle", async (c) => {
@@ -3114,7 +3142,6 @@ export const room: Room = {
           handle={handle}
           on={r.on}
           messages={chat === null ? [] : await chatMessages(kit.db, chat.id)}
-          named={chat !== null && chat.asker_name !== ""}
           signedIn={h.personId !== null}
           note={(c.req.query("note") ?? "").slice(0, 300)}
           left={leftToday(used)}
@@ -3129,13 +3156,14 @@ export const room: Room = {
       if (owner === null) return c.notFound();
       const form = await c.req.parseBody();
       const h = holderOf(c);
+      // Only people signed in can ask (Tony, LNP38).
+      if (h.personId === null) return c.redirect(`/ask/${handle}`, 303);
       const free = await unlimited(kit, c);
-      const signedName = h.personId === null ? null : await nameOf(kit.db, h.personId);
       const res = await ask(kit, {
         ownerId: owner.personId,
         asker: h.key,
         askerPerson: h.personId,
-        askerName: signedName ?? text(form, "asker"),
+        askerName: (await nameOf(kit.db, h.personId)) ?? "",
         ip: c.req.header("cf-connecting-ip") ?? "",
         words: text(form, "body"),
         free,

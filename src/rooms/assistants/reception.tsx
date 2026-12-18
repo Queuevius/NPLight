@@ -10,7 +10,7 @@ import type { Kit } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import type { AiMessage } from "../../core/adapters/offers.ts";
-import { SendBox, TextArea, Check, Button } from "../../theme/offers.tsx";
+import { SendBox, TextArea, Button } from "../../theme/offers.tsx";
 import { fediverseName, nameOf } from "../accounts/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 import { BCB } from "./bcb.tsx";
@@ -135,7 +135,8 @@ export async function ownerChats(db: Database, ownerId: string): Promise<OwnerCh
       (select m.body from assistants_reception_messages m where m.chat_id = c.id and m.role = 'user'
         order by m.created_at desc limit 1) as last,
       (select count(*)::text from assistants_reception_messages m where m.chat_id = c.id) as count
-    from assistants_reception_chats c where c.owner_id = ${ownerId}
+    from assistants_reception_chats c
+    where c.owner_id = ${ownerId} and c.asker <> ${`p${ownerId}`}
     order by c.updated_at desc limit 100`;
   return rows.map((r) => ({ ...r, last: r.last ?? "", count: Number(r.count) }));
 }
@@ -239,6 +240,7 @@ export function receptionSystem(
   sheet: string,
   asker: string,
   knows: string,
+  testing = false,
 ): string {
   return [
     `You are ${owner}'s receptionist on Needpedia: the outward part of ${owner}'s BCB (their own`,
@@ -264,7 +266,15 @@ export function receptionSystem(
     "  and how to reach them if they said]]. Then tell them you've passed it on. If they want a",
     "  reply, ask how to reach them first.",
     "",
-    `The person asking: ${asker}.`,
+    "About yourself, if asked: you're the receptionist part of the BCB harness. Each person on",
+    "Needpedia can have one; it's off until they turn it on at needpedia.org/receptionist and write",
+    "an instruction sheet. Only people signed in to Needpedia can ask; they find it with the",
+    "Receptionist button on a person's page. The person sees every conversation you have.",
+    "",
+    testing
+      ? `The person asking is ${owner} themself, testing you: answer exactly as you would anyone ` +
+        "else (keep the safety rules), and explain how you work if they ask."
+      : `The person asking: ${asker}.`,
     "",
     `${owner}'s instruction sheet:`,
     sheet.trim() === ""
@@ -308,10 +318,12 @@ export async function ask(
     ip: string;
     words: string;
     free: boolean;
+    testing?: boolean;
   },
 ): Promise<AskResult> {
+  const testing = p.testing === true;
   const r = await receptionOf(kit.db, p.ownerId);
-  if (!r.on) return { ok: false, why: "This receptionist is off." };
+  if (!r.on && !testing) return { ok: false, why: "This receptionist is off." };
   const words = p.words.trim().slice(0, ASK_MOST);
   if (words === "") return { ok: false, why: "" };
   if (!p.free && (await usedToday(kit.db, p.asker)) >= RECEPTION_DAILY)
@@ -335,9 +347,9 @@ export async function ask(
   }));
   const who =
     p.askerName.trim() === ""
-      ? "someone who didn't give a name"
-      : `${p.askerName.trim().slice(0, NAME_MOST)} (the name they gave)`;
-  const system = receptionSystem(owner, r.sheet, who, await bcbKnows(kit.db, p.ownerId));
+      ? "someone signed in to Needpedia"
+      : `${p.askerName.trim().slice(0, NAME_MOST)} (their name on Needpedia)`;
+  const system = receptionSystem(owner, r.sheet, who, await bcbKnows(kit.db, p.ownerId), testing);
   let text = "";
   let written = 0;
   let cost = 0;
@@ -352,11 +364,22 @@ export async function ask(
   const m = marksIn(text);
   if (m.shown === "" && m.messages.length === 0 && m.warnings.length === 0)
     return { ok: false, why: "The receptionist didn't answer. Please try again." };
-  const shown =
+  const base =
     m.shown !== "" ? m.shown : m.messages.length > 0 ? `I've passed that on to ${owner}.` : "";
+  // Testing: nothing is passed on; the answer says what would have been.
+  const shown = !testing
+    ? base
+    : [
+        base,
+        ...m.messages.map((x) => `(Test: this would reach you as a message: ${x})`),
+        ...m.warnings.map((x) => `(Test: this would reach you as a suspicious question: ${x})`),
+      ]
+        .filter((x) => x !== "")
+        .join("\n\n");
   await addMessage(kit.db, id, "assistant", shown === "" ? "I can't help with that one." : shown);
   await addUse(kit.db, p.asker, written, cost);
   const link = `/assistants/receptionist/chats/${id}`;
+  if (testing) return { ok: true };
   for (const body of m.messages) {
     await kit.db.sql`
       insert into assistants_reception_notes (id, owner_id, chat_id, kind, body)
@@ -413,78 +436,114 @@ const SHEET_HINT =
   "work email. Don't talk about my family or my day job. Take messages from anyone who wants " +
   "to help or work together.";
 
-// The owner's page: on or off, the instruction sheet, messages taken, and every conversation.
+// The owner's page: on or off, the instruction sheet, a chat to try it, messages taken, and
+// every conversation. Each part folds.
 export function ReceptionSetup(props: {
   r: Reception;
   address: string | null;
   notes: ReceptionNote[];
   chats: OwnerChat[];
   saved: boolean;
+  tried: ReceptionMessage[];
+  note: string;
 }) {
   return (
     <div class="reception-page">
-      <h1>Your receptionist</h1>
+      <h1>Receptionist</h1>
       <p>
-        Your receptionist is the part of your BCB other people can talk to. Anyone with its link, on
-        any Needpedia or anywhere else, can ask it about you and your work, and leave you a message.
-        It reads your whole BCB but is told to keep anything sensitive to itself, and it follows
-        your instruction sheet below. An AI can still slip, so please keep sensitive things out of
-        your BCB. You see every conversation it has.
+        Needpedia is a place for people to share ideas and collaborate, and to help with that we
+        offer everyone a chance to have their own receptionist. /impact is the place to see what
+        people have accomplished through Needpedia, /receptionist lets them ask questions.
+      </p>
+      <p>
+        Your receptionist is the part of your BCB harness other people can talk to. People signed in
+        to Needpedia can ask it about you and your work, and leave you a message, with the
+        Receptionist button on your page. It reads your whole BCB but is told to keep anything
+        sensitive to itself, and it follows your instruction sheet below. An AI can still slip, so
+        please keep sensitive things out of your BCB. You see every conversation it has.
       </p>
       {props.saved ? <p class="notice">Saved.</p> : null}
+      {props.note === "" ? null : <p class="notice">{props.note}</p>}
       <form method="post" action="/assistants/receptionist" class="reception-form">
-        <Check label="Turn my receptionist on" name="on" checked={props.r.on} />
-        <TextArea
-          label="Your instruction sheet: what it may share, what it shouldn't, and anything else it should know"
-          name="sheet"
-          value={props.r.sheet}
-          big
-        />
-        <p class="meta">{SHEET_HINT}</p>
+        <label class="reception-switch">
+          <input type="checkbox" name="on" value="yes" checked={props.r.on} />
+          <span class="reception-slider" aria-hidden="true"></span>
+          <span class="reception-switch-label">Activate My Receptionist</span>
+        </label>
+        <details class="reception-part" open>
+          <summary>Instruction sheet</summary>
+          <TextArea
+            label="What it may share, what it shouldn't, and anything else it should know"
+            name="sheet"
+            value={props.r.sheet}
+            big
+          />
+          <p class="meta">{SHEET_HINT}</p>
+        </details>
         <Button label="Save" />
       </form>
       {props.address === null ? (
         <p>Your account needs a name before people can reach your receptionist.</p>
       ) : (
         <p>
-          {props.r.on ? "People ask it at: " : "When it's on, people ask it at: "}
+          {props.r.on ? "Its page: " : "When it's on, its page: "}
           <a href={props.address} target="_blank" rel="noopener" class="reception-link">
             {props.address}
           </a>
         </p>
       )}
-      <h2>Messages for you</h2>
-      {props.notes.length === 0 ? (
-        <p class="meta">None yet.</p>
-      ) : (
-        <ul class="reception-notes">
-          {props.notes.map((n) => (
-            <li class={n.seen ? "reception-note" : "reception-note reception-new"}>
-              <strong>{n.kind === "warning" ? "Suspicious question:" : "Message:"}</strong> {n.body}{" "}
-              <span class="meta">{when(n.created_at)}</span>{" "}
-              <a href={`/assistants/receptionist/chats/${n.chat_id}`}>See the conversation</a>
-            </li>
-          ))}
-        </ul>
-      )}
-      <h2>Conversations</h2>
-      {props.chats.length === 0 ? (
-        <p class="meta">Nobody has asked yet.</p>
-      ) : (
-        <ul class="reception-chats">
-          {props.chats.map((c) => (
-            <li>
-              <a href={`/assistants/receptionist/chats/${c.id}`}>
-                {c.asker_name === "" ? "Someone who gave no name" : c.asker_name}
-              </a>{" "}
-              <span class="meta">
-                {when(c.updated_at)}, {c.count} messages
-              </span>
-              <div class="reception-last">{c.last.slice(0, 200)}</div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <details class="reception-part" open>
+        <summary>Try it</summary>
+        <p class="meta">
+          Ask it anything, as someone else would, or ask how it works. Nothing here is passed on,
+          and it works even while it&#39;s off.
+        </p>
+        {props.tried.length === 0 ? null : <ReceptionLog messages={props.tried} owner="" />}
+        <form
+          class="chat-form reception-send"
+          method="post"
+          action="/assistants/receptionist/try"
+          data-waiting="yes"
+        >
+          <SendBox label="Message your receptionist" name="body" />
+        </form>
+      </details>
+      <details class="reception-part" open>
+        <summary>Messages for you</summary>
+        {props.notes.length === 0 ? (
+          <p class="meta">None yet.</p>
+        ) : (
+          <ul class="reception-notes">
+            {props.notes.map((n) => (
+              <li class={n.seen ? "reception-note" : "reception-note reception-new"}>
+                <strong>{n.kind === "warning" ? "Suspicious question:" : "Message:"}</strong>{" "}
+                {n.body} <span class="meta">{when(n.created_at)}</span>{" "}
+                <a href={`/assistants/receptionist/chats/${n.chat_id}`}>See the conversation</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      <details class="reception-part" open>
+        <summary>Conversations</summary>
+        {props.chats.length === 0 ? (
+          <p class="meta">Nobody has asked yet.</p>
+        ) : (
+          <ul class="reception-chats">
+            {props.chats.map((c) => (
+              <li>
+                <a href={`/assistants/receptionist/chats/${c.id}`}>
+                  {c.asker_name === "" ? "Someone who gave no name" : c.asker_name}
+                </a>{" "}
+                <span class="meta">
+                  {when(c.updated_at)}, {c.count} messages
+                </span>
+                <div class="reception-last">{c.last.slice(0, 200)}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
       <p>
         <a class="button button-plain" href="/BCB">
           Back to your BCB
@@ -513,7 +572,6 @@ export function AskPage(props: {
   handle: string;
   on: boolean;
   messages: ReceptionMessage[];
-  named: boolean;
   signedIn: boolean;
   note: string;
   left: string;
@@ -524,6 +582,10 @@ export function AskPage(props: {
       <h1>Ask {props.owner}&#39;s receptionist</h1>
       {!props.on ? (
         <p>{props.owner} hasn&#39;t set up a receptionist.</p>
+      ) : !props.signedIn ? (
+        <p>
+          Please <a href="/accounts/sign-in">sign in</a> to ask {props.owner}&#39;s receptionist.
+        </p>
       ) : (
         <>
           <p class="meta">
@@ -542,14 +604,6 @@ export function AskPage(props: {
               action={`/assistants/ask/${props.handle}`}
               data-waiting="yes"
             >
-              {props.named || props.signedIn ? null : (
-                <div class="field">
-                  <label for="field-asker">
-                    Your name, and how to reach you if you&#39;d like a reply (optional)
-                  </label>
-                  <input id="field-asker" name="asker" maxlength={NAME_MOST} />
-                </div>
-              )}
               <SendBox label={`Message ${props.owner}'s receptionist`} name="body" />
             </form>
           )}
@@ -572,7 +626,7 @@ export function OwnerChatPage(props: {
       </h1>
       <ReceptionLog messages={props.messages} owner={props.owner} />
       <p>
-        <a class="button button-plain" href="/BCB/receptionist">
+        <a class="button button-plain" href="/receptionist">
           Back to your receptionist
         </a>
       </p>
@@ -588,9 +642,22 @@ export async function receptionHow(kit: Kit, personId: string): Promise<string> 
     "",
     "",
     `Their receptionist (the part of their BCB other people can ask about them): ${r.on ? "on" : "off"}.`,
-    `They set it up, and see its conversations and messages, at ${kit.home}/BCB/receptionist.`,
+    `They set it up, try it, and see its conversations and messages, at ${kit.home}/receptionist.`,
     address === null ? "" : `People ask it at ${address}.`,
   ]
     .join("\n")
     .trimEnd();
+}
+
+// The Receptionist button on a person's page: their own setup page, or someone else's ask
+// page when theirs is on (null: no button).
+export async function receptionButton(
+  db: Database,
+  viewerId: string | null,
+  personId: string,
+): Promise<string | null> {
+  if (viewerId === personId) return "/receptionist";
+  if (!(await receptionOf(db, personId)).on) return null;
+  const handle = await fediverseName(db, personId);
+  return handle === null ? null : `/ask/${handle}`;
 }
