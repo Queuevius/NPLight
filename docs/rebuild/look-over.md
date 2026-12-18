@@ -1692,3 +1692,19 @@ see it in master_admin section, alongside the other KBs."
   New in them: never pass on an abusive, threatening, harassing, hateful or sexual message (it
   flags it as suspicious instead); pages written for AIs are explained for people; [[deeper]]
   hands a hard question to DeepSeek's Pro.
+
+## LNP39c (18 Dec 2026): Receptionist chat layout, and what it may share
+
+Tony (LNP39): "This layout is too different than normal chat windows for AIs. Google Claude and
+everyone else has a similar UI." "I can't delete the past test convos and it's getting large."
+His test: "What is DN? I don't know which "DN" you mean — it isn't something I have anything
+public on, and I can't guess or read it out of Tony's private chats." :(
+
+- Try it and the ask page: the chats down the left side (how each began, and when), + New chat
+  on top, a bin on each (Try it only; askers can't delete), the open chat beside them. On a
+  phone the list sits above the chat. Deleting keeps you where you were.
+- Its instructions: where the sheet says nothing, it may share what's about its person's public
+  work (projects, tools, ideas, and the names and short forms they use) if it's fine for a
+  stranger; when unsure what's meant, it says what it most likely is and asks. It also gets
+  Needpedia's own notes (Yvonne's knowledge for everyone) that fit the question.
+- No pictures for receptionists for now (Tony: "no pics necessary for now").
