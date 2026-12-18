@@ -383,6 +383,11 @@ export const NOTICE_ROWS: Row[] = [
     group: "Your receptionist",
     label: "It gets a flood of questions (30 or more in an hour)",
   },
+  {
+    kind: "receptionist-sensitive",
+    group: "Your receptionist",
+    label: "It finds something sensitive in your BCB",
+  },
 ];
 
 export const HOW = ["off", "bell", "instant", "daily"] as const;

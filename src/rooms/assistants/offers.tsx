@@ -333,6 +333,9 @@ const DOC_LEAST = 50;
 const DOC_SHOWN = 30000;
 const POST_WORDS = 6000;
 const MAX_ASK = 4000;
+// Chats copied in (LNP39): the newest messages of each chat, each up to this many letters.
+const IMPORT_MESSAGES = 3000;
+const IMPORT_LETTERS = 60000;
 const PER_PAGE = 25;
 // The long dash the old admin pages showed for an empty cell.
 const NONE = String.fromCharCode(8212);
@@ -3135,6 +3138,71 @@ export const room: Room = {
         303,
       );
     });
+    // Chats copied into a person's BCB by a program on their own computer (LNP39, Tony's Nexus
+    // chats first). It sends one chat at a time with their import key; a chat sent again
+    // replaces its earlier copy. Answers what happened as data.
+    router.post("/bcb/import", async (c) => {
+      const key = c.req.header("x-import-key") ?? "";
+      if (key.length < 20) return c.json({ ok: false, why: "no key" }, 403);
+      const owners = await kit.db.sql<{ person_id: string }[]>`
+        select person_id from assistants_import_keys where key = ${key}`;
+      const me = owners[0]?.person_id;
+      if (me === undefined) return c.json({ ok: false, why: "wrong key" }, 403);
+      let sent: unknown;
+      try {
+        sent = await c.req.json();
+      } catch {
+        return c.json({ ok: false, why: "not data" }, 400);
+      }
+      const one = (typeof sent === "object" && sent !== null ? sent : {}) as Record<
+        string,
+        unknown
+      >;
+      const source = typeof one["source"] === "string" ? one["source"] : "";
+      if (!/^[a-z]{2,20}:[A-Za-z0-9._-]{1,120}$/.test(source))
+        return c.json({ ok: false, why: "bad source" }, 400);
+      const title = (typeof one["title"] === "string" ? one["title"] : "").slice(0, 200);
+      const stamp = (v: unknown): Date => {
+        const d = new Date(typeof v === "string" ? v : "");
+        return Number.isNaN(d.getTime()) ? new Date() : d;
+      };
+      const made = stamp(one["created_at"]);
+      const changed = stamp(one["updated_at"]);
+      const list = Array.isArray(one["messages"]) ? one["messages"].slice(-IMPORT_MESSAGES) : [];
+      const messages: { role: "user" | "assistant"; body: string }[] = [];
+      for (const m of list) {
+        if (typeof m !== "object" || m === null) continue;
+        const r = (m as Record<string, unknown>)["role"];
+        const b = (m as Record<string, unknown>)["content"];
+        if ((r !== "user" && r !== "assistant") || typeof b !== "string" || b.trim() === "")
+          continue;
+        messages.push({ role: r, body: b.slice(0, IMPORT_LETTERS) });
+      }
+      const had = await kit.db.sql<{ id: string }[]>`
+        select id from assistants_threads where person_id = ${me} and source = ${source} limit 1`;
+      const id = had[0]?.id ?? newId();
+      const last = (messages.at(-1)?.body ?? "").slice(0, 250);
+      await kit.db.sql.begin(async (tx) => {
+        if (had[0] === undefined)
+          await tx`
+            insert into assistants_threads
+              (id, person_id, visitor_id, assistant, title, last_message, source, created_at, updated_at)
+            values (${id}, ${me}, ${null}, ${BCB}, ${title || "Copied chat"}, ${last}, ${source},
+              ${made}, ${changed})`;
+        else {
+          await tx`
+            update assistants_threads set title = ${title || "Copied chat"}, last_message = ${last},
+              updated_at = ${changed} where id = ${id}`;
+          await tx`delete from assistants_messages where thread_id = ${id}`;
+        }
+        for (const m of messages)
+          await tx`
+            insert into assistants_messages (id, thread_id, role, body, at)
+            values (${newId()}, ${id}, ${m.role}, ${m.body}, ${changed})`;
+      });
+      return c.json({ ok: true, chat: id, messages: messages.length, new: had[0] === undefined });
+    });
+
     // Its person deletes a chat, a test one or someone's (LNP39).
     router.post("/receptionist/chats/:id/delete", async (c) => {
       const me = whoIs(c)?.personId ?? null;
