@@ -87,11 +87,21 @@ export async function saveSpaceFile(
   if (old === undefined && files.length >= SPACE_FILES)
     return `the space holds ${SPACE_FILES} files at most`;
   const mine = used(files) - (old?.bytes ?? 0) + bytes.length;
-  if (mine > SPACE_BYTES) return `the space would be over ${SPACE_MB} MB`;
+  if (mine > SPACE_BYTES) {
+    await tellTony(
+      kit,
+      personId,
+      `A person's space is full (${SPACE_MB} MB); they may ask for more.`,
+    );
+    return `the space would be over ${SPACE_MB} MB`;
+  }
   const everyone = await kit.db.sql<{ n: string }[]>`
     select coalesce(sum(bytes), 0)::text as n from assistants_space_files`;
   const all = Number(everyone[0]?.n ?? "0") - (old?.bytes ?? 0) + bytes.length;
-  if (all > SPACE_ALL_BYTES) return "the server's spaces are full for now";
+  if (all > SPACE_ALL_BYTES) {
+    await tellTony(kit, personId, "All people's spaces together are full (5 GB).");
+    return "the server's spaces are full for now";
+  }
   const id = old?.id ?? newId();
   await kit.files.put(`assistants/space/${id}`, { bytes, type: typeOf(name) });
   if (old === undefined) {
@@ -109,6 +119,14 @@ export async function saveSpaceFile(
       update assistants_space_files set bytes = ${bytes.length}, type = ${typeOf(name)}, at = now()
       where id = ${id}`;
   return null;
+}
+
+// A full space tells the master admin's phone (the phone alerts room, at most once an hour each).
+async function tellTony(kit: Kit, personId: string, said: string): Promise<void> {
+  await kit.events.emit("assistants.space-full", { personId, throughAssistant: true }, null, {
+    said,
+    link: "/master_admin/users",
+  });
 }
 
 export async function dropSpaceFile(kit: Kit, personId: string, name: string): Promise<void> {

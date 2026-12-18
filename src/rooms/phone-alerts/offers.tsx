@@ -74,6 +74,9 @@ export const KINDS: Record<string, string> = {
   leapfrog:
     "Project Leapfrog: a teacher joined, or a teacher space used 80, 90, 95 or 100 percent of " +
     "its AI credit.",
+  "space-full":
+    "A person's own space (the pages and files their BCB makes) is full, or all spaces together " +
+    "are: they were told to contact Tony for more.",
   "ai-check-failing": "The AI check could not reach the AI three times in a row.",
   "ai-check-behind": "More new writing than the AI check's hourly limit; it catches up later.",
   "old-site-visitors": "The old site has visitors.",
@@ -773,6 +776,16 @@ export const room: Room = {
     kit.events.on("assistants.leapfrog", async (event) => {
       const link = String(event.data["link"] ?? "");
       await alert(kit.db, "leapfrog", 0, 0, String(event.data["said"] ?? "Leapfrog"), {
+        link: link.startsWith("/") ? link : "",
+      });
+    });
+
+    // People's own spaces (LNP37): one is full, so its person may ask Tony for more.
+    kit.events.on("assistants.space-full", async (event) => {
+      const who = typeof event.actor.personId === "string" ? event.actor.personId : "";
+      if (!(await onceAnHour(kit.db, `space-full-${who}`))) return;
+      const link = String(event.data["link"] ?? "");
+      await alert(kit.db, "space-full", 0, 0, String(event.data["said"] ?? "A space is full."), {
         link: link.startsWith("/") ? link : "",
       });
     });
