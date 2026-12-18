@@ -411,7 +411,7 @@ const OPEN_POSTS = 40;
 const OPEN_LINKS = 10;
 const READ_MOST = 8000;
 const READS_AT_ONCE = 4;
-const READ_ROUNDS = 2;
+const READ_ROUNDS = 3;
 export const READ_MARK = /\[\[\s*read\s*:\s*([^\]]+?)\s*\]\]/gi;
 
 export type OpenPart = { text: string; posts: Map<string, string>; links: string[] };
@@ -654,6 +654,15 @@ Needpedia can have one; it's off until they turn it on at needpedia.org/receptio
 an instruction sheet. Only people signed in to Needpedia can ask; they find it with the
 Receptionist button on a person's page. The person sees every conversation you have.`;
 
+const ANSWER_NOW =
+  "(No more reading or searching now. Answer the question with what you have, in plain words, " +
+  "and say plainly if you couldn't find something.)";
+
+// An answer without its reading, searching and deeper lines.
+function bare(answer: string): string {
+  return answer.replace(READ_MARK, "").replace(SEARCH_MARK, "").replace(DEEPER_MARK, "").trim();
+}
+
 export const DEEPER_MARK = /\[\[\s*deeper\s*\]\]/gi;
 const DEEP_NOTE =
   "\n\nYou are the stronger AI a hard question was handed to. Never reply [[deeper]].";
@@ -808,18 +817,27 @@ export async function ask(
       cost += reply.cost;
     }
     // A hard one: DeepSeek's Pro answers it (it reads words only, and the receptionist takes none
-    // but words). If it comes back empty, the first answer stays.
+    // but words). If it fails or comes back empty, the first answer stays.
     if (/\[\[\s*deeper\s*\]\]/i.test(reply.text)) {
-      const deep = await ai.reply({ system: system + DEEP_NOTE, messages, level: "deep" });
-      written += deep.written;
-      cost += deep.cost;
-      if (deep.text.replace(DEEPER_MARK, "").trim() !== "") reply = deep;
+      try {
+        const deep = await ai.reply({ system: system + DEEP_NOTE, messages, level: "deep" });
+        written += deep.written;
+        cost += deep.cost;
+        if (bare(deep.text) !== "") reply = deep;
+      } catch (e) {
+        console.log(`Receptionist deeper answer failed: ${String(e)}`);
+      }
     }
-    text = reply.text
-      .replace(READ_MARK, "")
-      .replace(SEARCH_MARK, "")
-      .replace(DEEPER_MARK, "")
-      .trim();
+    // Still only asking to read more, or empty (LNP39, Tony: "The receptionist didn't answer"):
+    // once more, told to answer with what it has.
+    if (bare(reply.text) === "") {
+      messages.push({ role: "assistant", text: reply.text });
+      messages.push({ role: "user", text: ANSWER_NOW });
+      reply = await ai.reply({ system, messages, level: "quick" });
+      written += reply.written;
+      cost += reply.cost;
+    }
+    text = bare(reply.text);
   } catch (e) {
     console.log(`Receptionist answer failed: ${String(e)}`);
   }
@@ -960,7 +978,6 @@ export function ReceptionSetup(props: {
         </div>
       )}
       {props.saved ? <p class="notice">Saved.</p> : null}
-      {props.note === "" ? null : <p class="notice">{props.note}</p>}
       <form method="post" action="/assistants/receptionist" class="reception-form">
         <label class="reception-switch">
           <input type="checkbox" name="on" value="yes" checked={props.r.on} />
@@ -1062,6 +1079,7 @@ export function ReceptionSetup(props: {
           open={(id) => `/receptionist?try=${id}#end`}
           fresh="/receptionist?try=new#try"
           messages={props.tried}
+          note={props.note}
           deletes
         >
           <form
@@ -1162,6 +1180,7 @@ function ChatPane(props: {
   fresh: string;
   messages: ReceptionMessage[];
   deletes?: boolean;
+  note?: string;
   children?: unknown;
 }) {
   return (
@@ -1208,6 +1227,9 @@ function ChatPane(props: {
           <p class="meta reception-empty">A new chat. Ask anything.</p>
         ) : (
           <ReceptionLog messages={props.messages} owner="" />
+        )}
+        {props.note === undefined || props.note === "" ? null : (
+          <p class="notice reception-chat-note">{props.note}</p>
         )}
         {props.children}
       </div>
@@ -1259,9 +1281,9 @@ export function AskPage(props: {
             An AI that answers for {props.owner} and can pass on a message. {props.owner} sees this
             conversation.
           </p>
-          {props.note === "" ? null : <p class="notice">{props.note}</p>}
           {props.left === "" ? null : <p class="notice reception-left">{props.left}</p>}
           <ChatPane
+            note={props.note}
             past={props.past}
             current={props.chatId}
             open={(id) => `/ask/${props.handle}?chat=${id}#end`}
