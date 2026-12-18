@@ -167,6 +167,39 @@ test("a BCB saves files in its person's own space, served safely at the space ad
     assert.match(page, /Renamed to notes\.txt\./);
     assert.ok(page.includes(`>${space}/ana/notes.txt<`));
 
+    // Changing part of a file (an exact part, found once), and a change that can't be made.
+    let said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[edit-file: index.html]]\n[[old]]\nHello river\n[[new]]\nHello sea\n[[/edit-file]]",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    assert.match(page.slice(page.lastIndexOf("chat-assistant")), /Changed index\.html/);
+    got = await atSpace(base, "GET", "/ana/");
+    assert.equal(got.body, "<h1>Hello sea</h1>");
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[edit-file: index.html]]\n[[old]]\nNo such words\n[[new]]\nx\n[[/edit-file]]",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    assert.match(
+      page.slice(page.lastIndexOf("chat-assistant")),
+      /Not changed: index\.html<\/strong><span>Because this part wasn&#39;t found: No such words/,
+    );
+    // A file saved and deleted in one answer.
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[file: scrap.txt]]\nscrap\n[[/file]]\nNow gone:\n[[delete-file: scrap.txt]]",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    const both = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(both, /Saved to your space: scrap\.txt/);
+    assert.match(both, /Deleted scrap\.txt/);
+    got = await atSpace(base, "GET", "/ana/scrap.txt");
+    assert.equal(got.status, 404);
+
     // Your BCB posts lists them; someone else's Delete touches only their own space.
     page = await open(base, ana, "/BCB/posts");
     assert.match(page, />index\.html</);

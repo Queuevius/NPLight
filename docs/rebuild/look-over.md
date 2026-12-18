@@ -1550,3 +1550,18 @@ it /bcb/posts."
 - The BCB is told every post's full link and the /BCB/posts page, so it can list them when asked.
 - A full space (or all spaces together) sends the master admin a phone alert, kind space-full, at
   most once an hour per person.
+
+## LNP37d (17 Dec 2026): The BCB changes and deletes its posts; "BCB harness"
+
+Tony (LNP37): "do you wanna enable the BCB to edit and delete posts real quick". "no one is gonna
+understand anything better hearing "bot council brain", most don't even know what an AI harness
+is. So it needs to be referred to as the BCB harness, if anyone asks then we can explain how this
+all evolved from the thread system."
+
+- Changing part of a post: `[[edit-file: NAME]]`, then for each change `[[old]]` with exact text
+  found once in the file, `[[new]]` with what goes there, then `[[/edit-file]]`. A part not found,
+  or found twice, changes nothing and says which.
+- Deleting: `[[delete-file: NAME]]`. Each shows a card (Changed, Deleted, or why not).
+- Marks are done in order: renames, changes, new files, deletes.
+- The BCB calls itself the BCB harness; asked, it explains an AI harness and that it grew out of
+  Tony's thread system. Migration 0014 changes the old words in saved notes and saved prompts.

@@ -162,14 +162,17 @@ export async function dropSpace(kit: Kit, personId: string): Promise<void> {
 }
 
 // ---- The BCB's files: [[file: NAME]] then the file's text, then [[/file]] ----
+// Also (LNP37c, LNP37d) renaming, changing part of a file, and deleting one.
 
 export const FILE_MARK = /\[\[\s*file\s*:\s*([^\]]*)\]\]([\s\S]*?)\[\[\s*\/\s*file\s*\]\]/gi;
-// Renaming (LNP37c): [[rename-file: OLD | NEW]].
 export const RENAME_MARK = /\[\[\s*rename[\s_-]?file\s*:\s*([^|\]]*)\|([^\]]*)\]\]/gi;
-// What a file becomes in the saved answer: [[saved: NAME | ADDRESS]] or [[not-saved: NAME | WHY]];
-// a rename becomes [[renamed: NEW | ADDRESS]] or [[not-renamed: OLD | WHY]].
+export const EDIT_MARK =
+  /\[\[\s*edit[\s_-]?file\s*:\s*([^\]]*)\]\]([\s\S]*?)\[\[\s*\/\s*edit[\s_-]?file\s*\]\]/gi;
+export const DELETE_MARK = /\[\[\s*delete[\s_-]?file\s*:\s*([^\]]*)\]\]/gi;
+// What each becomes in the saved answer: [[KIND: NAME | ADDRESS or WHY]], KIND one of saved,
+// renamed, edited, deleted, or not- before one of them.
 export const SAVED_MARK =
-  /\[\[\s*(saved|not-saved|renamed|not-renamed)\s*:\s*([^|\]]*)\|([^\]]*)\]\]/gi;
+  /\[\[\s*((?:not-)?(?:saved|renamed|edited|deleted))\s*:\s*([^|\]]*)\|([^\]]*)\]\]/gi;
 
 // A file's text without a code box around it (models often add one).
 export function fileText(raw: string): string {
@@ -178,66 +181,163 @@ export function fileText(raw: string): string {
   return box === null ? t : (box[1] ?? "");
 }
 
-// Saves each file the answer holds and puts a short mark in its place, which the chat shows as
-// a card with the link (and the BCB reads later as what it saved).
-export async function saveFilesIn(kit: Kit, personId: string, given: string): Promise<string> {
-  const renames = [...given.matchAll(RENAME_MARK)];
-  const found = [...given.matchAll(FILE_MARK)];
-  if (found.length === 0 && renames.length === 0) return given;
-  const space = await spaceOf(kit, personId);
-  const linkTo = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
-  let renamedAll = "";
-  let from = 0;
-  for (const r of renames) {
-    const start = r.index ?? 0;
-    renamedAll += given.slice(from, start);
-    from = start + r[0].length;
-    const oldName = spaceName(r[1] ?? "");
-    const newName = spaceName(r[2] ?? "");
-    const shownOld = (r[1] ?? "").trim().slice(0, 80).replace(/[|\]]/g, "");
-    let why: string | null;
-    if (space === null) why = "this account has no name yet";
-    else if (oldName === null || newName === null)
-      why = "a name needs small letters and a kind like .html";
-    else why = await renameSpaceFile(kit, personId, oldName, newName);
-    renamedAll +=
-      why === null && newName !== null
-        ? `[[renamed: ${newName} | ${linkTo(newName)}]]`
-        : `[[not-renamed: ${shownOld} | ${why ?? "it couldn't be renamed"}]]`;
+// One piece of a change, without the one line break the BCB puts after and before the marks.
+function bare(s: string): string {
+  return s.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+}
+
+// The changes in an edit: [[old]] then exact text, [[new]] then what goes in its place.
+export function changesOf(body: string): { old: string; next: string }[] | null {
+  const parts = body.split(/\[\[\s*old\s*\]\]/i).slice(1);
+  if (parts.length === 0) return null;
+  const out: { old: string; next: string }[] = [];
+  for (const p of parts) {
+    const two = p.split(/\[\[\s*new\s*\]\]/i);
+    if (two.length !== 2) return null;
+    out.push({ old: bare(two[0] ?? ""), next: bare(two[1] ?? "") });
   }
-  const answer = renamedAll + given.slice(from);
+  return out;
+}
+
+// Applies the changes, each old text found exactly once; gives back the new text or why not.
+export function applyChanges(
+  text: string,
+  changes: { old: string; next: string }[],
+): { text: string } | { why: string } {
+  let t = text;
+  for (const c of changes) {
+    const shown = c.old.trim().slice(0, 40);
+    if (c.old === "") return { why: "an [[old]] part was empty" };
+    const first = t.indexOf(c.old);
+    if (first < 0) return { why: `this part wasn't found: ${shown}` };
+    if (t.indexOf(c.old, first + 1) >= 0)
+      return { why: `this part is there more than once: ${shown}` };
+    t = t.slice(0, first) + c.next + t.slice(first + c.old.length);
+  }
+  return { text: t };
+}
+
+export async function readSpaceFile(
+  kit: Kit,
+  personId: string,
+  name: string,
+): Promise<string | null> {
+  const rows = await kit.db.sql<{ id: string }[]>`
+    select id from assistants_space_files where person_id = ${personId} and name = ${name}`;
+  const row = rows[0];
+  if (row === undefined) return null;
+  const file = await kit.files.get(`assistants/space/${row.id}`);
+  return file === null ? null : new TextDecoder().decode(file.bytes);
+}
+
+// Each match of a mark, in order, swapped for what make gives back.
+async function swapEach(
+  text: string,
+  mark: RegExp,
+  make: (m: RegExpMatchArray) => Promise<string>,
+): Promise<string> {
   let out = "";
   let at = 0;
-  for (const m of found) {
+  for (const m of text.matchAll(mark)) {
     const start = m.index ?? 0;
-    out += answer.slice(at, start);
+    out += text.slice(at, start) + (await make(m));
     at = start + m[0].length;
-    const raw = (m[1] ?? "").trim().slice(0, 80).replace(/[|\]]/g, "");
-    const name = spaceName(raw);
-    let why: string | null;
-    if (space === null) why = "this account has no name yet";
-    else if (name === null) why = "the name needs small letters and a kind like .html";
-    else why = await saveSpaceFile(kit, personId, name, fileText(m[2] ?? ""));
-    out +=
-      why === null && space !== null && name !== null
-        ? `[[saved: ${name} | ${linkTo(name)}]]`
-        : `[[not-saved: ${name ?? raw} | ${why ?? "it couldn't be saved"}]]`;
   }
-  return out + answer.slice(at);
+  return out + text.slice(at);
 }
+
+function shownName(raw: string): string {
+  return raw.trim().slice(0, 80).replace(/[|\]]/g, "");
+}
+
+// Saves, renames, changes and deletes what the answer asks for, putting a short mark in place of
+// each, which the chat shows as a card (and the BCB reads later as what it did).
+export async function saveFilesIn(kit: Kit, personId: string, given: string): Promise<string> {
+  const any = [FILE_MARK, RENAME_MARK, EDIT_MARK, DELETE_MARK].some(
+    (mark) => given.search(mark) >= 0,
+  );
+  if (!any) return given;
+  const space = await spaceOf(kit, personId);
+  const linkTo = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
+  const noName = "this account has no name yet";
+  const badName = "a name needs small letters and a kind like .html";
+  let a = await swapEach(given, RENAME_MARK, async (r) => {
+    const oldName = spaceName(r[1] ?? "");
+    const newName = spaceName(r[2] ?? "");
+    let why: string | null;
+    if (space === null) why = noName;
+    else if (oldName === null || newName === null) why = badName;
+    else why = await renameSpaceFile(kit, personId, oldName, newName);
+    return why === null && newName !== null
+      ? `[[renamed: ${newName} | ${linkTo(newName)}]]`
+      : `[[not-renamed: ${shownName(r[1] ?? "")} | ${why ?? "it couldn't be renamed"}]]`;
+  });
+  a = await swapEach(a, EDIT_MARK, async (m) => {
+    const name = spaceName(m[1] ?? "");
+    const changes = changesOf(m[2] ?? "");
+    let why: string | null = null;
+    if (space === null) why = noName;
+    else if (name === null) why = badName;
+    else if (changes === null) why = "the changes need [[old]] and [[new]] parts";
+    else {
+      const now = await readSpaceFile(kit, personId, name);
+      if (now === null) why = `there's no ${name} in the space`;
+      else {
+        const done = applyChanges(now, changes);
+        why = "why" in done ? done.why : await saveSpaceFile(kit, personId, name, done.text);
+      }
+    }
+    return why === null && name !== null
+      ? `[[edited: ${name} | ${linkTo(name)}]]`
+      : `[[not-edited: ${shownName(m[1] ?? "")} | ${why ?? "it couldn't be changed"}]]`;
+  });
+  a = await swapEach(a, FILE_MARK, async (m) => {
+    const name = spaceName(m[1] ?? "");
+    let why: string | null;
+    if (space === null) why = noName;
+    else if (name === null) why = badName;
+    else why = await saveSpaceFile(kit, personId, name, fileText(m[2] ?? ""));
+    return why === null && name !== null
+      ? `[[saved: ${name} | ${linkTo(name)}]]`
+      : `[[not-saved: ${name ?? shownName(m[1] ?? "")} | ${why ?? "it couldn't be saved"}]]`;
+  });
+  a = await swapEach(a, DELETE_MARK, async (m) => {
+    const name = spaceName(m[1] ?? "");
+    const there =
+      name === null ? [] : (await spaceFiles(kit.db, personId)).filter((f) => f.name === name);
+    if (name === null || there.length === 0)
+      return `[[not-deleted: ${shownName(m[1] ?? "")} | there's no file by that name]]`;
+    await dropSpaceFile(kit, personId, name);
+    return `[[deleted: ${name} | done]]`;
+  });
+  return a;
+}
+
+const DID: Record<string, string> = {
+  saved: "Saved to your space:",
+  renamed: "Renamed to",
+  edited: "Changed",
+  deleted: "Deleted",
+};
+const NOT_DID: Record<string, string> = {
+  saved: "Not saved",
+  renamed: "Not renamed",
+  edited: "Not changed",
+  deleted: "Not deleted",
+};
 
 // What the side list shows for an answer with files in it.
 export function savedText(answer: string): string {
   return answer.replace(SAVED_MARK, (_all, kind: string, name: string) => {
     const k = kind.toLowerCase();
-    if (k === "saved") return `(Saved ${name.trim()})`;
-    if (k === "renamed") return `(Renamed to ${name.trim()})`;
-    return k === "not-saved" ? `(${name.trim()} not saved)` : `(${name.trim()} not renamed)`;
+    const base = k.replace(/^not-/, "");
+    return k.startsWith("not-")
+      ? `(${NOT_DID[base] ?? "Not done"}: ${name.trim()})`
+      : `(${DID[base] ?? "Done:"} ${name.trim()})`;
   });
 }
 
-export type SavedPiece =
-  { text: string } | { saved: boolean; renamed: boolean; name: string; extra: string };
+export type SavedPiece = { text: string } | { kind: string; name: string; extra: string };
 
 export function savedPieces(text: string): SavedPiece[] {
   const out: SavedPiece[] = [];
@@ -245,10 +345,8 @@ export function savedPieces(text: string): SavedPiece[] {
   for (const m of text.matchAll(SAVED_MARK)) {
     const start = m.index ?? 0;
     if (start > at) out.push({ text: text.slice(at, start) });
-    const kind = (m[1] ?? "").toLowerCase();
     out.push({
-      saved: kind === "saved" || kind === "renamed",
-      renamed: kind.endsWith("renamed"),
+      kind: (m[1] ?? "").toLowerCase(),
       name: (m[2] ?? "").trim(),
       extra: (m[3] ?? "").trim(),
     });
@@ -258,33 +356,33 @@ export function savedPieces(text: string): SavedPiece[] {
   return out;
 }
 
-// A saved file in the chat: its link, and the person's space page.
-export function SpaceCard(props: {
-  saved: boolean;
-  renamed: boolean;
-  name: string;
-  extra: string;
-}) {
-  const link = props.saved && /^https?:[/][/][^\s"<>]+$/.test(props.extra) ? props.extra : "";
+// A file the BCB saved, renamed, changed or deleted, in the chat: its link, and the person's
+// posts page.
+export function SpaceCard(props: { kind: string; name: string; extra: string }) {
+  const failed = props.kind.startsWith("not-");
+  const base = props.kind.replace(/^not-/, "");
+  const link = !failed && /^https?:[/][/][^\s"<>]+$/.test(props.extra) ? props.extra : "";
   return (
-    <div class="bcb-space-card" data-space-file={props.name}>
-      {link !== "" ? (
+    <div class="bcb-space-card" data-space-file={props.name} data-space-did={props.kind}>
+      {failed ? (
         <>
           <strong>
-            {props.renamed ? "Renamed to" : "Saved to your space:"} {props.name}
+            {NOT_DID[base] ?? "Not done"}: {props.name}
           </strong>
-          <a class="bcb-space-link" href={link} target="_blank" rel="noopener">
-            {link}
-          </a>
+          <span>
+            Because {props.extra}.{base === "saved" || base === "edited" ? ` ${SPACE_MORE}` : ""}
+          </span>
         </>
       ) : (
         <>
           <strong>
-            {props.renamed ? "Not renamed" : "Not saved"}: {props.name}
+            {DID[base] ?? "Done:"} {props.name}
           </strong>
-          <span>
-            Because {props.extra}. {SPACE_MORE}
-          </span>
+          {link === "" ? null : (
+            <a class="bcb-space-link" href={link} target="_blank" rel="noopener">
+              {link}
+            </a>
+          )}
         </>
       )}
       <a class="bcb-space-all" href="/BCB/posts" target="_top">
@@ -319,8 +417,11 @@ export async function spaceHow(kit: Kit, personId: string): Promise<string> {
     "  so to change a file write it out whole. Pages can link each other by name and use",
     `  files up to ${sizeText(SPACE_FILE_BYTES)}. Pages there run in a safe box: no sign-ins,`,
     "  cookies or saved browser storage (localStorage). Only make files when they ask.",
+    "- To change part of a file without writing it all out, write a line [[edit-file: NAME]],",
+    "  then for each change a line [[old]], the exact text now in the file (enough to be found only",
+    "  once), a line [[new]] and what goes in its place, and last a line [[/edit-file]].",
     "- To rename a file, write a line [[rename-file: OLD | NEW]] (its old link stops working,",
-    "  so say so). They can delete files on their posts page.",
+    "  so say so). To delete one, a line [[delete-file: NAME]]; only when they ask.",
     `- All their posts, with links, size and Delete: ${kit.home}/BCB/posts (give this link when`,
     "  they ask for their posts or links; or list the links below).",
     `- If they need more room, tell them to contact Tony at ${SPACE_CONTACT}.`,

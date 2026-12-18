@@ -1132,7 +1132,7 @@ function Chat(props: {
             "text" in q ? (
               formatted(q.text)
             ) : (
-              <SpaceCard saved={q.saved} renamed={q.renamed} name={q.name} extra={q.extra} />
+              <SpaceCard kind={q.kind} name={q.name} extra={q.extra} />
             ),
           )
         ) : (
