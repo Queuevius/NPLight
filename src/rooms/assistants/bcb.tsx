@@ -513,6 +513,14 @@ export function bcbMoves(others: OtherThread[], canSwitch: boolean): string {
     "- Fixing notes. To add or change the note on something already greyed out (listed",
     "  above), add a last line like [[grey-note: 3-5, B | new keywords]]: it stays greyed with",
     "  the new note. Name a whole greyed run, as listed.",
+    "- Files. To give them a file to keep (a script, notes, a page, a list), write it between a",
+    "  line === FILE: name.txt === and a line === END ===: they see a card with Download, not",
+    "  those lines. When one answer has two or more files, they also get one Download all",
+    "  button that saves them as one zip, so they only download 1 thing; name it with a line",
+    "  === ZIP: name.zip === (a short name for the job). When commands you give use the files,",
+    "  say to download first, then unpack the zip where the files belong, for example",
+    "  python3 -m zipfile -e ~/Downloads/name.zip ~/Downloads/folder/ on a computer with",
+    "  Python. Short things stay in the answer; only make files worth keeping.",
     "- Task done. People hardly ever say a task is done, so judge it yourself and add a last",
     "  line [[task-done]] when: you've given them the finished thing they came for (a plan, a",
     "  story, a quiz, an answer, a fix that worked) and nothing is left open; or they thank",
@@ -753,8 +761,26 @@ function plain(text: string): Child[] {
   return out;
 }
 
-export function formatted(text: string): Child[] {
+// A line naming the zip that holds all of an answer's files (LNP40): === ZIP: name.zip ===
+const ZIP_LINE = /^[ \t]*===[ \t]*ZIP[ \t]*:[ \t]*([^=\n]+?)[ \t]*===[ \t]*$/im;
+const ZIP_LINES = /^[ \t]*===[ \t]*ZIP[ \t]*:[^=\n]*===[ \t]*\n?/gim;
+
+export function zipName(raw: string): string {
+  const base = raw
+    .trim()
+    .replace(/\.zip$/i, "")
+    .replace(/[^\p{L}\p{N} ._-]+/gu, "-")
+    .replace(/^[ .-]+|[ .-]+$/g, "")
+    .slice(0, 80);
+  return `${base || "bcb-files"}.zip`;
+}
+
+export function formatted(said: string): Child[] {
   const out: Child[] = [];
+  const zip = zipName(ZIP_LINE.exec(said)?.[1] ?? "");
+  const text = said.replace(ZIP_LINES, "");
+  const files = [...text.matchAll(BLOCKS)].filter((m) => m[2] !== undefined).length;
+  let filed = 0;
   let at = 0;
   for (const m of text.matchAll(BLOCKS)) {
     const start = m.index ?? 0;
@@ -772,6 +798,19 @@ export function formatted(text: string): Child[] {
           <pre hidden>{m[3] ?? ""}</pre>
         </div>,
       );
+      // Two or more files: one button saves them all as one zip, so people download 1 thing.
+      filed++;
+      if (files >= 2 && filed === files)
+        out.push(
+          <div class="bcb-zipcard">
+            <span>
+              {"\u{1F4E6}"} All {files} files in one zip: {zip}
+            </span>
+            <button type="button" class="bcb-small-btn" data-zip={zip}>
+              Download all
+            </button>
+          </div>,
+        );
     } else
       out.push(
         <div class="bcb-code">

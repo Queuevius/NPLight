@@ -6545,6 +6545,20 @@ main:has(> .bcb-app) {
   white-space: normal;
 }
 
+.bcb-zipcard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.3rem 0;
+  padding: 0.5rem 0.8rem;
+  border: 2px solid var(--bcb-accent);
+  border-radius: 8px;
+  background: var(--bcb-surface2);
+  font-weight: 600;
+  white-space: normal;
+}
+
 .bcb-empty {
   display: flex;
   flex: 1;

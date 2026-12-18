@@ -210,6 +210,27 @@ test("files the BCB reads, notes it fixes, and a thanks that ends the task", asy
       select part from assistants_docs where thread_id = ${longThread}`;
     assert.equal(part[0]?.part, 7);
 
+    // Two or more files in one answer: one Download all button gets them as one zip (LNP40).
+    to = await send(base, ed, "/assistants/send", {
+      thread,
+      body: [
+        "Two files",
+        "=== FILE: notes.txt ===",
+        "first",
+        "=== END ===",
+        "=== FILE: run.sh ===",
+        "echo hi",
+        "=== END ===",
+        "=== ZIP: lesson pack ===",
+      ].join("\n"),
+    });
+    page = await open(base, ed, to.replace("#end", ""));
+    const zipped = page.slice(page.lastIndexOf('class="chat-message chat-assistant"'));
+    assert.match(zipped, /data-download="notes\.txt"[\s\S]*data-download="run\.sh"/);
+    assert.match(zipped, /All 2 files in one zip: lesson pack\.zip/);
+    assert.match(zipped, /data-zip="lesson pack\.zip"[^>]*>\s*Download all/);
+    assert.doesNotMatch(zipped.slice(0, zipped.indexOf("</div></div>")), /=== ZIP/);
+
     // Yvonne still takes pictures only.
     to = await sendFiles(base, ed, { thread: "", body: "Read this" }, [
       { name: "lesson.txt", bytes: enc.encode(lesson), type: "text/plain" },

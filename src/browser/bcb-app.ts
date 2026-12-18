@@ -64,6 +64,80 @@
   });
 
   // Copy and Download.
+  const ended = (text: string): string => (text.endsWith("\n") ? text : `${text}\n`);
+  const fileName = (name: string): string => name.replace(/[/\\:*?"<>|]+/g, "-") || "file.txt";
+  const saveAs = (blob: Blob, name: string): void => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  // A zip file with its files kept as they are (no squeezing), names marked as UTF-8.
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crcOf = (d: Uint8Array): number => {
+    let c = 0xffffffff;
+    for (const x of d) c = (crcTable[(c ^ x) & 0xff] ?? 0) ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const zipOf = (parts: { name: string; data: Uint8Array }[]): Uint8Array<ArrayBuffer> => {
+    const enc = new TextEncoder();
+    const now = new Date();
+    const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+    const day = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+    const named = parts.map((p) => ({ ...p, n: enc.encode(p.name), crc: crcOf(p.data) }));
+    const size = named.reduce((t, p) => t + 76 + 2 * p.n.length + p.data.length, 22);
+    const out = new Uint8Array(size);
+    const v = new DataView(out.buffer);
+    let at = 0;
+    const head = (sig: number, p: (typeof named)[number], central: boolean, offset: number) => {
+      v.setUint32(at, sig, true);
+      at += 4;
+      if (central) {
+        v.setUint16(at, 20, true);
+        at += 2;
+      }
+      for (const x of [20, 0x0800, 0, time, day]) {
+        v.setUint16(at, x, true);
+        at += 2;
+      }
+      for (const x of [p.crc, p.data.length, p.data.length]) {
+        v.setUint32(at, x, true);
+        at += 4;
+      }
+      v.setUint16(at, p.n.length, true);
+      at += 4;
+      if (central) {
+        at += 10;
+        v.setUint32(at, offset, true);
+        at += 4;
+      }
+      out.set(p.n, at);
+      at += p.n.length;
+    };
+    const offsets: number[] = [];
+    for (const p of named) {
+      offsets.push(at);
+      head(0x04034b50, p, false, 0);
+      out.set(p.data, at);
+      at += p.data.length;
+    }
+    const dir = at;
+    named.forEach((p, i) => head(0x02014b50, p, true, offsets[i] ?? 0));
+    v.setUint32(at, 0x06054b50, true);
+    v.setUint16(at + 8, named.length, true);
+    v.setUint16(at + 10, named.length, true);
+    v.setUint32(at + 12, at - dir, true);
+    v.setUint32(at + 16, dir, true);
+    return out;
+  };
   const copied = (b: HTMLButtonElement): void => {
     b.textContent = "Copied";
     window.setTimeout(() => {
@@ -95,15 +169,26 @@
     const name = b.dataset["download"];
     if (name !== undefined) {
       const text = b.parentElement?.querySelector("pre")?.textContent ?? "";
-      const body = text.endsWith("\n") ? text : `${text}\n`;
-      const url = URL.createObjectURL(new Blob([body], { type: "text/plain;charset=utf-8" }));
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name.replace(/[/\\:*?"<>|]+/g, "-") || "file.txt";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+      saveAs(new Blob([ended(text)], { type: "text/plain;charset=utf-8" }), fileName(name));
+    }
+    // Download all (LNP40): every file in this answer, in one zip made on this device.
+    const zipped = b.dataset["zip"];
+    if (zipped !== undefined) {
+      const where = b.closest(".chat-message") ?? b.parentElement?.parentElement ?? null;
+      const enc = new TextEncoder();
+      const taken = new Set<string>();
+      const parts: { name: string; data: Uint8Array }[] = [];
+      for (const card of Array.from(where?.querySelectorAll(".bcb-filecard") ?? [])) {
+        const named = card.querySelector<HTMLButtonElement>("button[data-download]");
+        let n = fileName(named?.dataset["download"] ?? "");
+        for (let i = 2; taken.has(n); i++) n = n.replace(/(\.[^.]*)?$/, `-${i}$1`);
+        taken.add(n);
+        parts.push({
+          name: n,
+          data: enc.encode(ended(card.querySelector("pre")?.textContent ?? "")),
+        });
+      }
+      if (parts.length > 0) saveAs(new Blob([zipOf(parts)], { type: "application/zip" }), zipped);
     }
     if (b.dataset["feedbackToggle"] === "yes") {
       const fb = win.querySelector<HTMLDetailsElement>(".chat-feedback");
