@@ -1670,3 +1670,25 @@ media posts on Needpedia and a users wiki posts as well."
 - Phone alerts: alerts can belong to one person; a master admin's go on the site feed their phone
   reads. /phone-alerts/my-key gives a signed-in person their own feed address. The phone app
   doesn't read personal addresses yet (passed to the phone app thread).
+
+## LNP39b (18 Dec 2026): Receptionist chats, delete, copy box, its instructions
+
+Tony (LNP39): "the test convos people have should be kept separately from the real ones and
+after a few hours if someone comes back it starts with a fresh one. Then if they want to go back
+to one they can click on a past one." "There should also be a delete button for test and normal
+receptionist chats." "At the bottom right above "back to your BCB button" let's add a copy box
+with the URL someone else would need to talk with their receptionist." "can we make the
+receptionist toggle black and white?" "Where is the KB for them all at? I'd like to be able to
+see it in master_admin section, alongside the other KBs."
+
+- A chat quiet for 3 hours isn't reopened: the next question starts a new one. Under the send
+  box: Start a new chat, and the past chats (how each began) to open again. Test chats on
+  /receptionist work the same and stay out of Conversations.
+- Delete: on each test chat, each conversation, and a conversation's own page. Messages for you
+  that came from a deleted chat stay, without the link. Askers can't delete.
+- A Copy box with the ask page address above Back to your BCB. The switch is black and white.
+- Its standing instructions are AI type Receptionist on /assistants/prompts (master admin): New
+  Receptionists version shows the built-in one to read or change; {owner} is its person's name.
+  New in them: never pass on an abusive, threatening, harassing, hateful or sexual message (it
+  flags it as suspicious instead); pages written for AIs are explained for people; [[deeper]]
+  hands a hard question to DeepSeek's Pro.
