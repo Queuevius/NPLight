@@ -34,6 +34,28 @@ async function send(base: string, p: Person, path: string, form: Record<string, 
   return r.headers.get("location") ?? "";
 }
 
+// A zip with its files kept unpacked (LNP40).
+function storedZip(parts: Record<string, string>): Uint8Array {
+  const enc = new TextEncoder();
+  const le = (n: number, k: number) => Array.from({ length: k }, (_v, i) => (n >>> (8 * i)) & 255);
+  const body: number[] = [];
+  const dir: number[] = [];
+  for (const [name, text] of Object.entries(parts)) {
+    const data = Array.from(enc.encode(text));
+    const n = Array.from(enc.encode(name));
+    const at = body.length;
+    const sizes = [...le(0, 4), ...le(data.length, 4), ...le(data.length, 4)];
+    body.push(...le(0x04034b50, 4), ...le(20, 2), ...le(0, 8), ...sizes);
+    body.push(...le(n.length, 2), ...le(0, 2), ...n, ...data);
+    dir.push(...le(0x02014b50, 4), ...le(20, 2), ...le(20, 2), ...le(0, 4), ...le(0, 4));
+    dir.push(...sizes, ...le(n.length, 2), ...le(0, 12), ...le(at, 4), ...n);
+  }
+  const count = Object.keys(parts).length;
+  const end = [...le(0x06054b50, 4), ...le(0, 4), ...le(count, 2), ...le(count, 2)];
+  end.push(...le(dir.length, 4), ...le(body.length, 4), ...le(0, 2));
+  return Uint8Array.from([...body, ...dir, ...end]);
+}
+
 // A message with files, as the chat box sends it.
 async function sendFiles(
   base: string,
@@ -230,6 +252,18 @@ test("files the BCB reads, notes it fixes, and a thanks that ends the task", asy
     assert.match(zipped, /All 2 files in one zip: lesson pack\.zip/);
     assert.match(zipped, /data-zip="lesson pack\.zip"[^>]*>\s*Download all/);
     assert.doesNotMatch(zipped.slice(0, zipped.indexOf("</div></div>")), /=== ZIP/);
+
+    // A zip sent to the BCB: every file inside is read (LNP40).
+    to = await sendFiles(base, ed, { thread, body: "Here are both" }, [
+      {
+        name: "both.zip",
+        bytes: storedZip({ "a.txt": "Alpha river notes", "b.txt": "Beta lake notes" }),
+        type: "application/zip",
+      },
+    ]);
+    page = await open(base, ed, to.replace("#end", ""));
+    assert.match(page, /class="chat-file">File: both.zip \(Zip \(2 files\), \d+ words\)/);
+    assert.match(page, /Beta lake notes/);
 
     // Yvonne still takes pictures only.
     to = await sendFiles(base, ed, { thread: "", body: "Read this" }, [

@@ -212,3 +212,23 @@ test("slides give each slide's words in the order they're shown", async () => {
     words: "Slide 1\nHalves\n\nSlide 2\nQuarters",
   });
 });
+
+test("a zip of files gives each file's words, in order (LNP40)", async () => {
+  const zip = storedZip({
+    "job/": "",
+    "job/notes \u00e9.txt": "First notes",
+    "job/run.sh": "echo hi",
+    "__MACOSX/job/._run.sh": "junk",
+    "job/old.zip": "PK",
+  });
+  const r = await docWords("job.zip", zip);
+  assert.deepEqual(r, {
+    kind: "Zip (2 files)",
+    words:
+      "File in the zip: job/notes \u00e9.txt (Text)\nFirst notes\n\n" +
+      "File in the zip: job/run.sh (Text)\necho hi\n\n" +
+      "In the zip but not read: job/old.zip",
+  });
+  const none = await docWords("empty.zip", storedZip({ "a/": "" }));
+  assert.ok("problem" in none);
+});

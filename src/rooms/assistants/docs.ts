@@ -81,7 +81,13 @@ export function zipEntries(b: Uint8Array): Map<string, () => Promise<Uint8Array>
     const extra = u16(b, at + 30);
     const note = u16(b, at + 32);
     const local = u32(b, at + 42);
-    const name = latin.decode(b.subarray(at + 46, at + 46 + nameLength));
+    const raw = b.subarray(at + 46, at + 46 + nameLength);
+    let name: string;
+    try {
+      name = new TextDecoder("utf-8", { fatal: true }).decode(raw);
+    } catch {
+      name = latin.decode(raw);
+    }
     at += 46 + nameLength + extra + note;
     if (u32(b, local) !== 0x04034b50) continue;
     const start = local + 30 + u16(b, local + 26) + u16(b, local + 28);
@@ -1163,7 +1169,44 @@ function asText(b: Uint8Array): string | null {
   }
 }
 
-export async function docWords(name: string, b: Uint8Array): Promise<DocWords> {
+// A zip of other files (LNP40): each file inside read as if it came alone, one after another.
+// Tony: "The fastest is zips for inputs and outputs". Zips inside it aren't opened.
+export const ZIP_MOST_FILES = 50;
+const SKIPPED_NAME = /(^|\/)(__MACOSX\/|\.DS_Store$)/;
+
+async function zipWords(zip: Map<string, () => Promise<Uint8Array>>): Promise<DocWords> {
+  const parts: string[] = [];
+  const notRead: string[] = [];
+  let budget = MOST_UNZIPPED;
+  for (const [name, get] of zip) {
+    if (name.endsWith("/") || SKIPPED_NAME.test(name)) continue;
+    if (parts.length + notRead.length >= ZIP_MOST_FILES || budget <= 0) {
+      notRead.push(name);
+      continue;
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = await get();
+    } catch {
+      notRead.push(name);
+      continue;
+    }
+    budget -= bytes.length;
+    const one = /\.zip$/i.test(name) ? null : await docWords(name, bytes, true);
+    if (one !== null && "words" in one)
+      parts.push(`File in the zip: ${name} (${one.kind})\n${one.words}`);
+    else notRead.push(name);
+  }
+  if (parts.length === 0)
+    return {
+      problem:
+        "Nothing in that zip could be read (text, Word, LibreOffice, PowerPoint and PDF work).",
+    };
+  const left = notRead.length === 0 ? "" : `\n\nIn the zip but not read: ${notRead.join(", ")}`;
+  return { kind: `Zip (${parts.length} files)`, words: parts.join("\n\n") + left };
+}
+
+export async function docWords(name: string, b: Uint8Array, inZip = false): Promise<DocWords> {
   const end = ending(name);
   let out: DocWords;
   if (latin.decode(b.subarray(0, 1024)).includes("%PDF-")) out = await pdfWords(b);
@@ -1180,7 +1223,8 @@ export async function docWords(name: string, b: Uint8Array): Promise<DocWords> {
       out = xml.includes("<office:presentation")
         ? { kind: "LibreOffice slides", words: impressWords(xml) }
         : { kind: "LibreOffice", words: writerWords(xml) };
-    } else
+    } else if (zip !== null && !inZip) out = await zipWords(zip);
+    else
       out = {
         problem:
           "That's a zip file the BCB can't read yet (Word, LibreOffice, PowerPoint and PDF work).",
