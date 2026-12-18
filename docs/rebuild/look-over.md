@@ -1590,3 +1590,35 @@ found; reading the page's link then gave "The AI helper did not answer."
 - "Need more room? Contact Tony" shows only when the reason is about room.
 - Core change (Tony's yes by running the update): the two max_tokens lines in
   src/core/adapters/offers.ts.
+
+## LNP38b (17 Dec 2026): Receptionists
+
+Tony (LNP38): "I wanna make this the BCB I use in the future so when people have questions for
+me my AI on Needpedia (light) will be able to answer them, (nomatter which NP instance they're
+on). I'm gonna make an outward facing part of BCBs that lets other people ask user's personal
+receptionist. This AI will be designed to be very careful to not share anything sensitive from
+people's BCBs. People will need a whole page (including a text input section /
+user-generated-receptionist-instruction-sheet) for setting up what they want theirs to be able
+to share, if at all." His choices: reads "Your whole BCB, told to hold back anything sensitive"
+("I know, we're already telling users to avoid adding sensitive info until we've had time or get
+volunteers willing to help us develop more secure systems."); "Off until they set it up";
+"Everyone gets a decent amount per day, a warning when it starts getting low, and an offer to
+either contact me or add their own API key. Which should have cost limits on it incase someone
+manages to get their key with a prompt injection attack."; the owner sees every conversation and
+gets messages: "That's a great idea and /AI should have a link to that in addition to their BCB".
+
+- Owner's page: needpedia.org/BCB/receptionist. On or off (off at first), the instruction sheet,
+  messages taken, suspicious questions, every conversation (each opens read-only).
+- People ask at needpedia.org/ask/NAME (NAME is their Fediverse name), signed in or not, from any
+  instance. Not signed in: an optional "your name, and how to reach you" box the first time.
+- It's sent the sheet and the owner's BCB chats (Your Interests first, then newest, 30 messages a
+  chat, greyed ones left out, 40,000 letters at most). Lines about passwords, keys or PINs and
+  key-like or long codes are taken out before anything is sent. Safety rules outrank the sheet.
+- `[[message-for-owner: ...]]` and `[[suspicious: ...]]` become notes on the owner's page plus a
+  bell alert (kind receptionist). It can't act for the owner.
+- Each asker: 4000 AI words-pieces a day (warning at 1000 left; then "contact Tony at
+  Info@Needpedia.org"); all receptionists together: $5 a day. Admins aren't counted. Costs go on
+  the copy's own AI key, not the asker's credits.
+- Links: "Your receptionist" beside "Your posts" in the BCB, and on /AI. The BCB is told it exists.
+- Not yet: people adding their own AI key (with a spending cap); asking from inside another
+  instance's BCB (today they open the ask page); Yvonne's knowledge about it (after the rebuild).
