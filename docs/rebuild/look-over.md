@@ -1645,3 +1645,28 @@ anyone online."
   used (the name box is gone).
 - A Receptionist item in the profile sidebar (Impacts, Pictures and the rest): your own setup
   page, or the other person's ask page when theirs is on.
+
+## LNP39 (18 Dec 2026): Receptionist alerts, shut-off, and what it reads
+
+Tony (LNP38): "People may want to setup alerts and even shut down scenarios for their
+receptionist, possibly setting it to get an alart and stay shutoff until they can get a minute to
+figure out what happened, make sure it's all good and put it back online. The phone notification
+app should be one option, as well as emails and regular notifications, for any given situation."
+"Looks like it's not reading from my thread's PAs or anything yet." "Should be able to see social
+media posts on Needpedia and a users wiki posts as well."
+
+- /receptionist has Alerts and shut-off: four situations (it takes a message, it turns down a
+  suspicious question, someone new starts asking, 30 or more questions in an hour). Each: Off,
+  Notification only, Notification + email right away, Notification + daily email (the same
+  choice shows in Settings under Your receptionist), Phone app (master admins only for now), and
+  Turn it off until I check.
+- Turned off by a situation: a red notice on /receptionist says when and why; askers see "taking a
+  break right now". Switching it back on and saving clears it.
+- Reading: it gets a short list of the person's public posts (wiki, wall and the rest, never
+  private ones), About, Impacts and the links in their instruction sheet, with their real page
+  addresses, and reads a whole one with [[read: P2]] / [[read: L1]] (links found in a page it read
+  too), at most four at once, two rounds. It's told never to make up an address (Tony's test got
+  a made-up u.needpedia.org address).
+- Phone alerts: alerts can belong to one person; a master admin's go on the site feed their phone
+  reads. /phone-alerts/my-key gives a signed-in person their own feed address. The phone app
+  doesn't read personal addresses yet (passed to the phone app thread).
