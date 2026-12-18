@@ -130,6 +130,7 @@ import {
   SpaceCard,
   dropSpace,
   dropSpaceFile,
+  renameSpaceFile,
   saveFilesIn,
   savedPieces,
   savedText,
@@ -1131,7 +1132,7 @@ function Chat(props: {
             "text" in q ? (
               formatted(q.text)
             ) : (
-              <SpaceCard saved={q.saved} name={q.name} extra={q.extra} />
+              <SpaceCard saved={q.saved} renamed={q.renamed} name={q.name} extra={q.extra} />
             ),
           )
         ) : (
@@ -1687,8 +1688,12 @@ function BcbLeft(props: {
           </noscript>
         </form>
       ) : null}
-      <a class="bcb-space-open" href="/BCB/space" title="Pages and files your BCB made for you">
-        Your space
+      <a
+        class="bcb-space-open"
+        href="/BCB/posts"
+        title="Pages and files your BCB put online for you"
+      >
+        Your posts
       </a>
       {props.found !== null ? (
         <>
@@ -2913,23 +2918,28 @@ export const room: Room = {
 
     // Task done (LNP36, as in the Nexus BCB): the BCB writes what's worth carrying over, and a new
     // chat opens with it. Without the AI or credit, the new chat just opens.
-    // Your space (LNP37): the pages and files the person's BCB made for them, with Delete.
-    router.get("/space", async (c) => {
+    // Your BCB posts (LNP37, at /BCB/posts; Tony: "There should be a place they can go to see
+    // all their BCB online posts. Let's make it /bcb/posts."): the pages and files the person's
+    // BCB made for them, each with its link, Rename and Delete.
+    router.get("/space", (c) => c.redirect("/BCB/posts", 301));
+    router.get("/posts", async (c) => {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const space = await spaceOf(kit, me);
       const files = await spaceFiles(kit.db, me);
       const link = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
+      const note = (c.req.query("note") ?? "").slice(0, 200);
       const body = (
         <div class="bcb-space-page">
-          <h1>Your space</h1>
+          <h1>Your BCB posts</h1>
           <p>
-            Your BCB saves pages and files here when you ask it to make something you can open or
-            share, like a page, a game or a tool. Anyone with the link can open them.
+            Your BCB puts pages and files online here when you ask it to make something you can open
+            or share, like a page, a game or a tool. Anyone with the link can open them.
           </p>
+          {note === "" ? null : <p class="bcb-space-note">{note}</p>}
           {space === null ? null : (
             <p>
-              Its address:{" "}
+              Your space:{" "}
               <a class="bcb-space-link" href={space} target="_blank" rel="noopener">
                 {space}
               </a>
@@ -2949,10 +2959,18 @@ export const room: Room = {
             <ul class="bcb-space-list">
               {files.map((f) => (
                 <li>
-                  <a href={link(f.name)} target="_blank" rel="noopener">
-                    {f.name}
+                  <span class="bcb-space-name">{f.name}</span>
+                  <a class="bcb-space-link" href={link(f.name)} target="_blank" rel="noopener">
+                    {link(f.name)}
                   </a>
                   <span class="bcb-space-size">{sizeText(f.bytes)}</span>
+                  <form class="bcb-space-rename" method="post" action="/assistants/space/rename">
+                    <Hidden name="name" value={f.name} />
+                    <input name="to" value={f.name} aria-label={`New name for ${f.name}`} />
+                    <button class="bcb-small-btn" type="submit">
+                      Rename
+                    </button>
+                  </form>
                   <form method="post" action="/assistants/space/delete">
                     <Hidden name="name" value={f.name} />
                     <button
@@ -2974,7 +2992,7 @@ export const room: Room = {
           </p>
         </div>
       );
-      return screen(c, kit, "Your space", body);
+      return screen(c, kit, "Your BCB posts", body);
     });
     router.post("/space/delete", async (c) => {
       const me = whoIs(c)?.personId ?? null;
@@ -2982,7 +3000,20 @@ export const room: Room = {
       const form = await c.req.parseBody();
       const name = spaceName(typeof form["name"] === "string" ? form["name"] : "");
       if (name !== null) await dropSpaceFile(kit, me, name);
-      return c.redirect("/BCB/space", 303);
+      return c.redirect("/BCB/posts", 303);
+    });
+    router.post("/space/rename", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const from = spaceName(typeof form["name"] === "string" ? form["name"] : "");
+      const to = spaceName(typeof form["to"] === "string" ? form["to"] : "");
+      const why =
+        from === null || to === null
+          ? "A name needs small letters, numbers or dashes, and a kind like .html."
+          : await renameSpaceFile(kit, me, from, to);
+      const said = why === null ? `Renamed to ${to ?? ""}.` : `Not renamed: ${why}.`;
+      return c.redirect(`/BCB/posts?note=${encodeURIComponent(said)}`, 303);
     });
 
     router.post("/task-done", async (c) => {

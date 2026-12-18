@@ -7118,3 +7118,22 @@ body.bcb-dragging {
   color: var(--color-muted);
   font-size: 0.9rem;
 }
+
+/* LNP37c: Your BCB posts: each post's name, link, Rename and Delete. */
+.bcb-space-name {
+  font-weight: 600;
+}
+
+.bcb-space-note {
+  border-inline-start: 3px solid var(--color-line);
+  padding-inline-start: var(--space-2);
+}
+
+.bcb-space-rename {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.bcb-space-rename input {
+  inline-size: 12rem;
+}

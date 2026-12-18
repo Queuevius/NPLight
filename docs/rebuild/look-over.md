@@ -1536,3 +1536,17 @@ tell users that they can contact me for more, and doesn't crash, or slow down th
   app's first step in src/app.ts. Journey: journeys/bcb-space.test.ts.
 - Needs, on Tony's side: the address u.needpedia.org in Cloudflare, sent to the same place as
   needpedia.org by the server's tunnel.
+
+## LNP37c (17 Dec 2026): Your BCB posts, renaming
+
+Tony (LNP37): "Can the BCB edit names of docs it posts? And give users a list of all their links if
+they ask for it? There should be a place they can go to see all their BCB online posts. Let's make
+it /bcb/posts."
+
+- /BCB/posts (Your BCB posts, linked as "Your posts" on the BCB's left side) lists each file with
+  its full link, size, a Rename box and Delete. /BCB/space goes there.
+- The BCB renames a file with a line `[[rename-file: OLD | NEW]]`; the chat shows a card with the
+  new link. The old link stops working.
+- The BCB is told every post's full link and the /BCB/posts page, so it can list them when asked.
+- A full space (or all spaces together) sends the master admin a phone alert, kind space-full, at
+  most once an hour per person.

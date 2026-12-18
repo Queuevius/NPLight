@@ -80,9 +80,9 @@ test("a BCB saves files in its person's own space, served safely at the space ad
       password: `Aa1!${randomBytes(18).toString("base64url")}`,
     });
     let page = await open(base, ana, "/BCB");
-    assert.match(page, /class="bcb-space-open" href="\/BCB\/space"/);
+    assert.match(page, /class="bcb-space-open" href="\/BCB\/posts"/);
     page = await open(base, ana, "/BCB/space");
-    assert.match(page, /<h1>Your space<\/h1>/);
+    assert.match(page, /<h1>Your BCB posts<\/h1>/);
     assert.match(page, /Nothing here yet/);
     assert.match(page, /Used 0 bytes of 100 MB/);
     assert.match(page, /Contact Tony at Info@Needpedia\.org/);
@@ -141,8 +141,34 @@ test("a BCB saves files in its person's own space, served safely at the space ad
     got = await atSpace(base, "GET", "/ana/notes.txt");
     assert.equal(got.body, "boats and rafts");
 
-    // Your space lists them; someone else's Delete touches only their own space.
-    page = await open(base, ana, "/BCB/space");
+    // Renaming: the BCB's mark, then the page's Rename; the old link stops working.
+    await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[rename-file: notes.txt | boats.txt]]",
+    });
+    page = await open(base, ana, "/BCB/posts");
+    assert.match(page, />boats\.txt</);
+    got = await atSpace(base, "GET", "/ana/notes.txt");
+    assert.equal(got.status, 404);
+    got = await atSpace(base, "GET", "/ana/boats.txt");
+    assert.equal(got.body, "boats and rafts");
+    let moved = await send(base, ana, "/assistants/space/rename", {
+      name: "boats.txt",
+      to: "index.html",
+    });
+    page = await open(base, ana, moved);
+    assert.match(page, /Not renamed: index\.html is already taken\./);
+    moved = await send(base, ana, "/assistants/space/rename", {
+      name: "boats.txt",
+      to: "notes.txt",
+    });
+    page = await open(base, ana, moved);
+    assert.match(page, /Renamed to notes\.txt\./);
+    assert.ok(page.includes(`>${space}/ana/notes.txt<`));
+
+    // Your BCB posts lists them; someone else's Delete touches only their own space.
+    page = await open(base, ana, "/BCB/posts");
     assert.match(page, />index\.html</);
     assert.match(page, />notes\.txt</);
     assert.match(page, /Delete notes\.txt from your space\?/);
@@ -157,15 +183,15 @@ test("a BCB saves files in its person's own space, served safely at the space ad
     assert.equal(got.status, 200);
     // Ana's Delete takes it away.
     const back = await send(base, ana, "/assistants/space/delete", { name: "notes.txt" });
-    assert.equal(back, "/BCB/space");
+    assert.equal(back, "/BCB/posts");
     got = await atSpace(base, "GET", "/ana/notes.txt");
     assert.equal(got.status, 404);
-    page = await open(base, ana, "/BCB/space");
+    page = await open(base, ana, "/BCB/posts");
     assert.doesNotMatch(page, />notes\.txt</);
     assert.match(page, />index\.html</);
 
-    // Signed out, Your space asks to sign in.
-    const visitor = await fetch(`${base}/BCB/space`, { redirect: "manual" });
+    // Signed out, Your BCB posts asks to sign in.
+    const visitor = await fetch(`${base}/BCB/posts`, { redirect: "manual" });
     assert.match(visitor.headers.get("location") ?? "", /^\/accounts\/sign-in/);
   } finally {
     await rig.stop();
