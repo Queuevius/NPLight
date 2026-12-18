@@ -396,7 +396,7 @@ export function claudeAi(key: string): AiService {
         },
         body: JSON.stringify({
           model: AI_MODEL,
-          max_tokens: 8000,
+          max_tokens: 16000,
           ...(r.stop === undefined ? {} : { stream: true }),
           system: r.system,
           messages: r.messages.map((m) =>
@@ -489,7 +489,8 @@ export function routerAi(key: string, model: string): AiService {
         },
         body: JSON.stringify({
           model: using,
-          max_tokens: 4000,
+          // Room for a whole page a BCB writes, and a thinking model's thinking (LNP38).
+          max_tokens: 16000,
           usage: { include: true },
           ...(r.stop === undefined ? {} : { stream: true }),
           messages: [

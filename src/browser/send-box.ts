@@ -58,6 +58,7 @@ function picked(box: HTMLTextAreaElement): number {
       }
       sent = true;
       ask.value = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+      showWaiting(form);
       arrow.type = "button";
       arrow.classList.add("send-stop");
       arrow.title = "Stop";
@@ -149,3 +150,61 @@ function picked(box: HTMLTextAreaElement): number {
 window.addEventListener("pageshow", (e) => {
   if (e.persisted && document.querySelector(".send-stop") !== null) window.location.reload();
 });
+
+// Sent (LNP38): the words leave the box at once and show in the chat as their message, with the
+// AI's answer waiting under it. A hidden copy of the words is what gets sent (the page's list
+// of what to send is made just after this).
+function showWaiting(form: HTMLFormElement): void {
+  const box = form.querySelector<HTMLTextAreaElement>("textarea[data-send-box]");
+  if (box === null) return;
+  const words = box.value;
+  form.dataset["sentWords"] = words;
+  if (words.trim() !== "") {
+    const copy = document.createElement("input");
+    copy.type = "hidden";
+    copy.name = box.name;
+    copy.value = words;
+    form.append(copy);
+    box.removeAttribute("name");
+    box.value = "";
+    box.style.height = "";
+  }
+  // The BCB page shows its own (bcb-app.ts).
+  if (form.closest("[data-bcb-app]") !== null) return;
+  let log: HTMLElement | null = null;
+  for (let at = form.parentElement; at !== null && log === null; at = at.parentElement)
+    log = at.querySelector<HTMLElement>(".chat-log");
+  if (log === null) return;
+  log.querySelector(".bcb-empty")?.remove();
+  const bcb = form.querySelector<HTMLInputElement>("input[name=bcb]")?.value === "yes";
+  const who = form.action.includes("symposium") ? "Composer" : "BCB";
+  const said = (user: boolean, text: string): HTMLElement => {
+    const m = document.createElement(bcb ? "div" : "p");
+    m.className = user ? "chat-message chat-user" : "chat-message chat-assistant chat-waiting";
+    m.textContent = text;
+    if (!bcb) return m;
+    const row = document.createElement("div");
+    row.className = user ? "bcb-msg bcb-msg-user" : "bcb-msg bcb-msg-ai";
+    const face = document.createElement("span");
+    face.className = "bcb-avatar";
+    face.setAttribute("aria-hidden", "true");
+    face.textContent = user ? "\u{1F464}" : "\u{1F535}";
+    const bubble = document.createElement("div");
+    bubble.className = "bcb-bubble";
+    if (!user) {
+      const name = document.createElement("div");
+      name.className = "bcb-name";
+      name.textContent = who;
+      bubble.append(name);
+    }
+    bubble.append(m);
+    row.append(face, bubble);
+    return row;
+  };
+  const end = log.querySelector("#end");
+  if (words.trim() !== "") log.insertBefore(said(true, words), end);
+  const waiting = said(false, "Thinking");
+  waiting.dataset["chatWaiting"] = "yes";
+  log.insertBefore(waiting, end);
+  waiting.scrollIntoView({ block: "end" });
+}

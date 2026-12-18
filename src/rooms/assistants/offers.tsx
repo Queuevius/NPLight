@@ -132,6 +132,11 @@ import {
   dropSpaceFile,
   renameSpaceFile,
   saveFilesIn,
+  readFilesOf,
+  ownSpaceName,
+  readSpaceFile,
+  READ_FILE_MARK,
+  SPACE_KIND,
   savedPieces,
   savedText,
   sizeText,
@@ -2347,6 +2352,13 @@ export const room: Room = {
       let unread = "";
       if (where.bcb)
         for (const link of linksIn(checked.text)) {
+          const own = h.personId === null ? null : await ownSpaceName(kit, h.personId, link);
+          const ownText =
+            own === null || h.personId === null ? null : await readSpaceFile(kit, h.personId, own);
+          if (own !== null && ownText !== null) {
+            docs.push({ name: own, kind: SPACE_KIND, words: ownText, size: ownText.length });
+            continue;
+          }
           const got = await kit.pages.read(link);
           const read = got.ok ? await docWords(linkName(got.address, got.type), got.bytes) : null;
           if (!got.ok || read === null || "problem" in read) {
@@ -2535,8 +2547,9 @@ export const room: Room = {
         if (mayGoDeeper && marksOf(out.answer).has("deeper") && !(await stopped())) {
           const deepSystem = system + DEEP_NOTE + (hasPictures ? DEEP_PICTURE_NOTE : "");
           const d = await ai.reply({ system: deepSystem, messages, level: "deep", ...stop });
+          // The deeper model came back empty (it can spend all its room thinking): keep the first.
           out = {
-            answer: d.text.trim(),
+            answer: d.text.trim() === "" ? out.answer : d.text.trim(),
             written: out.written + d.written * DEEP_COST,
             cost: out.cost + d.cost,
             all,
@@ -2591,11 +2604,25 @@ export const room: Room = {
         // it answers once more (no switching), and may grey them again in that answer. Reading on
         // (LNP35): it asked for another part of a long file; it gets it and answers once more.
         // At most three more answers for one message.
+        const readAlready = new Set<string>();
         for (let round = 0; where.bcb && round < effortRounds(effort); round++) {
           const peek = markedBy(r.answer, UNGREY_MARK);
           const onward = readOnOf(r.answer);
-          if (peek.numbers.length + peek.letters.length + onward.length === 0) break;
+          const own = (h.personId === null ? [] : readFilesOf(r.answer)).filter(
+            (n) => !readAlready.has(n),
+          );
+          if (peek.numbers.length + peek.letters.length + onward.length + own.length === 0) break;
           if (await stopped()) break;
+          // Reading their own file (LNP38): its exact text comes like a file they attached.
+          for (const name of own) {
+            readAlready.add(name);
+            const words = h.personId === null ? null : await readSpaceFile(kit, h.personId, name);
+            const kept = words ?? `There's no ${name} in their space.`;
+            await kit.db.sql`
+              insert into assistants_docs (id, message_id, thread_id, name, kind, words, size)
+              values (${newId()}, ${messageId}, ${thread.id}, ${name}, ${SPACE_KIND},
+                ${kept}, ${kept.length})`;
+          }
           if (onward.length > 0) {
             const docs = new Map((await docsIn(kit.db, thread.id)).map((d) => [d.id, d]));
             for (const o of onward) {
@@ -2637,11 +2664,12 @@ export const room: Room = {
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
         else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "").replace(LOOK_MARK, "");
         answer = answer.replace(MARKS, "").trim();
-        if (where.bcb) answer = answer.replace(SWITCH_MARK, "").trim();
+        if (where.bcb) answer = answer.replace(SWITCH_MARK, "").replace(READ_FILE_MARK, "").trim();
         if (answer === "" && marks.size > 0 && !(await stopped()))
           answer = "I can't help with that one.";
-      } catch {
+      } catch (e) {
         answer = "";
+        if (!(await stopped())) console.log(`AI helper answer failed: ${String(e)}`);
       } finally {
         if (cut !== null) running.delete(`${h.key} ${ask}`);
       }

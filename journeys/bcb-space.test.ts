@@ -102,7 +102,8 @@ test("a BCB saves files in its person's own space, served safely at the space ad
     assert.ok(card.includes(`href="${space}/ana/"`));
     assert.ok(card.includes(`href="${space}/ana/notes.txt"`));
     assert.match(card, /Not saved: Bad Name!\.exe/);
-    assert.match(card, /Need more room\? Contact Tony/);
+    // Only a reason about room tells them who to ask for more (LNP38).
+    assert.doesNotMatch(card, /Need more room\? Contact Tony/);
     assert.doesNotMatch(card, /Hello river/);
 
     // The space address serves them in a sandbox, with no cookies and nothing else.
@@ -187,6 +188,62 @@ test("a BCB saves files in its person's own space, served safely at the space ad
       page.slice(page.lastIndexOf("chat-assistant")),
       /Not changed: index\.html<\/strong><span>Because this part wasn&#39;t found: No such words/,
     );
+    // LNP38: old text written on one line with spaces round it is still found, and the new
+    // text goes in without them; [[old: every]] changes each place; twice without it is refused.
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[edit-file: index.html]]\n[[old]] Hello  sea [[new]] Hello sea and sea\n[[/edit-file]]",
+    });
+    got = await atSpace(base, "GET", "/ana/");
+    assert.equal(got.body, "<h1>Hello sea and sea</h1>");
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[edit-file: index.html]]\n[[old]]\nsea\n[[new]]\nlake\n[[/edit-file]]",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    assert.match(
+      page.slice(page.lastIndexOf("chat-assistant")),
+      /Not changed: index\.html<\/strong><span>Because this part is there 2 times \(old: every/,
+    );
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[edit-file: index.html]]\n[[old: every]]\nsea\n[[new]]\nlake\n[[/edit-file]]",
+    });
+    got = await atSpace(base, "GET", "/ana/");
+    assert.equal(got.body, "<h1>Hello lake and lake</h1>");
+    // [[read-file: NAME]] brings the file's exact text into the chat, once. (Each
+    // message here starts a new chat.)
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "[[read-file: index.html]]",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    assert.equal(page.split("File: index.html (Space file, exact text").length, 2);
+    // Their own space link gives the exact text too, not the page's words.
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: `Fix this page ${space}/ana/`,
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    assert.equal(page.split("File: index.html (Space file, exact text").length, 2);
+    assert.doesNotMatch(page, /Read the link/);
+    // An answer that ran out of room partway through a file saves nothing and says why.
+    said = await send(base, ana, "/assistants/send", {
+      thread: "",
+      bcb: "yes",
+      body: "Here it is\n[[file: half.txt]]\nthe first half only",
+    });
+    page = await open(base, ana, said.replace("#end", ""));
+    const half = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(half, /Not saved: half\.txt<\/strong><span>Because the answer ran out of room/);
+    assert.doesNotMatch(half, /the first half only/);
+    got = await atSpace(base, "GET", "/ana/half.txt");
+    assert.equal(got.status, 404);
     // A file saved and deleted in one answer.
     said = await send(base, ana, "/assistants/send", {
       thread: "",

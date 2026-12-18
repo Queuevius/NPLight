@@ -7137,3 +7137,26 @@ body.bcb-dragging {
 .bcb-space-rename input {
   inline-size: 12rem;
 }
+
+/* The AI's answer on its way (LNP38): a few dots that keep filling in. */
+.chat-waiting::after {
+  content: "";
+  display: inline-block;
+  width: 1.5em;
+  text-align: left;
+  animation: chat-waiting-dots 1.2s steps(4) infinite;
+}
+@keyframes chat-waiting-dots {
+  0% {
+    content: "";
+  }
+  25% {
+    content: "\2E";
+  }
+  50% {
+    content: "\2E\2E";
+  }
+  75% {
+    content: "\2E\2E\2E";
+  }
+}

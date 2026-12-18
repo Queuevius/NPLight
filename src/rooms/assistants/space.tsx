@@ -187,32 +187,64 @@ function bare(s: string): string {
 }
 
 // The changes in an edit: [[old]] then exact text, [[new]] then what goes in its place.
-export function changesOf(body: string): { old: string; next: string }[] | null {
-  const parts = body.split(/\[\[\s*old\s*\]\]/i).slice(1);
-  if (parts.length === 0) return null;
-  const out: { old: string; next: string }[] = [];
-  for (const p of parts) {
-    const two = p.split(/\[\[\s*new\s*\]\]/i);
+// [[old: every]] (LNP38) changes every place the old text is, not just one.
+export type Change = { old: string; next: string; every: boolean };
+
+export function changesOf(body: string): Change[] | null {
+  const parts = body.split(/\[\[\s*old\s*(:?\s*(?:every|all)\s*)?\]\]/i);
+  if (parts.length < 3) return null;
+  const out: Change[] = [];
+  for (let i = 1; i + 1 < parts.length; i += 2) {
+    const two = (parts[i + 1] ?? "").split(/\[\[\s*new\s*\]\]/i);
     if (two.length !== 2) return null;
-    out.push({ old: bare(two[0] ?? ""), next: bare(two[1] ?? "") });
+    out.push({ old: bare(two[0] ?? ""), next: bare(two[1] ?? ""), every: (parts[i] ?? "") !== "" });
   }
   return out;
 }
 
-// Applies the changes, each old text found exactly once; gives back the new text or why not.
-export function applyChanges(
-  text: string,
-  changes: { old: string; next: string }[],
-): { text: string } | { why: string } {
+function escaped(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, (c) => `\\${c}`);
+}
+
+// Where an old text is in a file (LNP38). Exact first; then without spaces around it (the
+// BCB often writes [[old]] text on one line with spaces); then with any run of spaces, tabs
+// or line breaks matching any other, and small or capital letters alike.
+type Places = { at: number; length: number }[];
+
+function placesOf(text: string, old: string): { found: Places; exact: boolean } {
+  const exact = (o: string) => {
+    const out: { at: number; length: number }[] = [];
+    for (let i = text.indexOf(o); i >= 0; i = text.indexOf(o, i + o.length))
+      out.push({ at: i, length: o.length });
+    return out;
+  };
+  let found = exact(old);
+  if (found.length > 0) return { found, exact: true };
+  const trimmed = old.trim();
+  if (trimmed === "") return { found: [], exact: false };
+  found = exact(trimmed);
+  if (found.length > 0) return { found, exact: false };
+  const loose = new RegExp(trimmed.split(/\s+/).map(escaped).join("\\s+"), "gi");
+  found = [...text.matchAll(loose)].map((m) => ({ at: m.index ?? 0, length: m[0].length }));
+  return { found, exact: false };
+}
+
+// Applies the changes, each old text found exactly once (or, for every, at least once); gives
+// back the new text or why not.
+export function applyChanges(text: string, changes: Change[]): { text: string } | { why: string } {
   let t = text;
   for (const c of changes) {
     const shown = c.old.trim().slice(0, 40);
-    if (c.old === "") return { why: "an [[old]] part was empty" };
-    const first = t.indexOf(c.old);
-    if (first < 0) return { why: `this part wasn't found: ${shown}` };
-    if (t.indexOf(c.old, first + 1) >= 0)
-      return { why: `this part is there more than once: ${shown}` };
-    t = t.slice(0, first) + c.next + t.slice(first + c.old.length);
+    if (c.old.trim() === "") return { why: "an [[old]] part was empty" };
+    const { found, exact } = placesOf(t, c.old);
+    // Found once spaces around it were set aside: the new text goes in without them too.
+    const next = exact ? c.next : c.next.trim();
+    if (found.length === 0) return { why: `this part wasn't found: ${shown}` };
+    if (found.length > 1 && !c.every)
+      return {
+        why: `this part is there ${found.length} times (old: every changes them all): ${shown}`,
+      };
+    for (const f of [...found].reverse()) t = t.slice(0, f.at) + next + t.slice(f.at + f.length);
   }
   return { text: t };
 }
@@ -246,6 +278,11 @@ async function swapEach(
   return out + text.slice(at);
 }
 
+// A reason inside a mark can't hold the mark's own brackets or bar.
+function safe(why: string | null): string | null {
+  return why === null ? null : why.replace(/[[\]|]/g, "");
+}
+
 function shownName(raw: string): string {
   return raw.trim().slice(0, 80).replace(/[|\]]/g, "");
 }
@@ -256,7 +293,7 @@ export async function saveFilesIn(kit: Kit, personId: string, given: string): Pr
   const any = [FILE_MARK, RENAME_MARK, EDIT_MARK, DELETE_MARK].some(
     (mark) => given.search(mark) >= 0,
   );
-  if (!any) return given;
+  if (!any) return cutShort(given);
   const space = await spaceOf(kit, personId);
   const linkTo = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
   const noName = "this account has no name yet";
@@ -270,7 +307,7 @@ export async function saveFilesIn(kit: Kit, personId: string, given: string): Pr
     else why = await renameSpaceFile(kit, personId, oldName, newName);
     return why === null && newName !== null
       ? `[[renamed: ${newName} | ${linkTo(newName)}]]`
-      : `[[not-renamed: ${shownName(r[1] ?? "")} | ${why ?? "it couldn't be renamed"}]]`;
+      : `[[not-renamed: ${shownName(r[1] ?? "")} | ${safe(why) ?? "it couldn't be renamed"}]]`;
   });
   a = await swapEach(a, EDIT_MARK, async (m) => {
     const name = spaceName(m[1] ?? "");
@@ -289,7 +326,7 @@ export async function saveFilesIn(kit: Kit, personId: string, given: string): Pr
     }
     return why === null && name !== null
       ? `[[edited: ${name} | ${linkTo(name)}]]`
-      : `[[not-edited: ${shownName(m[1] ?? "")} | ${why ?? "it couldn't be changed"}]]`;
+      : `[[not-edited: ${shownName(m[1] ?? "")} | ${safe(why) ?? "it couldn't be changed"}]]`;
   });
   a = await swapEach(a, FILE_MARK, async (m) => {
     const name = spaceName(m[1] ?? "");
@@ -299,7 +336,7 @@ export async function saveFilesIn(kit: Kit, personId: string, given: string): Pr
     else why = await saveSpaceFile(kit, personId, name, fileText(m[2] ?? ""));
     return why === null && name !== null
       ? `[[saved: ${name} | ${linkTo(name)}]]`
-      : `[[not-saved: ${name ?? shownName(m[1] ?? "")} | ${why ?? "it couldn't be saved"}]]`;
+      : `[[not-saved: ${name ?? shownName(m[1] ?? "")} | ${safe(why) ?? "it couldn't be saved"}]]`;
   });
   a = await swapEach(a, DELETE_MARK, async (m) => {
     const name = spaceName(m[1] ?? "");
@@ -310,7 +347,63 @@ export async function saveFilesIn(kit: Kit, personId: string, given: string): Pr
     await dropSpaceFile(kit, personId, name);
     return `[[deleted: ${name} | done]]`;
   });
-  return a;
+  return cutShort(a);
+}
+
+// A file or change with no end mark (LNP38): the answer ran out of room partway through. Nothing
+// is saved, and the half-written rest isn't shown; the card says why.
+const OPEN_MARK = /\[\[\s*(edit[\s_-]?)?file\s*:\s*([^\]]*)\]\]/i;
+
+export function cutShort(answer: string): string {
+  const m = OPEN_MARK.exec(answer);
+  if (m === null) return answer;
+  const kind = m[1] === undefined ? "not-saved" : "not-edited";
+  const why =
+    "the answer ran out of room before the end of it; ask for a shorter file, or a change to part of it";
+  return `${answer.slice(0, m.index).trimEnd()}\n[[${kind}: ${shownName(m[2] ?? "")} | ${why}]]`;
+}
+
+// A file of theirs the BCB read (LNP38), kept like a file they attached.
+export const SPACE_KIND = "Space file, exact text";
+
+// Reading their own file (LNP38): [[read-file: NAME]] gets the exact text of a file in their
+// space, so the BCB can change part of it without guessing.
+export const READ_FILE_MARK = /\[\[\s*read[\s_-]?file\s*:\s*([^\]]*)\]\]/gi;
+
+export function readFilesOf(answer: string): string[] {
+  const out: string[] = [];
+  for (const m of answer.matchAll(READ_FILE_MARK)) {
+    const name = spaceName(m[1] ?? "");
+    if (name !== null && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 3);
+}
+
+// A link to a file in their own space (LNP38): its name, so the BCB gets the file's exact text
+// (a page read the usual way gives only its words, not what to change). Null for any other link.
+export async function ownSpaceName(
+  kit: Kit,
+  personId: string,
+  link: string,
+): Promise<string | null> {
+  const space = await spaceOf(kit, personId);
+  if (space === null) return null;
+  let at: URL;
+  let mine: URL;
+  try {
+    at = new URL(link);
+    mine = new URL(space);
+  } catch {
+    return null;
+  }
+  if (at.host !== mine.host || !at.pathname.startsWith(mine.pathname)) return null;
+  const rest = at.pathname.slice(mine.pathname.length);
+  return rest === "" ? "index.html" : spaceName(rest);
+}
+
+// Whether a reason a file wasn't saved is about room (then the card says who to ask for more).
+function aboutRoom(why: string): boolean {
+  return /\bMB\b|\bGB\b|files at most|spaces are full/.test(why);
 }
 
 const DID: Record<string, string> = {
@@ -370,7 +463,7 @@ export function SpaceCard(props: { kind: string; name: string; extra: string }) 
             {NOT_DID[base] ?? "Not done"}: {props.name}
           </strong>
           <span>
-            Because {props.extra}.{base === "saved" || base === "edited" ? ` ${SPACE_MORE}` : ""}
+            Because {props.extra}.{aboutRoom(props.extra) ? ` ${SPACE_MORE}` : ""}
           </span>
         </>
       ) : (
@@ -419,7 +512,13 @@ export async function spaceHow(kit: Kit, personId: string): Promise<string> {
     "  cookies or saved browser storage (localStorage). Only make files when they ask.",
     "- To change part of a file without writing it all out, write a line [[edit-file: NAME]],",
     "  then for each change a line [[old]], the exact text now in the file (enough to be found only",
-    "  once), a line [[new]] and what goes in its place, and last a line [[/edit-file]].",
+    "  once), a line [[new]] and what goes in its place, and last a line [[/edit-file]]. Put each",
+    "  part on its own lines. To change every place some words are (a name used all over a page),",
+    "  write [[old: every]] in place of [[old]]. Big pages: change parts, don't write them again.",
+    "- Before changing a file you haven't seen the exact text of this chat, reply with only a line",
+    "  [[read-file: NAME]]: you get its exact text and answer then. Never guess the old text.",
+    "- Whether a file was saved or changed shows on a card under your answer, so don't say it's",
+    "  done; say what you're doing (\"Changing it now\"). A card saying it wasn't: tell them why, fix it.",
     "- To rename a file, write a line [[rename-file: OLD | NEW]] (its old link stops working,",
     "  so say so). To delete one, a line [[delete-file: NAME]]; only when they ask.",
     `- All their posts, with links, size and Delete: ${kit.home}/BCB/posts (give this link when`,

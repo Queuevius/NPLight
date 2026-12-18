@@ -264,7 +264,8 @@
       if (e.defaultPrevented || form.dataset["shown"] === "yes") return;
       form.dataset["shown"] = "yes";
       const end = log.querySelector("#end");
-      const said = ta.value.trim();
+      // The send box may have emptied itself already (LNP38); it keeps the words it sent.
+      const said = (form.dataset["sentWords"] ?? ta.value).trim();
       const n = input?.files?.length ?? 0;
       const mine = document.createElement("div");
       mine.className = "bcb-msg bcb-msg-user";
