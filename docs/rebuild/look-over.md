@@ -1765,3 +1765,20 @@ it."
   always-told moves (in code, so a saved version on the AI Prompts page can't lose them) now
   say how (a line `=== FILE: name.txt ===`, the file, a line `=== END ===`), that two or more
   come as one zip, and that commands unpack it with `python3 -m zipfile -e`.
+
+## LNP40b (18 Dec 2026): Zips both ways, and file by file still works
+
+Tony (LNP40): "Lol I meant to implement the zip file stuff with the BCBs in general" "Sometimes a
+person won't download a zip so if they download file by file it'll need to work for them too.
+The fastest is zips for inputs and outputs but sometimes users of BCBs will just hit download on
+individual files. Can the terminal work with zip files? I don't wanna force people to drag and
+drop things from now on, that's way slower..." (His LNP40 test went to the receptionist: the test
+step said "+ New chat", the receptionist's button; the BCB's is New Chat.)
+
+- A zip sent to the BCB is read file by file, like attaching each one: text, Word, LibreOffice,
+  PowerPoint, PDF and web pages inside it; up to 50 files; zips inside it aren't opened; files
+  it can't read are listed. Names in any language read right (they used to come out garbled).
+- Commands the BCB gives work whether the person pressed Download all or Download on each file:
+  one command makes the folder, unpacks the zip if it's there, and moves each named file if it's
+  there. No dragging. It also tells people how to make a zip to send it, in a terminal:
+  `python3 -m zipfile -c ~/Downloads/out.zip file1 file2`.
