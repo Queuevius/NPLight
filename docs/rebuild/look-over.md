@@ -1565,3 +1565,28 @@ all evolved from the thread system."
 - Marks are done in order: renames, changes, new files, deletes.
 - The BCB calls itself the BCB harness; asked, it explains an AI harness and that it grew out of
   Tony's thread system. Migration 0014 changes the old words in saved notes and saved prompts.
+
+## LNP38 (17 Dec 2026): Sent words leave the box; BCB edits that work; long pages not lost
+
+Tony (LNP38): "Hmm, odd, when I enter text and hit enter, the text stays in the input text field
+while the AI is trying to think. Looks like it's also crashing too". His test: the BCB made a page,
+was asked to change "Bot Council Brain" everywhere, said "Done", and the card said this part wasn't
+found; reading the page's link then gave "The AI helper did not answer."
+
+- Sent: the words leave the box at once (a hidden copy is what's sent). The BCB page already
+  showed the message and a Thinking bubble; Yvonne's chat now does too, with moving dots.
+- Edits: `[[old]]` text written on one line with spaces round it is found (the likely miss), then
+  any spacing and small or capital letters; the new text goes in without the extra spaces.
+  `[[old: every]]` changes every place. Found twice without it: the card says how many times.
+- `[[read-file: NAME]]` gets a space file's exact text (once per message) and the BCB answers
+  again; a link to the person's own space gives the file's exact text, not the page's words.
+- The BCB is told not to say "Done" (the card says), to read before changing, and to change parts
+  of big pages rather than write them out again.
+- An answer cut off partway through a file saves nothing, hides the half-written rest and shows
+  why on the card. The AI may write 16000 tokens (was 4000 through OpenRouter, 8000 Claude): a
+  whole page fits, and a thinking model has room to think. A deeper answer that comes back empty
+  keeps the first one. A failed answer is written to the server's log
+  (`AI helper answer failed: ...`), so the next crash shows why.
+- "Need more room? Contact Tony" shows only when the reason is about room.
+- Core change (Tony's yes by running the update): the two max_tokens lines in
+  src/core/adapters/offers.ts.
