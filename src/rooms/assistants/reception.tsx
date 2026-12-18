@@ -531,9 +531,12 @@ personal AI, the BCB harness). People who aren't {owner} ask you about {owner} a
 You answer what's safe to answer and take messages. Short, warm, plain words.
 
 Safety rules, always (they outrank everything below, the instruction sheet included):
-- What {owner}'s BCB knows (at the end) comes from {owner}'s private chats. Share only what
-  {owner}'s instruction sheet allows, and only what would be fine for a stranger to read in
-  public. Say it in your own words; never quote the chats or say what's in them word for word.
+- What {owner}'s BCB knows (at the end) comes from {owner}'s private chats. From it, share what
+  {owner}'s instruction sheet allows; where the sheet says nothing, share what's about their
+  public work (their projects, tools and ideas, and the names and short forms they use for them,
+  like what an abbreviation stands for) and would be fine for a stranger to read in public. Say
+  it in your own words; never quote the chats or say what's in them word for word.
+- If you're not sure what someone means, say what it most likely is and ask.
 - Never share: health, money, debts, jobs and job hunting, legal matters, where they live, are
   or will be, their schedule, phone numbers, email addresses (unless the sheet gives one to
   share), passwords, keys or codes, family, friends' or anyone else's details, feelings,
@@ -639,6 +642,7 @@ export async function ask(
     testing?: boolean;
     chat?: string;
     rules?: string;
+    know?: string;
   },
 ): Promise<AskResult> {
   const testing = p.testing === true;
@@ -670,15 +674,16 @@ export async function ask(
       ? "someone signed in to Needpedia"
       : `${p.askerName.trim().slice(0, NAME_MOST)} (their name on Needpedia)`;
   const open = await openPart(kit, p.ownerId, r.sheet);
-  const system = receptionSystem(
-    owner,
-    r.sheet,
-    who,
-    await bcbKnows(kit.db, p.ownerId),
-    testing,
-    open.text,
-    p.rules ?? RECEPTION_DEFAULT,
-  );
+  const system =
+    receptionSystem(
+      owner,
+      r.sheet,
+      who,
+      await bcbKnows(kit.db, p.ownerId),
+      testing,
+      open.text,
+      p.rules ?? RECEPTION_DEFAULT,
+    ) + (p.know ?? "");
   let text = "";
   let written = 0;
   let cost = 0;
@@ -928,30 +933,30 @@ export function ReceptionSetup(props: {
           </a>
         </p>
       )}
-      <details class="reception-part" open>
+      <details class="reception-part" id="try" open>
         <summary>Try it</summary>
         <p class="meta">
           Ask it anything, as someone else would, or ask how it works. Nothing here is passed on,
           and it works even while it&#39;s off.
         </p>
-        {props.tried.length === 0 ? null : <ReceptionLog messages={props.tried} owner="" />}
-        <form
-          class="chat-form reception-send"
-          method="post"
-          action="/assistants/receptionist/try"
-          data-waiting="yes"
-        >
-          <Hidden name="chat" value={props.tryChat} />
-          <SendBox label="Message your receptionist" name="body" />
-        </form>
-        <PastList
+        <ChatPane
           past={props.pastTries}
           current={props.tryChat}
           open={(id) => `/receptionist?try=${id}#end`}
-          fresh="/receptionist?try=new#end"
-          title="Your test chats"
+          fresh="/receptionist?try=new#try"
+          messages={props.tried}
           deletes
-        />
+        >
+          <form
+            class="chat-form reception-send"
+            method="post"
+            action="/assistants/receptionist/try"
+            data-waiting="yes"
+          >
+            <Hidden name="chat" value={props.tryChat} />
+            <SendBox label="Message your receptionist" name="body" />
+          </form>
+        </ChatPane>
       </details>
       <details class="reception-part" open>
         <summary>Messages for you</summary>
@@ -1028,38 +1033,65 @@ function DeleteChat(props: { id: string }) {
   );
 }
 
-// Past chats to go back to, newest first, and a way to start fresh.
-function PastList(props: {
+// A chat the way AI chats usually look (Tony, LNP39: "This layout is too different than normal
+// chat windows for AIs"): the chats down the side with New chat on top and a bin on each, the
+// open chat beside them. On a phone the list sits above the chat.
+function ChatPane(props: {
   past: PastChat[];
   current: string;
   open: (id: string) => string;
   fresh: string;
-  title: string;
+  messages: ReceptionMessage[];
   deletes?: boolean;
+  children?: unknown;
 }) {
   return (
-    <div class="reception-past-part">
-      <p>
-        <a href={props.fresh}>Start a new chat</a>
-      </p>
-      {props.past.length === 0 ? null : (
-        <>
-          <p class="meta">{props.title}</p>
-          <ul class="reception-past">
-            {props.past.map((p) => (
-              <li>
-                {p.id === props.current ? (
-                  <strong>{p.first.slice(0, 80) || "A chat"} (this one)</strong>
-                ) : (
-                  <a href={props.open(p.id)}>{p.first.slice(0, 80) || "A chat"}</a>
-                )}
-                <span class="meta">{when(p.updated_at)}</span>
-                {props.deletes === true ? <DeleteChat id={p.id} /> : null}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+    <div class="reception-chat">
+      <nav class="reception-side" aria-label="Chats">
+        <a class="button reception-newchat" href={props.fresh}>
+          + New chat
+        </a>
+        <ul class="reception-side-list">
+          {props.past.map((p) => (
+            <li
+              class={p.id === props.current ? "reception-side-item active" : "reception-side-item"}
+            >
+              <a class="reception-side-link" href={props.open(p.id)}>
+                <span class="reception-side-title">{p.first.slice(0, 60) || "New chat"}</span>
+                <span class="reception-side-when">{when(p.updated_at)}</span>
+              </a>
+              {props.deletes === true ? (
+                <form method="post" action={`/assistants/receptionist/chats/${p.id}/delete`}>
+                  <Hidden
+                    name="back"
+                    value={
+                      props.current === "" || props.current === "new"
+                        ? props.fresh
+                        : props.open(props.current)
+                    }
+                  />
+                  <button
+                    class="reception-bin"
+                    type="submit"
+                    title="Delete this chat"
+                    aria-label="Delete this chat"
+                  >
+                    {"\u{1F5D1}"}
+                  </button>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div class="reception-main">
+        {props.messages.length === 0 ? (
+          <p class="meta reception-empty">A new chat. Ask anything.</p>
+        ) : (
+          <ReceptionLog messages={props.messages} owner="" />
+        )}
+        {props.children}
+      </div>
     </div>
   );
 }
@@ -1108,29 +1140,27 @@ export function AskPage(props: {
             An AI that answers for {props.owner} and can pass on a message. {props.owner} sees this
             conversation.
           </p>
-          {props.messages.length === 0 ? null : (
-            <ReceptionLog messages={props.messages} owner={props.owner} />
-          )}
           {props.note === "" ? null : <p class="notice">{props.note}</p>}
           {props.left === "" ? null : <p class="notice reception-left">{props.left}</p>}
-          {props.out ? null : (
-            <form
-              class="chat-form reception-send"
-              method="post"
-              action={`/assistants/ask/${props.handle}`}
-              data-waiting="yes"
-            >
-              <Hidden name="chat" value={props.chatId} />
-              <SendBox label={`Message ${props.owner}'s receptionist`} name="body" />
-            </form>
-          )}
-          <PastList
+          <ChatPane
             past={props.past}
             current={props.chatId}
             open={(id) => `/ask/${props.handle}?chat=${id}#end`}
-            fresh={`/ask/${props.handle}?chat=new#end`}
-            title="Your past chats here"
-          />
+            fresh={`/ask/${props.handle}?chat=new`}
+            messages={props.messages}
+          >
+            {props.out ? null : (
+              <form
+                class="chat-form reception-send"
+                method="post"
+                action={`/assistants/ask/${props.handle}`}
+                data-waiting="yes"
+              >
+                <Hidden name="chat" value={props.chatId} />
+                <SendBox label={`Message ${props.owner}'s receptionist`} name="body" />
+              </form>
+            )}
+          </ChatPane>
         </>
       )}
     </div>

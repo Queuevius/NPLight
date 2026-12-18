@@ -81,8 +81,10 @@ test("receptionist chats start fresh, can be picked again and deleted", async ()
     page = await open(base, ana, to);
     assert.match(page, /second test/);
     assert.doesNotMatch(page, /Stand-in reply to: first test/);
-    assert.match(page, /Your test chats/);
-    const firstId = /try=([0-9a-z]+)#end">first test/.exec(page)?.[1] ?? "";
+    assert.match(page, /\+ New chat/);
+    assert.match(page, /aria-label="Delete this chat"/);
+    const firstId =
+      /try=([0-9a-z]+)#end"><span class="reception-side-title">first test/.exec(page)?.[1] ?? "";
     assert.ok(firstId);
     page = await open(base, ana, `/receptionist?try=${firstId}`);
     assert.match(page, /Stand-in reply to: first test/);
@@ -99,8 +101,10 @@ test("receptionist chats start fresh, can be picked again and deleted", async ()
       where owner_id = ${anaId} and asker_name = 'bo'`;
     page = await open(base, bo, "/ask/ana");
     assert.doesNotMatch(page, /Stand-in reply to: old question/);
-    assert.match(page, /Your past chats here/);
-    const oldId = /chat=([0-9a-z]+)#end">old question/.exec(page)?.[1] ?? "";
+    assert.match(page, /\+ New chat/);
+    assert.doesNotMatch(page, /Delete this chat/);
+    const oldId =
+      /chat=([0-9a-z]+)#end"><span class="reception-side-title">old question/.exec(page)?.[1] ?? "";
     assert.ok(oldId);
     page = await open(base, bo, `/ask/ana?chat=${oldId}`);
     assert.match(page, /Stand-in reply to: old question/);
@@ -113,7 +117,10 @@ test("receptionist chats start fresh, can be picked again and deleted", async ()
     assert.match(page, /Stand-in reply to: new question/);
 
     // Ana deletes a test chat and one of Bo's.
-    await send(base, ana, `/assistants/receptionist/chats/${firstId}/delete`, {});
+    to = await send(base, ana, `/assistants/receptionist/chats/${firstId}/delete`, {
+      back: "/receptionist?try=new#try",
+    });
+    assert.match(to, /^\/receptionist\?try=new/);
     page = await open(base, ana, "/receptionist");
     assert.doesNotMatch(page, />first test/);
     assert.match(page, /second test/);

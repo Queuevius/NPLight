@@ -7282,19 +7282,92 @@ body.bcb-dragging {
   font: inherit;
   padding: 0.4rem 0.5rem;
 }
-.reception-past {
+/* The receptionist's chats, laid out like other AI chats (LNP39): list beside, chat in the middle. */
+.reception-chat {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  gap: 1rem;
+  align-items: start;
+  margin: 0.5rem 0;
+}
+.reception-side {
+  border-right: 1px solid var(--line, #ddd);
+  padding-right: 0.75rem;
+  max-height: 32rem;
+  overflow-y: auto;
+}
+.reception-newchat {
+  display: block;
+  text-align: center;
+  margin-bottom: 0.5rem;
+}
+.reception-side-list {
   list-style: none;
   padding: 0;
+  margin: 0;
 }
-.reception-past li {
+.reception-side-item {
   display: flex;
-  gap: 0.75rem;
   align-items: center;
-  flex-wrap: wrap;
-  padding: 0.3rem 0;
+  gap: 0.25rem;
+  border-radius: 0.4rem;
 }
-.reception-past form {
+.reception-side-item:hover,
+.reception-side-item.active {
+  background: var(--soft, #eef2f7);
+}
+.reception-side-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0.4rem 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+.reception-side-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reception-side-when {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+.reception-side-item form {
   display: inline;
+}
+.reception-bin {
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0.3rem 0.4rem;
+  opacity: 0.5;
+}
+.reception-side-item:hover .reception-bin,
+.reception-bin:focus-visible {
+  opacity: 1;
+}
+.reception-main {
+  min-width: 0;
+}
+.reception-empty {
+  margin: 2rem 0;
+  text-align: center;
+}
+@media (max-width: 720px) {
+  .reception-chat {
+    grid-template-columns: 1fr;
+  }
+  .reception-side {
+    border-right: none;
+    border-bottom: 1px solid var(--line, #ddd);
+    padding: 0 0 0.5rem;
+    max-height: 12rem;
+  }
+  .reception-bin {
+    opacity: 1;
+  }
 }
 .reception-switch input:focus-visible + .reception-slider {
   outline: 2px solid currentColor;

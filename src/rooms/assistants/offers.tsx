@@ -3125,6 +3125,7 @@ export const room: Room = {
         testing: true,
         chat: text(form, "chat"),
         rules: await instructionsFor(kit.db, "Receptionist"),
+        know: await knowledgeFor(kit, c, "all", text(form, "body")),
       });
       const at = res.chat === undefined ? "" : `try=${res.chat}`;
       return c.redirect(
@@ -3139,7 +3140,9 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       await deleteChat(kit.db, me, c.req.param("id"));
-      return c.redirect("/receptionist?note=Deleted.", 303);
+      const form = await c.req.parseBody();
+      const back = text(form, "back");
+      return c.redirect(back.startsWith("/receptionist") ? back : "/receptionist", 303);
     });
     router.get("/receptionist/chats/:id", async (c) => {
       const me = whoIs(c)?.personId ?? null;
@@ -3203,6 +3206,7 @@ export const room: Room = {
         free,
         chat: text(form, "chat"),
         rules: await instructionsFor(kit.db, "Receptionist"),
+        know: await knowledgeFor(kit, c, "all", text(form, "body")),
       });
       const back = `/ask/${handle}${res.chat === undefined ? "?" : `?chat=${res.chat}`}`;
       return c.redirect(
