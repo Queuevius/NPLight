@@ -1748,3 +1748,20 @@ Rounder, or boarderless"
 - Notes like "didn't answer" show just above the send box, in the chat, on Try it and the ask page.
 - Every dropdown on the site (not lists that show several rows): rounded, a soft line, a drawn
   arrow, the card color behind it; the line turns the accent color on hover.
+
+## LNP40 (18 Dec 2026): BCB files in one zip
+
+Tony (LNP39): "It would be more efficient if terinal skills had me using zip feature from AI like
+you, and my own BCB so users only have to download 1 thing, and all the different files are in
+it."
+
+- When one BCB answer has two or more files (each still its own card with Download), a card
+  under the last one says "All 2 files in one zip: NAME.zip" with Download all. The zip is made
+  in the person's own browser (nothing sent anywhere), files kept as they are, names in any
+  language; Python's unzipper and the usual unzip open it.
+- The BCB names the zip with a line `=== ZIP: name.zip ===`, which doesn't show in the answer;
+  without one it's bcb-files.zip.
+- Found: the BCB was never told how to write files, though its page could draw them. Its
+  always-told moves (in code, so a saved version on the AI Prompts page can't lose them) now
+  say how (a line `=== FILE: name.txt ===`, the file, a line `=== END ===`), that two or more
+  come as one zip, and that commands unpack it with `python3 -m zipfile -e`.
