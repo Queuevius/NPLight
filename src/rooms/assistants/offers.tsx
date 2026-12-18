@@ -123,6 +123,26 @@ import {
   teacherOf,
 } from "./leapfrog.tsx";
 import { docWords } from "./docs.ts";
+import {
+  SPACE_BYTES,
+  SPACE_MB,
+  SPACE_MORE,
+  SpaceCard,
+  dropSpace,
+  dropSpaceFile,
+  saveFilesIn,
+  savedPieces,
+  savedText,
+  sizeText,
+  spaceFiles,
+  spaceHow,
+  spaceName,
+  spaceOf,
+  used,
+} from "./space.tsx";
+
+// The space address answers only people's own files (LNP37); the app sends them through here.
+export { spaceResponse } from "./space.tsx";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
@@ -1106,7 +1126,17 @@ function Chat(props: {
   const said = (body: string) => {
     if (bcb)
       return piecesOf(withoutMoves(body)).map((p) =>
-        "text" in p ? formatted(p.text) : <PostOffer title={p.title} body={p.body} />,
+        "text" in p ? (
+          savedPieces(p.text).map((q) =>
+            "text" in q ? (
+              formatted(q.text)
+            ) : (
+              <SpaceCard saved={q.saved} name={q.name} extra={q.extra} />
+            ),
+          )
+        ) : (
+          <PostOffer title={p.title} body={p.body} />
+        ),
       );
     const m = START_MARK.exec(body);
     if (m === null) return body;
@@ -1657,6 +1687,9 @@ function BcbLeft(props: {
           </noscript>
         </form>
       ) : null}
+      <a class="bcb-space-open" href="/BCB/space" title="Pages and files your BCB made for you">
+        Your space
+      </a>
       {props.found !== null ? (
         <>
           <div class="bcb-results-bar">
@@ -2014,6 +2047,7 @@ export const room: Room = {
       await kit.db.sql`delete from assistants_threads where person_id = ${p}`;
       await kit.db.sql`delete from assistants_feedback where person_id = ${p}`;
       await kit.db.sql`delete from assistants_credits where holder = ${`p${p}`}`;
+      await dropSpace(kit, p);
     });
 
     const outside = (signedIn: boolean) =>
@@ -2406,7 +2440,8 @@ export const room: Room = {
             ? ""
             : `\n\nLinks in their newest message that couldn't be read:${unread}`) +
           greyedRuns(all) +
-          bcbMoves(others, others.length > 0);
+          bcbMoves(others, others.length > 0) +
+          (h.personId === null ? "" : await spaceHow(kit, h.personId));
         return { system, letters: rb.letters, sent: rb.sent };
       };
       const yvonneSystem = async (): Promise<string> =>
@@ -2652,6 +2687,8 @@ export const room: Room = {
         if (thread.pin === "" && !isDone(answer) && closesTask(checked.text))
           answer += "\n[[task-done]]";
         answer = keptAnswer(answer);
+        // Files the BCB wrote go into the person's own space (LNP37).
+        if (h.personId !== null) answer = await saveFilesIn(kit, h.personId, answer);
         if (answer === "") answer = "OK.";
       }
       // A saved tour the helper picked again costs nothing; a new one is kept for others too,
@@ -2682,7 +2719,7 @@ export const room: Room = {
           insert into assistants_reads (message_id, key, title)
           values (${answerId}, ${r.key}, ${r.title.slice(0, 200)})
           on conflict (message_id, key) do nothing`;
-      const shown = where.bcb ? withoutMoves(shownAnswer(answer)) : shownAnswer(answer);
+      const shown = where.bcb ? savedText(withoutMoves(shownAnswer(answer))) : shownAnswer(answer);
       await kit.db.sql`
         update assistants_threads set last_message = ${short(shown, 250)},
           updated_at = now()
@@ -2876,6 +2913,78 @@ export const room: Room = {
 
     // Task done (LNP36, as in the Nexus BCB): the BCB writes what's worth carrying over, and a new
     // chat opens with it. Without the AI or credit, the new chat just opens.
+    // Your space (LNP37): the pages and files the person's BCB made for them, with Delete.
+    router.get("/space", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const space = await spaceOf(kit, me);
+      const files = await spaceFiles(kit.db, me);
+      const link = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
+      const body = (
+        <div class="bcb-space-page">
+          <h1>Your space</h1>
+          <p>
+            Your BCB saves pages and files here when you ask it to make something you can open or
+            share, like a page, a game or a tool. Anyone with the link can open them.
+          </p>
+          {space === null ? null : (
+            <p>
+              Its address:{" "}
+              <a class="bcb-space-link" href={space} target="_blank" rel="noopener">
+                {space}
+              </a>
+            </p>
+          )}
+          <p class="bcb-space-used">
+            Used {sizeText(used(files))} of {SPACE_MB} MB (
+            {Math.min(100, Math.round((used(files) / SPACE_BYTES) * 100))}
+            %). {SPACE_MORE}
+          </p>
+          {files.length === 0 ? (
+            <p class="bcb-space-empty">
+              Nothing here yet. Ask your BCB to make you something, for example: Make me a page
+              about my favorite places.
+            </p>
+          ) : (
+            <ul class="bcb-space-list">
+              {files.map((f) => (
+                <li>
+                  <a href={link(f.name)} target="_blank" rel="noopener">
+                    {f.name}
+                  </a>
+                  <span class="bcb-space-size">{sizeText(f.bytes)}</span>
+                  <form method="post" action="/assistants/space/delete">
+                    <Hidden name="name" value={f.name} />
+                    <button
+                      class="bcb-small-btn"
+                      type="submit"
+                      onclick={`return confirm("Delete ${f.name} from your space?")`}
+                    >
+                      Delete
+                    </button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            <a class="button button-plain" href="/BCB">
+              Back to your BCB
+            </a>
+          </p>
+        </div>
+      );
+      return screen(c, kit, "Your space", body);
+    });
+    router.post("/space/delete", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const name = spaceName(typeof form["name"] === "string" ? form["name"] : "");
+      if (name !== null) await dropSpaceFile(kit, me, name);
+      return c.redirect("/BCB/space", 303);
+    });
+
     router.post("/task-done", async (c) => {
       const form = await c.req.parseBody();
       const h = holderOf(c);

@@ -13,10 +13,18 @@ import { createDoorIn } from "./core/door-in/offers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { createActivity, every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
-import { aiFor, emailFor, filesFor, pagesFor, textsFor } from "./core/adapters/offers.ts";
+import {
+  aiFor,
+  emailFor,
+  filesFor,
+  pagesFor,
+  spaceAddress,
+  textsFor,
+} from "./core/adapters/offers.ts";
 import { fediverseName, personByFediverseName } from "./rooms/accounts/offers.tsx";
 import { OLD_GROUP, OLD_HOME, oldSiteGroup } from "./rooms/bridge/offers.tsx";
 import { postForFediverse, postsForFediverse } from "./rooms/posts/offers.tsx";
+import { spaceResponse } from "./rooms/assistants/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 import { forwardTo } from "./forward-hosts.ts";
 
@@ -48,6 +56,15 @@ const NEED_ACCOUNT = "You need to sign in or sign up before continuing.";
 
 export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOMS): Hono {
   const app = new Hono();
+  const files = filesFor(settings.filesDir);
+  // People's own spaces (LNP37): the space address (u. in front of this copy's) answers only
+  // their files, never a Needpedia page, so nothing there can reach a sign-in.
+  const spaceHost = new URL(spaceAddress(settings.publicUrl)).hostname;
+  app.use("*", async (c, next) => {
+    const host = (c.req.header("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (host !== spaceHost) return next();
+    return spaceResponse(db, files, c.req.method, new URL(c.req.url).pathname);
+  });
   // Pages asked for on another address of this copy (www. or l.) open on the public address.
   app.use("*", async (c, next) => {
     const url = new URL(c.req.url);
@@ -208,7 +225,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     doorIn: createDoorIn(db),
     events,
     adminRecord,
-    files: filesFor(settings.filesDir),
+    files,
     ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
     email: mail.email,
     texts: texting.texts,

@@ -678,3 +678,14 @@ export const HOME_VIDEO = {
 // The original Needpedia (Rails), at its address since NP Light took over needpedia.org on
 // 14 Dec 2026. It cannot federate by itself; the bridge room shows its public posts here.
 export const OLD_SITE = "https://o.needpedia.org";
+
+// People's own spaces (LNP37): pages and files a person's BCB writes for them, served at a
+// separate address (u. in front of this copy's own) so a page there can never reach anyone's
+// Needpedia sign-in. For needpedia.org that's u.needpedia.org.
+export const SPACE_PREFIX = "u.";
+
+export function spaceAddress(home: string): string {
+  const url = new URL(home);
+  url.hostname = SPACE_PREFIX + url.hostname;
+  return url.origin;
+}

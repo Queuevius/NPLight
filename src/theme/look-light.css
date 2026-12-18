@@ -7057,3 +7057,64 @@ body.bcb-dragging {
 .bcb-app .chat-feedback summary {
   display: none;
 }
+
+/* LNP37: people's own spaces. A saved file's card in the chat, the link on the left side, and
+   the Your space page. */
+.bcb-space-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.bcb-app .bcb-space-card {
+  border-color: var(--bcb-border);
+  background: var(--bcb-surface2);
+}
+
+.bcb-space-link {
+  overflow-wrap: anywhere;
+}
+
+.bcb-space-all {
+  font-size: 0.85rem;
+}
+
+.bcb-space-open {
+  display: block;
+  margin: 0.45rem 0.8rem 0;
+  font-size: 0.9rem;
+}
+
+.bcb-space-page {
+  max-inline-size: 46rem;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-2);
+}
+
+.bcb-space-list {
+  list-style: none;
+  padding: 0;
+}
+
+.bcb-space-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-block-end: 1px solid var(--color-line);
+}
+
+.bcb-space-list li a {
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+}
+
+.bcb-space-size {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
