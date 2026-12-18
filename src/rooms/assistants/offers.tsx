@@ -145,6 +145,9 @@ import {
   ownerNotes,
   alertChoices,
   saveAlerts,
+  pastChats,
+  deleteChat,
+  RECEPTION_DEFAULT,
   receptionHow,
   receptionButton,
   receptionOf,
@@ -202,6 +205,7 @@ export const HELPERS = [
   "ModAid",
   "Teacher",
   "BCB",
+  "Receptionist",
 ] as const;
 type Helper = (typeof HELPERS)[number];
 export const HELPER_LABELS: Record<Helper, string> = {
@@ -212,6 +216,7 @@ export const HELPER_LABELS: Record<Helper, string> = {
   ModAid: "Mod aids (Needpedia's rules for every group's mod aid; these win)",
   Teacher: "Project Leapfrog teachers (added to their BCB's instructions)",
   BCB: "BCBs (everyone's own personal AI at /BCB; its safety rules are Yvonne's)",
+  Receptionist: "Receptionists (the part of a BCB others ask at /ask/NAME; {owner} is its person)",
 };
 // The knowledge parts, and which helper part each goes with.
 export const PARTS: Record<string, string> = {
@@ -610,7 +615,9 @@ export async function instructionsFor(db: Database, helper: string): Promise<str
           ? TEACHER_DEFAULT
           : helper === "BCB"
             ? BCB_DEFAULT
-            : FALLBACK)
+            : helper === "Receptionist"
+              ? RECEPTION_DEFAULT
+              : FALLBACK)
   );
 }
 
@@ -3073,7 +3080,9 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const notes = await ownerNotes(kit.db, me);
-      const tried = await askerChat(kit.db, me, `p${me}`);
+      // Test chats (LNP39): the one picked (?try=), or the newest if still fresh, or a new one.
+      const fresh = c.req.query("try") === "new";
+      const tried = fresh ? null : await askerChat(kit.db, me, `p${me}`, c.req.query("try") ?? "");
       const body = (
         <ReceptionSetup
           r={await receptionOf(kit.db, me)}
@@ -3082,6 +3091,8 @@ export const room: Room = {
           chats={await ownerChats(kit.db, me)}
           saved={c.req.query("saved") === "yes"}
           tried={tried === null ? [] : await chatMessages(kit.db, tried.id)}
+          tryChat={tried?.id ?? (fresh ? "new" : "")}
+          pastTries={await pastChats(kit.db, me, `p${me}`)}
           note={(c.req.query("note") ?? "").slice(0, 300)}
           alerts={await alertChoices(kit.db, me)}
           phoneOk={(await levelOf(kit.db, me)) === "master_admin"}
@@ -3112,13 +3123,23 @@ export const room: Room = {
         words: text(form, "body"),
         free: await unlimited(kit, c),
         testing: true,
+        chat: text(form, "chat"),
+        rules: await instructionsFor(kit.db, "Receptionist"),
       });
+      const at = res.chat === undefined ? "" : `try=${res.chat}`;
       return c.redirect(
         res.ok || res.why === ""
-          ? "/receptionist#end"
-          : `/receptionist?note=${encodeURIComponent(res.why)}`,
+          ? `/receptionist?${at}#end`
+          : `/receptionist?${at}&note=${encodeURIComponent(res.why)}`,
         303,
       );
+    });
+    // Its person deletes a chat, a test one or someone's (LNP39).
+    router.post("/receptionist/chats/:id/delete", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      await deleteChat(kit.db, me, c.req.param("id"));
+      return c.redirect("/receptionist?note=Deleted.", 303);
     });
     router.get("/receptionist/chats/:id", async (c) => {
       const me = whoIs(c)?.personId ?? null;
@@ -3138,7 +3159,12 @@ export const room: Room = {
       if (owner === null) return c.notFound();
       const r = await receptionOf(kit.db, owner.personId);
       const h = holderOf(c);
-      const chat = r.on ? await askerChat(kit.db, owner.personId, h.key) : null;
+      // The chat picked (?chat=), or the newest if still fresh, or a new one (LNP39).
+      const fresh = c.req.query("chat") === "new";
+      const chat =
+        r.on && !fresh
+          ? await askerChat(kit.db, owner.personId, h.key, c.req.query("chat") ?? "")
+          : null;
       const free = await unlimited(kit, c);
       const used = free ? 0 : await usedToday(kit.db, h.key);
       const body = (
@@ -3147,6 +3173,8 @@ export const room: Room = {
           handle={handle}
           on={r.on}
           paused={r.stoppedWhy !== ""}
+          chatId={chat?.id ?? (fresh ? "new" : "")}
+          past={h.personId === null || !r.on ? [] : await pastChats(kit.db, owner.personId, h.key)}
           messages={chat === null ? [] : await chatMessages(kit.db, chat.id)}
           signedIn={h.personId !== null}
           note={(c.req.query("note") ?? "").slice(0, 300)}
@@ -3173,10 +3201,12 @@ export const room: Room = {
         ip: c.req.header("cf-connecting-ip") ?? "",
         words: text(form, "body"),
         free,
+        chat: text(form, "chat"),
+        rules: await instructionsFor(kit.db, "Receptionist"),
       });
-      const back = `/ask/${handle}`;
+      const back = `/ask/${handle}${res.chat === undefined ? "?" : `?chat=${res.chat}`}`;
       return c.redirect(
-        res.ok || res.why === "" ? `${back}#end` : `${back}?note=${encodeURIComponent(res.why)}`,
+        res.ok || res.why === "" ? `${back}#end` : `${back}&note=${encodeURIComponent(res.why)}`,
         303,
       );
     });
@@ -4011,7 +4041,9 @@ export const room: Room = {
           <h1>AI Prompts</h1>
           <p>
             Yvonne is one AI: her own instructions go with every chat, then the part for who she is
-            talking to. <a href="/assistants/knowledge">Yvonne's knowledge</a>{" "}
+            talking to. An AI type with no version here uses its built-in one: New ... version opens
+            it to read or change (receptionists included).{" "}
+            <a href="/assistants/knowledge">Yvonne's knowledge</a>{" "}
             <a href="/assistants/yvonne-log">Yvonne's log</a>
           </p>
           <p class="row">
