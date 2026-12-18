@@ -1734,3 +1734,17 @@ tools, requests, time banking, and so much more could be coordinated."
   migration 0017) and one chat as data (source like nexus:ID, title, created_at, updated_at,
   messages with role and content). A chat sent again replaces its copy. Tony's computer runs
   nexus-to-bcb.py every 15 minutes, sending new or changed chats from ~/admin-convs.
+
+## LNP39e (18 Dec 2026): Receptionist always answers, rounder dropdowns
+
+Tony (LNP39): ""The receptionist didn't answer. Please try again." this happened after the second
+question and it happened way above for some reason." "the drop down boxes for stuff like
+'notification only' is grey and boxy and looks lame. We should make those look nicer too.
+Rounder, or boarderless"
+
+- Answering: up to three rounds of reading and searching; if the answer is still only reading
+  lines or empty, it's asked once more to answer with what it has. The deeper model failing
+  keeps the first answer instead of failing the whole question.
+- Notes like "didn't answer" show just above the send box, in the chat, on Try it and the ask page.
+- Every dropdown on the site (not lists that show several rows): rounded, a soft line, a drawn
+  arrow, the card color behind it; the line turns the accent color on hover.
