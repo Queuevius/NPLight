@@ -1511,3 +1511,28 @@ more useful."
 - Chat type Thread shows a Thread picker under it.
 - The effort menu says each level's rounds: Fast 2, Med 4, High 8, Max 15 (how many more answers
   one message may take when the BCB peeks back or reads on).
+
+## LNP37 (17 Dec 2026): People's own spaces
+
+Tony (LNP36): "Do these BCB spaces have any server access yet? I want them to be able to claim a
+bit for users so they can try their own stuff like I did with 3D mode Needpedia. Naturally it can
+tell users that they can contact me for more, and doesn't crash, or slow down the server much."
+
+- A BCB writes a file between a line `[[file: NAME]]` and a line `[[/file]]` when its person asks
+  for a page, game, tool or file. It's saved at once in their space; the chat shows a card with the
+  link (or why it wasn't saved, and to contact Tony for more room). The saved answer keeps only
+  `[[saved: NAME | ADDRESS]]`, which the BCB reads later as what it saved.
+- The space address is u. in front of the copy's own (u.needpedia.org), made by spaceAddress in
+  the core adapters (a core change). A person's files are at /THEIR_NAME/NAME there (their
+  fediverse name); index.html opens at /THEIR_NAME/.
+- That address answers only these files, never a Needpedia page, and sends each file with a
+  sandbox rule (scripts run, but with no address of their own: no cookies, no sign-in, no saved
+  browser storage, nothing of another person's). Only GET and HEAD.
+- Room: 100 MB each, 5 MB a file, 500 files, 5 GB for everyone together (so the disk never fills).
+  Files only, nothing runs on the server. Kinds: html, css, js, json, txt, md, csv, svg.
+- Your space (/BCB/space, linked on the BCB's left side) lists the files with their size, a link
+  each and Delete, and how much room is used. Deleting an account takes its space away.
+- Code: src/rooms/assistants/space.tsx, its table assistants_space_files (migration 0013), the
+  app's first step in src/app.ts. Journey: journeys/bcb-space.test.ts.
+- Needs, on Tony's side: the address u.needpedia.org in Cloudflare, sent to the same place as
+  needpedia.org by the server's tunnel.
