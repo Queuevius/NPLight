@@ -127,6 +127,9 @@ export const OLD_ADDRESSES: Swap[] = [
   // Not an old page: the pages and files a BCB made for its person (LNP37).
   [/^\/bcb\/space$/i, () => "/assistants/space"],
   [/^\/bcb\/posts$/i, () => "/assistants/posts"],
+  // Not an old page: a person's receptionist, and the page people ask it at (LNP38).
+  [/^\/bcb\/receptionist$/i, () => "/assistants/receptionist"],
+  [/^\/ask\/([a-z0-9_]{1,30})$/, (m) => `/assistants/ask/${m[1] ?? ""}`],
   // Not old pages: Project Leapfrog teacher spaces (LNP30). A teacher's return link is
   // /leapfrog/ and their own code.
   [/^\/leapfrog$/, () => "/assistants/leapfrog"],

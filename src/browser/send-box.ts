@@ -151,6 +151,23 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted && document.querySelector(".send-stop") !== null) window.location.reload();
 });
 
+// A form that shows the waiting bubble without a Stop (a receptionist's ask page, LNP38).
+(() => {
+  for (const form of Array.from(document.querySelectorAll<HTMLFormElement>("form[data-waiting]"))) {
+    if (form.dataset["waitReady"] === "yes") continue;
+    form.dataset["waitReady"] = "yes";
+    let sent = false;
+    form.addEventListener("submit", (e) => {
+      if (sent) {
+        e.preventDefault();
+        return;
+      }
+      sent = true;
+      showWaiting(form);
+    });
+  }
+})();
+
 // Sent (LNP38): the words leave the box at once and show in the chat as their message, with the
 // AI's answer waiting under it. A hidden copy of the words is what gets sent (the page's list
 // of what to send is made just after this).

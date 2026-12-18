@@ -22,7 +22,14 @@ import {
   SendBox,
   TextArea,
 } from "../../theme/offers.tsx";
-import { helperAddress, helperToken, nameOf, personIdFor, screen } from "../accounts/offers.tsx";
+import {
+  helperAddress,
+  helperToken,
+  nameOf,
+  personByFediverseName,
+  personIdFor,
+  screen,
+} from "../accounts/offers.tsx";
 import { looksForYvonne, notifyPerson, setLines, setLook } from "../notifications/offers.tsx";
 import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
 import { meterForYvonne, meterOf, setMeter } from "../reactions/offers.tsx";
@@ -123,6 +130,25 @@ import {
   teacherOf,
 } from "./leapfrog.tsx";
 import { docWords } from "./docs.ts";
+import {
+  AskPage,
+  OwnerChatPage,
+  ReceptionSetup,
+  ask,
+  askAddress,
+  askerChat,
+  chatById,
+  chatMessages,
+  leftToday,
+  markNotesSeen,
+  ownerChats,
+  ownerNotes,
+  receptionHow,
+  receptionOf,
+  saveReception,
+  usedToday,
+  RECEPTION_DAILY,
+} from "./reception.tsx";
 import {
   SPACE_BYTES,
   SPACE_MB,
@@ -1700,6 +1726,13 @@ function BcbLeft(props: {
       >
         Your posts
       </a>
+      <a
+        class="bcb-space-open"
+        href="/BCB/receptionist"
+        title="Who asked your receptionist, and messages it took for you"
+      >
+        Your receptionist
+      </a>
       {props.found !== null ? (
         <>
           <div class="bcb-results-bar">
@@ -2241,6 +2274,13 @@ export const room: Room = {
               Your Project Leapfrog space is your BCB: <a href="/BCB">open your BCB</a>.
             </p>
           )}
+          {who === null ? null : (
+            <p class="chat-own-links">
+              <a href="/BCB">Your BCB</a>
+              {" \u00B7 "}
+              <a href="/BCB/receptionist">Your receptionist</a> (who asked it, and messages for you)
+            </p>
+          )}
           <div class="chatbot chat-page">
             <ThreadList
               threads={threads}
@@ -2452,6 +2492,7 @@ export const room: Room = {
           brief.purpose +
           (rb.text === "" ? "" : `\n\nWhat you read for this answer:${rb.text}`) +
           (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+          (h.personId === null || !where.bcb ? "" : await receptionHow(kit, h.personId)) +
           (uploads.length > 0 ? PICTURE_NOTE : "") +
           (unread === ""
             ? ""
@@ -3021,6 +3062,89 @@ export const room: Room = {
         </div>
       );
       return screen(c, kit, "Your BCB posts", body);
+    });
+    // Receptionists (LNP38, see reception.tsx): the owner's page, at /BCB/receptionist.
+    router.get("/receptionist", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const notes = await ownerNotes(kit.db, me);
+      const body = (
+        <ReceptionSetup
+          r={await receptionOf(kit.db, me)}
+          address={await askAddress(kit, me)}
+          notes={notes}
+          chats={await ownerChats(kit.db, me)}
+          saved={c.req.query("saved") === "yes"}
+        />
+      );
+      await markNotesSeen(kit.db, me);
+      return screen(c, kit, "Your receptionist", body);
+    });
+    router.post("/receptionist", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      await saveReception(kit.db, me, text(form, "on") === "yes", text(form, "sheet"));
+      return c.redirect("/BCB/receptionist?saved=yes", 303);
+    });
+    router.get("/receptionist/chats/:id", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const chat = await chatById(kit.db, c.req.param("id"));
+      if (chat === null || chat.owner_id !== me) return c.redirect("/BCB/receptionist", 302);
+      const owner = (await nameOf(kit.db, me)) ?? "";
+      const body = (
+        <OwnerChatPage chat={chat} messages={await chatMessages(kit.db, chat.id)} owner={owner} />
+      );
+      return screen(c, kit, "Your receptionist", body);
+    });
+    // The page people ask at, /ask/THEIR_NAME: their own conversation with it.
+    router.get("/ask/:handle", async (c) => {
+      const handle = c.req.param("handle");
+      const owner = await personByFediverseName(kit.db, handle);
+      if (owner === null) return c.notFound();
+      const r = await receptionOf(kit.db, owner.personId);
+      const h = holderOf(c);
+      const chat = r.on ? await askerChat(kit.db, owner.personId, h.key) : null;
+      const free = await unlimited(kit, c);
+      const used = free ? 0 : await usedToday(kit.db, h.key);
+      const body = (
+        <AskPage
+          owner={owner.name}
+          handle={handle}
+          on={r.on}
+          messages={chat === null ? [] : await chatMessages(kit.db, chat.id)}
+          named={chat !== null && chat.asker_name !== ""}
+          signedIn={h.personId !== null}
+          note={(c.req.query("note") ?? "").slice(0, 300)}
+          left={leftToday(used)}
+          out={used >= RECEPTION_DAILY}
+        />
+      );
+      return screen(c, kit, `Ask ${owner.name}'s receptionist`, body);
+    });
+    router.post("/ask/:handle", async (c) => {
+      const handle = c.req.param("handle");
+      const owner = await personByFediverseName(kit.db, handle);
+      if (owner === null) return c.notFound();
+      const form = await c.req.parseBody();
+      const h = holderOf(c);
+      const free = await unlimited(kit, c);
+      const signedName = h.personId === null ? null : await nameOf(kit.db, h.personId);
+      const res = await ask(kit, {
+        ownerId: owner.personId,
+        asker: h.key,
+        askerPerson: h.personId,
+        askerName: signedName ?? text(form, "asker"),
+        ip: c.req.header("cf-connecting-ip") ?? "",
+        words: text(form, "body"),
+        free,
+      });
+      const back = `/ask/${handle}`;
+      return c.redirect(
+        res.ok || res.why === "" ? `${back}#end` : `${back}?note=${encodeURIComponent(res.why)}`,
+        303,
+      );
     });
     router.post("/space/delete", async (c) => {
       const me = whoIs(c)?.personId ?? null;

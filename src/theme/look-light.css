@@ -7160,3 +7160,33 @@ body.bcb-dragging {
     content: "\2E\2E\2E";
   }
 }
+
+/* Receptionists (LNP38): the owner's page and the page people ask at. */
+.reception-page {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+.reception-notes,
+.reception-chats {
+  list-style: none;
+  padding: 0;
+}
+.reception-notes li,
+.reception-chats li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line, #ddd);
+}
+.reception-new {
+  font-weight: 600;
+}
+.reception-last {
+  opacity: 0.8;
+}
+.reception-log {
+  max-height: none;
+  margin: 1rem 0;
+}
+.chat-own-links {
+  margin: 0.5rem 1rem;
+}
