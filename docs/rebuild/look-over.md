@@ -1708,3 +1708,29 @@ public on, and I can't guess or read it out of Tony's private chats." :(
   stranger; when unsure what's meant, it says what it most likely is and asks. It also gets
   Needpedia's own notes (Yvonne's knowledge for everyone) that fit the question.
 - No pictures for receptionists for now (Tony: "no pics necessary for now").
+
+## LNP39d (18 Dec 2026): Receptionists share openly, search all chats, Nexus chats copied in
+
+Tony (LNP39): "Oh I didn't realize it's set to only share what's in the instruction sheet. That's
+not as useful as having their receptionist be able to access their threads. The goal is to have
+people store no sensitive info and their receptionist being a double checker and a reminder for
+them about that." "Security walls slowing us down is a bigger threat, we need to show people
+it's possible to do things no one's ever seen before." "Think about an entire community of
+collaborators who know what the users like and are currently workin on. The coordination of
+tools, requests, time banking, and so much more could be coordinated."
+
+- Its built-in instructions (AI type Receptionist) now: share freely what's about its person's
+  work, projects, tools, ideas, interests and plans; the instruction sheet comes first. Kept back
+  always: passwords, keys, codes, account or ID numbers, where they live or will be, phone or
+  private email, health, money troubles, legal trouble, things said in confidence, other people's
+  private details. Found one: [[sensitive-found: what kind and the chat's title]] makes a note
+  ("Sensitive in your BCB (please take it out)") and the alert the person chose for "It finds
+  something sensitive in your BCB", once per thing a month.
+- It gets the titles of its person's newest 150 BCB chats (T numbers) and the newest chats'
+  words (20,000 letters, was 40,000); [[search: words]] searches every BCB chat (messages holding
+  all the words, 8 newest), [[read: T3]] reads a chat's last 40 messages, [[read: an address]]
+  reads any public web page. No web search.
+- Copying chats in: POST /assistants/bcb/import with header x-import-key (assistants_import_keys,
+  migration 0017) and one chat as data (source like nexus:ID, title, created_at, updated_at,
+  messages with role and content). A chat sent again replaces its copy. Tony's computer runs
+  nexus-to-bcb.py every 15 minutes, sending new or changed chats from ~/admin-convs.
