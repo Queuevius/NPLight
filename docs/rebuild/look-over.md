@@ -1622,3 +1622,26 @@ gets messages: "That's a great idea and /AI should have a link to that in additi
 - Links: "Your receptionist" beside "Your posts" in the BCB, and on /AI. The BCB is told it exists.
 - Not yet: people adding their own AI key (with a spending cap); asking from inside another
   instance's BCB (today they open the ask page); Yvonne's knowledge about it (after the rebuild).
+
+## LNP38c (17 Dec 2026): Receptionist page changes
+
+Tony (LNP38): "In /ai I'm seeing " Your receptionist (who asked it, and messages for you)", let's
+remove the stuff in paranthesis." "In /receptionist it says "Turn my receptionist on", that
+sounds like an HR violation. Let's change that to "Acivate My Receptionist". And give it a nice
+big toggle switch." "we need a chat window for the receptionist so people can test how it's
+performing. And so it can answer questions about itself." "The instruction sheet section should
+be collapsable, as should the receptionist chat window and "conversations" and "Messages for
+you"." "I def want it to be a feature that requires the one asking is logged in, not just
+anyone online."
+
+- needpedia.org/receptionist (and /BCB/receptionist): opens with Tony's words about Needpedia,
+  /impact and /receptionist, then "the part of your BCB harness other people can talk to".
+- A big sliding switch, Activate My Receptionist. Instruction sheet, Try it, Messages for you
+  and Conversations each fold (all open at first).
+- Try it: the owner's own chat with it (works while off). Nothing is passed on; a message or
+  suspicious question shows as "(Test: this would reach you as ...)". It can explain itself.
+  The owner's tries aren't listed under Conversations.
+- Asking needs a sign-in; signed out, the ask page says to sign in. The asker's Needpedia name is
+  used (the name box is gone).
+- A Receptionist item in the profile sidebar (Impacts, Pictures and the rest): your own setup
+  page, or the other person's ask page when theirs is on.
