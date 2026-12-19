@@ -1795,3 +1795,18 @@ menu. Please don't alter other pages"
   an ellipsis when long, the whole name on hover, underlined on hover. Clicking it still opens
   the list of threads. Styled by its own id only (`#bcb-thread-pick`), so no other page or
   dropdown changes; Chat type keeps its box and arrow.
+
+## LNP40d (19 Dec 2026): BCB page names, session numbers, Chat type with no box
+
+Tony: ""Your posts" should be changed to "Your BCB Posts" "Receptionist" should be in /AI not /BCB
+and let's change "Sessions of [thread name]" to instead say "Sessions:". Remember thread sessions
+should get numbered, and have a code. The drop down for Chat type should lose the white
+background. So it's just white text and the drop down symbol."
+
+- Your posts is now Your BCB Posts. The BCB page no longer links the receptionist; /AI already
+  does (beside Your BCB).
+- The list heading says Sessions:, and each session of a thread starts with the thread's code
+  and its number, oldest first (GARDENCLUB1, GARDENCLUB2). Counted apart from the chat list,
+  which holds only the newest 300 chats. Deleting a session moves the later ones down by one.
+- Chat type has no box now: its text and the arrow, styled by its own id only
+  (`#bcb-chat-type`).
