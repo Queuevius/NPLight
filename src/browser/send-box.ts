@@ -1,3 +1,18 @@
+// In a frame (Yvonne's drop-down, LNP42e), the chat scrolls only itself: scrolling a message
+// into view the usual way also moves the page around the drop-down.
+const inFrame = window.top !== window;
+function bring(log: HTMLElement, el: Element, block: "start" | "end", smooth = false): void {
+  if (!inFrame) {
+    el.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block });
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  if (log.scrollHeight > log.clientHeight + 2) {
+    const box = log.getBoundingClientRect();
+    log.scrollTop += block === "start" ? r.top - box.top : r.bottom - box.bottom;
+  } else window.scrollBy(0, block === "start" ? r.top : r.bottom - window.innerHeight);
+}
+
 // Runs where there is a send box (Yvonne's chat, comment boxes). On a computer Enter sends and
 // Shift with Enter starts a new line; on a phone Enter is a new line and the arrow sends. The
 // box grows as the words need more room, never covering them, and its corner still resizes it.
@@ -122,8 +137,8 @@ function picked(box: HTMLTextAreaElement): number {
       if (!more) down.classList.remove("chat-down-glow");
     };
     down.addEventListener("click", () => {
-      const end = log.querySelector("#end") ?? log.lastElementChild;
-      end?.scrollIntoView({ behavior: "smooth", block: "end" });
+      const end = log.querySelector("[data-chat-end]") ?? log.lastElementChild;
+      if (end !== null) bring(log, end, "end", true);
     });
     log.addEventListener("scroll", show, { passive: true });
     window.addEventListener("scroll", show, { passive: true });
@@ -134,8 +149,12 @@ function picked(box: HTMLTextAreaElement): number {
       const newest = answers[answers.length - 1];
       if (window.location.hash === "#end" && newest !== undefined) {
         if (newest.offsetHeight > tall() * 0.8) {
-          newest.scrollIntoView({ block: "start" });
+          bring(log, newest, "start");
           down.classList.add("chat-down-glow");
+        } else if (inFrame) {
+          // In a frame the end marker has no id, so the browser didn't jump: go there here.
+          const end = log.querySelector("[data-chat-end]");
+          if (end !== null) bring(log, end, "end");
         }
       }
       show();
@@ -218,10 +237,42 @@ function showWaiting(form: HTMLFormElement): void {
     row.append(face, bubble);
     return row;
   };
-  const end = log.querySelector("#end");
+  const end = log.querySelector("[data-chat-end]");
   if (words.trim() !== "") log.insertBefore(said(true, words), end);
   const waiting = said(false, "Thinking");
   waiting.dataset["chatWaiting"] = "yes";
   log.insertBefore(waiting, end);
-  waiting.scrollIntoView({ block: "end" });
+  bring(log, waiting, "end");
 }
+
+// Copy buttons on code boxes in Yvonne's chat (LNP42e); the BCB page has its own.
+(() => {
+  if (document.querySelector("[data-bcb-app]") !== null) return;
+  document.addEventListener("click", (e) => {
+    const b = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-copy-box]");
+    if (b === null || b === undefined) return;
+    const text = b.parentElement?.querySelector("pre")?.textContent ?? "";
+    const done = (): void => {
+      b.textContent = "Copied";
+      window.setTimeout(() => {
+        b.textContent = "Copy";
+      }, 1500);
+    };
+    if (navigator.clipboard !== undefined && window.isSecureContext) {
+      void navigator.clipboard.writeText(text).then(done);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.className = "bcb-offscreen";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      done();
+    } catch {
+      // The text can still be selected by hand.
+    }
+    ta.remove();
+  });
+})();

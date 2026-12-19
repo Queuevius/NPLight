@@ -80,6 +80,9 @@ export const KINDS: Record<string, string> = {
   receptionist:
     "Your receptionist: it took a message, turned down a suspicious question, someone new " +
     "asked it, or it got a flood of questions (the ones you picked on your receptionist page).",
+  support:
+    "Someone wants to subscribe ($1 or $5 a month), donate (PayPal or tax-deductible), or help " +
+    "another way, at needpedia.org/support.",
   "ai-check-failing": "The AI check could not reach the AI three times in a row.",
   "ai-check-behind": "More new writing than the AI check's hourly limit; it catches up later.",
   "old-site-visitors": "The old site has visitors.",
@@ -835,6 +838,13 @@ export const room: Room = {
       const link = String(event.data["link"] ?? "");
       await alert(kit.db, "space-full", 0, 0, String(event.data["said"] ?? "A space is full."), {
         link: link.startsWith("/") ? link : "",
+      });
+    });
+
+    // Supporting Needpedia (LNP42e): Tony wants to know right away.
+    kit.events.on("assistants.support", async (event) => {
+      await alert(kit.db, "support", 0, 0, String(event.data["said"] ?? "Support").slice(0, 600), {
+        link: "/phone-alerts/activity",
       });
     });
 

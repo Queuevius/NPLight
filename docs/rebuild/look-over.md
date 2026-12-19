@@ -1966,3 +1966,33 @@ your account": "Does it not know we're on LNP either?"
   servers); she can't read their BCB's chats or receptionist (needpedia.org/BCB). About 80
   words-pieces per Yvonne message. The old wording itself is in her saved instructions on the
   AI Prompts page (/assistants/prompts): worth cleaning up there.
+
+## LNP42e (19 Dec 2026): Support Needpedia; Copy boxes for Yvonne; no more jumping page
+
+Tony: "we should also give users an option to subscribe for 1 or 5 dollars a month and I'll get
+an alert so I can set that system up for them." "for now we'll have the link go to a placeholder
+post thanking them for their interests, mentioning we have paypal and a 501c3 option, and to let
+us know. Instead of giving them an email and hopin they use it, I wanna provide the email and a
+box that let's them just notify us directly. That's something I'll wanna know about immediately
+on my computer and via phone notification app. When their AI run out of credits subscribing to
+Needpedia should be an option too." "Can we make Yvonne present the code in a copy-paste box. I'd
+like all my AI to use the all people (and terminal skills post when necessary)." "The page
+probably shouldn't move around every time I ask Yvonne something".
+
+- /support (also /donate, /subscribe), linked in every page's footer: thanks; Subscribe ($1 or
+  $5 a month, for people signed in); Donate (PayPal, or tax-deductible through the fiscal
+  sponsor's 501(c)(3)), with the email Info@Needpedia.org and a box that notifies Tony directly
+  (their email, PayPal / tax-deductible / help another way, a message). Each one is a phone
+  alert of the new kind "support" (also on the Activity page). 3 an hour per person, 30 in all.
+  Table assistants_support (migration 0021).
+- Out of AI credits: the note also offers subscribing.
+- Yvonne's answers are drawn like the BCB's: code in a box with Copy, headings, bold. Yvonne
+  and the BCB are told the box rules (everyday words first; one item per box with a TERMINAL,
+  BROWSER or REFERENCE ONLY label above; steps in order, one click each; values baked into
+  boxes). About 90 words-pieces per Yvonne and BCB message. Yvonne knows about /support.
+- In the drop-down, the chat scrolls only itself: its end marker has no id there (the browser
+  jumped the whole page to it), and the chat script moves only the chat.
+- New Chat on an empty chat hides Give Feedback and New Chat on purpose (nothing to rate yet).
+
+**Open:** Tony wants support notes "immediately on my computer" too; today they reach the phone
+app and the Activity page.

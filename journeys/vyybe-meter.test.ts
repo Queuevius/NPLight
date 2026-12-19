@@ -237,7 +237,7 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
     assert.match(page, /\/browser\/reload-page\.js/);
     assert.match(
       page,
-      /chat-assistant">Stand-in reply to: Short posts only please\s*\(Your feed choices were changed\.\)<\/p>/,
+      /chat-assistant"><div class="chat-formatted">Stand-in reply to: Short posts only please\s*\(Your feed choices were changed\.\)<\/div><\/p>/,
     );
     assert.match(page, /data-send-box="yes"/);
     page = await open(base, ben, "/posts/feed");

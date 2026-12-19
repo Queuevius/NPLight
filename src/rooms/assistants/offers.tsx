@@ -160,6 +160,7 @@ import {
   serversOf,
   type RunRow,
 } from "./servers.tsx";
+import { SUPPORT_ADDRESS, SupportPage, supportAsked } from "./support.tsx";
 import {
   OWN_KEY_ADDRESS,
   OwnKeyOffer,
@@ -314,13 +315,27 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       ? "The person isn't signed in."
       : `You are talking with ${(await nameOf(kit.db, personId)) ?? "a member"}, who is signed in:` +
         " you know their settings above and can change them, and you can add their own servers.";
-  return [
-    "\n\nRight now (this wins over anything above that says otherwise): you are on Needpedia,",
-    "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
-    `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
-    "those are at needpedia.org/BCB.",
-  ].join(" ");
+  return (
+    [
+      "\n\nRight now (this wins over anything above that says otherwise): you are on Needpedia,",
+      "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
+      `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
+      "those are at needpedia.org/BCB. Anyone can support Needpedia at needpedia.org/support",
+      "(subscribe for $1 or $5 a month, or donate through PayPal or tax-deductibly).",
+    ].join(" ") + BOXES
+  );
 }
+
+// How every AI here shows things (LNP42e), from Tony's all-people and terminal skill posts. Tony:
+// "I'd like all my AI to use the all people (and terminal skills post when necessary)."
+export const BOXES = [
+  "\n\nHow to show things: say what something is and does in everyday words first; no jargon",
+  "without explaining it. Anything to copy (a command, a web address, a line to paste) goes",
+  "alone in its own box made with three backticks, one item per box, with a short label on the",
+  "line above saying where it goes (TERMINAL, BROWSER, or REFERENCE ONLY). Steps go in the order",
+  "they're done, one click each, naming the exact button. Never ask them to type values into a",
+  "terminal: put the values in the box.",
+].join(" ");
 
 // Yvonne's own instructions until the master admin saves a version on the AI Prompts page.
 // Tony's words for her are on the yvonne-safety page; this is a first version to adjust.
@@ -1332,7 +1347,8 @@ function Chat(props: {
         ),
       );
     const m = START_MARK.exec(body);
-    if (m === null) return body;
+    // LNP42e: Yvonne's answers get Copy boxes, headings and bold, like the BCB's.
+    if (m === null) return <div class="chat-formatted">{formatted(body)}</div>;
     return (
       <>
         {body.replace(START_MARK, "").trim()}
@@ -1532,7 +1548,7 @@ function Chat(props: {
         {symp && props.thread !== null ? (
           <SympBar messages={props.messages} thread={props.thread.id} />
         ) : null}
-        <span id="end"></span>
+        <span id={props.where.inBar ? undefined : "end"} data-chat-end="yes"></span>
         <button
           class="chat-down"
           type="button"
@@ -1560,7 +1576,11 @@ function Chat(props: {
           {props.empty ?? (
             <>
               You have run out of AI credits.
-              <OwnKeyOffer />
+              <OwnKeyOffer /> Or support Needpedia for $1 or $5 a month:{" "}
+              <a href={`${SUPPORT_ADDRESS}#subscribe`} target="_top">
+                subscribe
+              </a>
+              .
             </>
           )}
         </p>
@@ -2722,6 +2742,7 @@ export const room: Room = {
           brief.purpose +
           (rb.text === "" ? "" : `\n\nWhat you read for this answer:${rb.text}`) +
           (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
+          BOXES +
           (h.personId === null || !where.bcb ? "" : await receptionHow(kit, h.personId)) +
           (uploads.length > 0 ? PICTURE_NOTE : "") +
           (unread === ""
@@ -2935,7 +2956,7 @@ export const room: Room = {
         marks = marksOf(answer);
         if (await stopped()) answer = "";
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
-        if (!(await stopped())) answer = await actOnServers(kit, h.personId, answer, where.bcb);
+        if (!(await stopped())) answer = await actOnServers(kit, h.personId, answer);
         else
           answer = answer
             .replace(FEED_MARK, "")
@@ -3239,6 +3260,28 @@ export const room: Room = {
       const note = (c.req.query("note") ?? "").slice(0, 300);
       const body = <ServersPage list={await serversOf(kit.db, me)} note={note} />;
       return screen(c, kit, "Your servers", body);
+    });
+    // Supporting Needpedia (LNP42e), at /support: subscribe, or say you'd like to donate.
+    router.get("/support", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      const email = me === null ? "" : ((await kit.auth.emailOfPerson(me)) ?? "");
+      const note = (c.req.query("note") ?? "").slice(0, 300);
+      const body = <SupportPage signedIn={me !== null} email={email} note={note} />;
+      return screen(c, kit, "Support Needpedia", body);
+    });
+    router.post("/support", async (c) => {
+      const h = holderOf(c);
+      const form = await c.req.parseBody();
+      const me = h.personId;
+      const said = await supportAsked(
+        kit,
+        h.key,
+        me,
+        me === null ? "" : ((await nameOf(kit.db, me)) ?? "Someone"),
+        me === null ? "" : ((await kit.auth.emailOfPerson(me)) ?? ""),
+        { kind: text(form, "kind"), email: text(form, "email"), said: text(form, "said") },
+      );
+      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}`, 303);
     });
     router.get("/servers/help", (c) => screen(c, kit, "Your servers: help", <ServersHelp />));
     const serversBack = (c: Context, said: string) =>

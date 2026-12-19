@@ -256,7 +256,6 @@ export async function actOnServers(
   kit: Kit,
   personId: string | null,
   answer: string,
-  bcb: boolean,
 ): Promise<string> {
   if (personId === null) return answer.replace(ADD_MARK, "").replace(CHECK_MARK, "");
   let out = answer;
@@ -275,7 +274,7 @@ export async function actOnServers(
         ? `\n(The server wasn't added: ${said})\n`
         : `\n(Added your server ${s.name}. Paste this line in a terminal on your own computer. ` +
           "It signs in to the server once, the way you usually do, and lets Needpedia's key in.)\n" +
-          (bcb ? `\`\`\`\n${oneLine(s)}\n\`\`\`\n` : `${oneLine(s)}\n`) +
+          `TERMINAL (on your own computer)\n\`\`\`\n${oneLine(s)}\n\`\`\`\n` +
           `(Then tell me and I'll check the connection. Help: needpedia.org${SERVERS_HELP})\n`;
     out = out.replace(m[0], told);
   }

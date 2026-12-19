@@ -7624,3 +7624,50 @@ details.settings-card[open] > summary {
   gap: var(--space-2);
   white-space: nowrap;
 }
+
+/* LNP42e: Yvonne's answers with Copy boxes and headings, smaller than the BCB's. */
+.chat-formatted .bcb-h1 {
+  font-size: 1.2rem;
+}
+
+.chat-formatted .bcb-h2 {
+  font-size: 1.05rem;
+}
+
+.chat-formatted .bcb-code {
+  white-space: normal;
+  margin: var(--space-1) 0;
+}
+
+/* LNP42e: Support Needpedia (/support). */
+.support-page {
+  max-inline-size: 42rem;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-2);
+}
+
+.support-part {
+  margin-block-start: var(--space-3);
+}
+
+.support-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.support-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 var(--space-2);
+}
+
+.support-choice {
+  display: block;
+  margin: 0.3rem 0;
+}
+
+.support-form textarea,
+.support-form input[type="email"] {
+  inline-size: 100%;
+}

@@ -325,6 +325,9 @@ export function Page(props: {
             <li>
               <a href="/careers">Careers</a>
             </li>
+            <li>
+              <a href="/support">Support Needpedia</a>
+            </li>
           </ul>
         </footer>
       </body>

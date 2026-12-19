@@ -128,6 +128,8 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/ai\/key$/i, () => "/assistants/key"],
   // Not an old page: a person's own servers, where their BCB's commands run (LNP42).
   [/^\/ai\/servers$/i, () => "/assistants/servers"],
+  // Supporting Needpedia (LNP42e): subscribe or donate.
+  [/^\/(support|donate|subscribe)$/i, () => "/assistants/support"],
   [/^\/ai\/servers\/help$/i, () => "/assistants/servers/help"],
   [/^\/bcb\/servers$/i, () => "/assistants/servers"],
   // Not an old page: everyone's BCB, their own personal AI (LNP31).
