@@ -14,6 +14,7 @@ import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
 import type { AiService, Email, FileStore, OwnAi, PageReader, Texts } from "../adapters/offers.ts";
 import type { Fediverse } from "../federation/offers.ts";
+import type { Servers } from "../adapters/servers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
 // those pieces' offers files instead.
@@ -46,6 +47,9 @@ export type Kit = {
   chatbot: { member: string; guest: string };
   // Reads a public web page someone linked (a BCB reading links, LNP34); a stand-in on the rig.
   pages: PageReader;
+  // Runs a command on a person's own server over a remote login, with the key Needpedia made
+  // for it (LNP42); only after they press Run. A stand-in on the rig.
+  servers: Servers;
   // How busy this copy is right now: people on the site and how hard the machine works.
   activity: Activity;
 };

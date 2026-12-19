@@ -126,6 +126,9 @@ export const OLD_ADDRESSES: Swap[] = [
   [/^\/AI$/, () => "/assistants"],
   // Not an old page: adding your own AI key (LNP41).
   [/^\/ai\/key$/i, () => "/assistants/key"],
+  // Not an old page: a person's own servers, where their BCB's commands run (LNP42).
+  [/^\/ai\/servers$/i, () => "/assistants/servers"],
+  [/^\/bcb\/servers$/i, () => "/assistants/servers"],
   // Not an old page: everyone's BCB, their own personal AI (LNP31).
   [/^\/bcb$/i, () => "/assistants/bcb"],
   // Not an old page: the pages and files a BCB made for its person (LNP37).

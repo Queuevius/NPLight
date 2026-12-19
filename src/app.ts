@@ -10,6 +10,7 @@ import { createAuth } from "./core/auth/offers.ts";
 import { createEvents } from "./core/events/offers.ts";
 import { createAdminRecord } from "./core/admin-record/offers.ts";
 import { createDoorIn } from "./core/door-in/offers.ts";
+import { serversFor } from "./core/adapters/servers.ts";
 import { createFediverse } from "./core/federation/offers.ts";
 import { createActivity, every, mountRooms, type Room } from "./core/room-kit/offers.ts";
 import { ROOMS } from "./rooms.ts";
@@ -236,6 +237,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     fediverse,
     chatbot: { member: settings.chatbotUrl, guest: settings.guestChatbotUrl },
     pages: pagesFor(settings.testRig),
+    servers: serversFor(settings.testRig),
     activity: counter.activity,
   };
   mountRooms(app, rooms, kit, knownRooms());

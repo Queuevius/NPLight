@@ -157,6 +157,9 @@ export type Auth = {
   hasPassword(c: Context): Promise<boolean>;
   changeEmail(c: Context, email: string, current: string): Promise<Change>;
   changePassword(c: Context, current: string, next: string): Promise<Change>;
+  // Whether the signed-in person typed their own password (LNP42: before a risky step). False
+  // for an account with no password.
+  checkPassword(c: Context, password: string): Promise<boolean>;
   // True when an account already signs in with this email.
   emailTaken(email: string): Promise<boolean>;
   // The email address a person signs in with, or null.
@@ -660,6 +663,13 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     return "done";
   };
 
+  const checkPassword = async (c: Context, password: string): Promise<boolean> => {
+    const login = await loginOf(c);
+    if (login === null || password === "" || login.password_hash.startsWith(NO_PASSWORD))
+      return false;
+    return verifyPassword(password, login.password_hash);
+  };
+
   const emailOfPerson = async (personId: string): Promise<string | null> => {
     const rows = await db.sql<{ email: string }[]>`
       select email from auth_logins where person_id = ${personId}
@@ -756,6 +766,7 @@ export function createAuth(db: Database, options: AuthOptions): Auth {
     hasPassword,
     changeEmail,
     changePassword,
+    checkPassword,
     keepDevice,
     deleteLogin,
     middleware,

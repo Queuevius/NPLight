@@ -7510,3 +7510,92 @@ details.settings-card > summary h2 {
 details.settings-card[open] > summary {
   margin-block-end: var(--space-3);
 }
+
+/* LNP42: people's own servers. A command the BCB wrote, with its Run button and what came back,
+   and the Your servers page. */
+.bcb-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.bcb-app .bcb-run {
+  border-color: var(--bcb-border);
+  background: var(--bcb-surface2);
+}
+
+.bcb-run-head {
+  font-weight: 600;
+}
+
+.bcb-run-command,
+.bcb-run-output,
+.servers-key {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.bcb-run-output {
+  max-block-size: 22rem;
+  overflow: auto;
+}
+
+.bcb-run-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.bcb-run-risk {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 600;
+}
+
+.bcb-run-password {
+  min-inline-size: 14rem;
+}
+
+.bcb-run-said {
+  font-size: 0.9rem;
+}
+
+.servers-page {
+  max-inline-size: 46rem;
+  margin: 0 auto;
+  padding: var(--space-3) var(--space-2);
+}
+
+.servers-list {
+  list-style: none;
+  padding: 0;
+}
+
+.servers-one {
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  padding: var(--space-2);
+  margin: var(--space-2) 0;
+}
+
+.servers-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.servers-small {
+  font-size: 0.85rem;
+}

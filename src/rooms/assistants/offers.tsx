@@ -142,6 +142,22 @@ import {
 } from "./leapfrog.tsx";
 import { docWords } from "./docs.ts";
 import {
+  RunCard,
+  SERVERS_ADDRESS,
+  ServersPage,
+  addServer,
+  checkServer,
+  forgetHostKey,
+  removeServer,
+  runOne,
+  runPieces,
+  runText,
+  runsIn,
+  serversHow,
+  serversOf,
+  type RunRow,
+} from "./servers.tsx";
+import {
   OWN_KEY_ADDRESS,
   OwnKeyOffer,
   OwnKeyPage,
@@ -1245,6 +1261,9 @@ function Chat(props: {
   messages: MessageRow[];
   pictures: Map<string, PictureRow[]>;
   files?: Map<string, Doc[]>;
+  // LNP42: the latest run of each command block (message id and number), and their servers.
+  runs?: Map<string, RunRow> | undefined;
+  servers?: Set<string> | undefined;
   where: Where;
   helper: string;
   credits: number;
@@ -1261,13 +1280,27 @@ function Chat(props: {
   const bcb = props.where.bcb;
   const symp = props.symp === true;
   const shownOnce = new Set<string>();
-  const said = (body: string) => {
+  const said = (body: string, id = "") => {
+    const at = { n: 0 };
     if (bcb)
       return piecesOf(withoutMoves(body)).map((p) =>
         "text" in p ? (
           savedPieces(p.text).map((q) =>
             "text" in q ? (
-              formatted(q.text)
+              runPieces(q.text, at).map((r) =>
+                "text" in r ? (
+                  formatted(r.text)
+                ) : (
+                  <RunCard
+                    message={id}
+                    n={r.n}
+                    server={r.server}
+                    command={r.command}
+                    known={props.servers?.has(r.server) === true}
+                    last={props.runs?.get(`${id} ${r.n}`)}
+                  />
+                ),
+              )
             ) : (
               <SpaceCard kind={q.kind} name={q.name} extra={q.extra} />
             ),
@@ -1324,7 +1357,7 @@ function Chat(props: {
               ? m.body
               : m.who !== ""
                 ? formatted(shownSymp(m.body))
-                : said(shownAnswer(m.body))}
+                : said(shownAnswer(m.body), m.id)}
           </div>
           {user ? null : readList(m)}
         </div>
@@ -2034,6 +2067,9 @@ function BcbSettings(props: { current: string | null; autoSwitch: boolean; credi
         <a class="bcb-small-btn" href={OWN_KEY_ADDRESS}>
           Your own AI key
         </a>
+        <a class="bcb-small-btn" href={SERVERS_ADDRESS}>
+          Your servers
+        </a>
       </div>
     </details>
   );
@@ -2141,6 +2177,12 @@ async function chatParts(
       messages={messages}
       pictures={pictures}
       files={files}
+      runs={where.bcb && thread !== null ? await runsIn(kit.db, thread.id) : undefined}
+      servers={
+        where.bcb && h.personId !== null
+          ? new Set((await serversOf(kit.db, h.personId)).map((s) => s.name))
+          : undefined
+      }
       where={where}
       helper={helper}
       credits={credits}
@@ -2651,7 +2693,8 @@ export const room: Room = {
             : `\n\nLinks in their newest message that couldn't be read:${unread}`) +
           greyedRuns(all) +
           bcbMoves(others, others.length > 0) +
-          (h.personId === null ? "" : await spaceHow(kit, h.personId));
+          (h.personId === null ? "" : await spaceHow(kit, h.personId)) +
+          (h.personId === null ? "" : await serversHow(kit, h.personId, t.id));
         return { system, letters: rb.letters, sent: rb.sent };
       };
       const yvonneSystem = async (): Promise<string> =>
@@ -2951,7 +2994,9 @@ export const room: Room = {
           insert into assistants_reads (message_id, key, title)
           values (${answerId}, ${r.key}, ${r.title.slice(0, 200)})
           on conflict (message_id, key) do nothing`;
-      const shown = where.bcb ? savedText(withoutMoves(shownAnswer(answer))) : shownAnswer(answer);
+      const shown = where.bcb
+        ? runText(savedText(withoutMoves(shownAnswer(answer))))
+        : shownAnswer(answer);
       await kit.db.sql`
         update assistants_threads set last_message = ${short(shown, 250)},
           updated_at = now()
@@ -3148,6 +3193,65 @@ export const room: Room = {
     // Your BCB posts (LNP37, at /BCB/posts; Tony: "There should be a place they can go to see
     // all their BCB online posts. Let's make it /bcb/posts."): the pages and files the person's
     // BCB made for them, each with its link, Rename and Delete.
+    // A person's own servers (LNP42), at /AI/servers: their BCB's commands run there when they
+    // press Run in the chat.
+    router.get("/servers", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const note = (c.req.query("note") ?? "").slice(0, 300);
+      const body = <ServersPage list={await serversOf(kit.db, me)} note={note} />;
+      return screen(c, kit, "Your servers", body);
+    });
+    const serversBack = (c: Context, said: string) =>
+      c.redirect(
+        `${SERVERS_ADDRESS}${said === "" ? "" : `?note=${encodeURIComponent(said)}`}`,
+        303,
+      );
+    router.post("/servers", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const said = await addServer(kit, me, {
+        name: text(form, "name"),
+        host: text(form, "host"),
+        port: text(form, "port"),
+        login: text(form, "login"),
+      });
+      return serversBack(c, said);
+    });
+    router.post("/servers/check", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return serversBack(c, await checkServer(kit, me, text(form, "id")));
+    });
+    router.post("/servers/forget-key", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return serversBack(c, await forgetHostKey(kit.db, me, text(form, "id")));
+    });
+    router.post("/servers/remove", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return serversBack(c, await removeServer(kit.db, me, text(form, "id")));
+    });
+    // Run (LNP42): one command block of a BCB answer, on the person's own server.
+    router.post("/servers/run", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const message = text(form, "message");
+      const n = Number(text(form, "n"));
+      if (!isId(message) || !Number.isInteger(n) || n < 0 || n > 50) return c.redirect("/BCB", 303);
+      const r = await runOne(kit, c, me, message, n, text(form, "password"), BCB);
+      if (r.thread === "") return c.redirect("/BCB", 303);
+      const where: Where = { inBar: false, post: "", group: "", bcb: true };
+      const extra = r.note === "" ? "" : `note=${encodeURIComponent(r.note)}`;
+      const back = chatAddress(where, r.thread, extra).replace(/#end$/, `#run-${message}-${n}`);
+      return c.redirect(back, 303);
+    });
     // A person's own AI key (LNP41), at /AI/key.
     router.get("/key", async (c) => {
       const me = whoIs(c)?.personId ?? null;

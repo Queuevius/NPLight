@@ -1029,3 +1029,6 @@ export function spaceAddress(home: string): string {
   url.hostname = SPACE_PREFIX + url.hostname;
   return url.origin;
 }
+
+// People's own servers (LNP42): the address and login checks rooms show before saving.
+export { hostOk, loginOk } from "./servers.ts";
