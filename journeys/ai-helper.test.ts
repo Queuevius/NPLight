@@ -89,7 +89,7 @@ test("the AI helper works like the old site's", async () => {
     page = await open(base, ann, "/assistants/chat?sidebar=false");
     assert.match(
       page,
-      /<div class="chat-top-row"><span><\/span><a[^>]*href="\/AI"[^>]*>\s*See All/,
+      /<div class="chat-top-row"><span><\/span><span class="chat-top-links"><a[^>]*href="\/AI"[^>]*>\s*See All/,
     );
     to = await send(base, ann, "/assistants/send", {
       body: "Hi",
@@ -99,7 +99,11 @@ test("the AI helper works like the old site's", async () => {
     });
     page = await open(base, ann, to.replace("#end", ""));
     assert.match(page, /<div class="chat-top-row"><details class="chat-feedback">/);
-    assert.match(page, /Give Feedback \^[\s\S]*<\/details><a[^>]*href="\/AI"[^>]*>\s*See All/);
+    assert.match(
+      page,
+      /Give Feedback \^[\s\S]*<\/details><span class="chat-top-links"><a[^>]*new=yes[^>]*>New Chat<\/a><a[^>]*href="\/AI"[^>]*>\s*See All/,
+    );
+    assert.equal(page.match(/>New Chat</g)?.length, 1, "New Chat only on the top line");
     assert.equal(page.match(/Give Feedback/g)?.length, 1, "only the top one in the drop-down");
     const hi = /thread=([0-9a-z]{26})/.exec(to)?.[1] ?? "";
     await db.sql`delete from assistants_messages where thread_id = ${hi}`;

@@ -3047,11 +3047,6 @@ form.inline {
   color: var(--color-muted);
 }
 
-.chat-new {
-  margin: 0 0 var(--space-2);
-  text-align: end;
-}
-
 .chat-meta {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -7612,6 +7607,7 @@ details.settings-card[open] > summary {
 /* LNP42b: in the drop-down's chat, Give Feedback top left and See All top right, one line. */
 .chat-top-row {
   display: flex;
+  margin-block-end: var(--space-1);
   justify-content: space-between;
   align-items: flex-start;
   gap: var(--space-2);
@@ -7622,6 +7618,9 @@ details.settings-card[open] > summary {
   margin: 0;
 }
 
-.chat-see-all {
+.chat-top-links {
+  display: flex;
+  font-size: 0.75rem;
+  gap: var(--space-2);
   white-space: nowrap;
 }

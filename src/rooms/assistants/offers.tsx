@@ -306,6 +306,22 @@ export const ASSISTANT_NAMES = [
   "Needpedia Assistant",
 ];
 
+// LNP42c: facts about this chat that win over older saved instructions (some still say she
+// can't see accounts, or send people to Lotte). Tony: "Does it not know we're on LNP either?"
+async function rightNow(kit: Kit, personId: string | null): Promise<string> {
+  const who =
+    personId === null
+      ? "The person isn't signed in."
+      : `You are talking with ${(await nameOf(kit.db, personId)) ?? "a member"}, who is signed in:` +
+        " you know their settings above and can change them, and you can add their own servers.";
+  return [
+    "\n\nRight now (this wins over anything above that says otherwise): you are on Needpedia,",
+    "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
+    `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
+    "those are at needpedia.org/BCB.",
+  ].join(" ");
+}
+
 // Yvonne's own instructions until the master admin saves a version on the AI Prompts page.
 // Tony's words for her are on the yvonne-safety page; this is a first version to adjust.
 export const YVONNE_DEFAULT = [
@@ -1269,6 +1285,7 @@ function Chat(props: {
   servers?: Set<string> | undefined;
   // LNP42b: in the drop-down, See All sits top right with Give Feedback on its left.
   seeAll?: boolean;
+  newChat?: string | undefined;
   where: Where;
   helper: string;
   credits: number;
@@ -1423,11 +1440,18 @@ function Chat(props: {
       {props.where.inBar ? (
         <div class="chat-top-row">
           {props.thread === null ? <span /> : <FeedbackRow thread={props.thread.id} back={back} />}
-          {props.seeAll === true ? (
-            <a class="text-main small chat-see-all" href="/AI" target="_top">
-              See All
-            </a>
-          ) : null}
+          <span class="chat-top-links">
+            {props.newChat === undefined ? null : (
+              <a class="text-main small" href={props.newChat}>
+                New Chat
+              </a>
+            )}
+            {props.seeAll === true ? (
+              <a class="text-main small chat-see-all" href="/AI" target="_top">
+                See All
+              </a>
+            ) : null}
+          </span>
         </div>
       ) : null}
       <div class="chat-log">
@@ -2201,6 +2225,7 @@ async function chatParts(
           : undefined
       }
       seeAll={h.personId !== null}
+      newChat={where.inBar && thread !== null ? chatAddress(where, null, "new=yes") : undefined}
       where={where}
       helper={helper}
       credits={credits}
@@ -2508,16 +2533,9 @@ export const room: Room = {
     // The small helper inside the butler button's drop-down.
     router.get("/chat", async (c) => {
       const where = whereOf((k) => c.req.query(k));
-      const { thread, chat } = await chatParts(c, kit, where);
+      const { chat } = await chatParts(c, kit, where);
       const body = (
         <>
-          {thread === null ? null : (
-            <p class="chat-new">
-              <a class="text-main small" href={chatAddress(where, null, "new=yes")}>
-                New Chat
-              </a>
-            </p>
-          )}
           {chat}
           {c.req.query("changed") === "yes" ? (
             <script src={`/browser/reload-page.js?v=${STAMP}`} defer></script>
@@ -2724,7 +2742,8 @@ export const room: Room = {
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
         (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
-        (uploads.length > 0 ? PICTURE_NOTE : "");
+        (uploads.length > 0 ? PICTURE_NOTE : "") +
+        (await rightNow(kit, h.personId));
       // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
       // number), the quick model first, and a question it hands on to the deep one.
       type Answered = {

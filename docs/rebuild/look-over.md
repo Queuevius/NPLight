@@ -1951,3 +1951,18 @@ down."
 - In the assistant button's drop-down, the chat's top line has Give Feedback on the left and See
   All on the right (See All moved into the chat's own frame; it opens the full page). The full
   page and the BCB keep Give Feedback above the box.
+
+## LNP42d (19 Dec 2026): One tiny top line; Yvonne knows where she is
+
+Tony: "I want 1 tiny text line with "Give Feedback ^" on the upper left, and "See All" on the
+right." On Yvonne saying she can't see his account and "Lotte is the one who can actually act on
+your account": "Does it not know we're on LNP either?"
+
+- The drop-down's top is one tiny line: Give Feedback on the left; New Chat and See All on the
+  right (New Chat no longer takes its own line).
+- Yvonne gets a short "right now" note last, which wins over older saved instructions: she's on
+  needpedia.org, the NP Light version (LNP); Lotte and Florence are her old names; who she's
+  talking with and that they're signed in (she can change their settings and add their
+  servers); she can't read their BCB's chats or receptionist (needpedia.org/BCB). About 80
+  words-pieces per Yvonne message. The old wording itself is in her saved instructions on the
+  AI Prompts page (/assistants/prompts): worth cleaning up there.
