@@ -20,6 +20,7 @@ import { Button, Field, Hidden } from "../../theme/offers.tsx";
 import { riskOf } from "./risk.ts";
 
 export const SERVERS_ADDRESS = "/AI/servers";
+export const SERVERS_HELP = "/AI/servers/help";
 export const SERVERS_MOST = 10;
 export const RUN_SECONDS = 60;
 // What the chat shows of an answer, and what goes to the BCB.
@@ -91,6 +92,13 @@ export function keyCommand(s: ServerRow): string {
   ].join(" ");
 }
 
+// The same, from a terminal on their own computer: signs in to the server once (with whatever
+// they usually sign in with) and runs the line there. Works in Windows PowerShell too.
+export function oneLine(s: ServerRow): string {
+  const port = s.port === 22 ? "" : `-p ${s.port} `;
+  return `ssh -o StrictHostKeyChecking=accept-new ${port}${s.login}@${s.host} "${keyCommand(s)}"`;
+}
+
 export async function addServer(
   kit: Kit,
   personId: string,
@@ -136,6 +144,12 @@ export async function forgetHostKey(db: Database, personId: string, id: string):
     where id = ${id} and person_id = ${personId} returning name`;
   const name = rows[0]?.name;
   return name === undefined ? "" : `Needpedia will trust the key ${name} shows next time.`;
+}
+
+export async function checkServerNamed(kit: Kit, personId: string, name: string): Promise<string> {
+  const s = await serverNamed(kit.db, personId, name);
+  if (s === null) return `You have no server named ${cleanName(name)}.`;
+  return checkServer(kit, personId, s.id);
 }
 
 function target(s: ServerRow) {
@@ -208,6 +222,68 @@ export function runText(answer: string): string {
     const first = command.trim().split("\n")[0] ?? "";
     return `(To run on ${cleanName(name)}: ${first})`;
   });
+}
+
+// Yvonne and the BCB set servers up for people (LNP42). Tony: "if Yvonne can automate any of this
+// process that'd be even better." She adds the server and hands them the one line; when they
+// say they pasted it, she checks it.
+const ADD_MARK = /\[\[\s*add-server\s*:([^\]]*)\]\]/gi;
+const CHECK_MARK = /\[\[\s*check-server\s*:\s*([^\]\n]*?)\s*\]\]/gi;
+
+export const SERVERS_YVONNE = [
+  "\n\nTheir own servers (needpedia.org/AI/servers): people can add their own server or computer,",
+  "and their BCB then writes commands for it that run only when they press Run. To set one up for",
+  "them, ask for its address (like example.org or 203.0.113.5) and the login they use there (like",
+  "ubuntu; one that isn't root is safer), then add a line [[add-server: name=my-server;",
+  "host=ADDRESS; login=LOGIN; port=22]]. Needpedia then shows them one line to paste in a",
+  "terminal on their own computer. When they say they did, add [[check-server: NAME]] and the",
+  "result shows. If it won't connect, needpedia.org/AI/servers/help says what each problem means",
+  "and how to fix it; walk them through it.",
+].join(" ");
+
+function fields(said: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const raw of said.split(/[;\n]/)) {
+    const part = raw.replace(/["'`]/g, "").trim();
+    const at = part.search(/[=:]/);
+    if (at > 0) out[part.slice(0, at).trim().toLowerCase()] = part.slice(at + 1).trim();
+  }
+  return out;
+}
+
+// Carries out the server marks in an answer and puts what happened in their place.
+export async function actOnServers(
+  kit: Kit,
+  personId: string | null,
+  answer: string,
+  bcb: boolean,
+): Promise<string> {
+  if (personId === null) return answer.replace(ADD_MARK, "").replace(CHECK_MARK, "");
+  let out = answer;
+  for (const m of [...answer.matchAll(ADD_MARK)]) {
+    const f = fields(m[1] ?? "");
+    const name = cleanName(f["name"] ?? "") || cleanName((f["host"] ?? "").split(".")[0] ?? "");
+    const said = await addServer(kit, personId, {
+      name,
+      host: f["host"] ?? f["address"] ?? "",
+      login: f["login"] ?? f["user"] ?? "",
+      port: f["port"] ?? "",
+    });
+    const s = said.startsWith("Added") ? await serverNamed(kit.db, personId, name) : null;
+    const told =
+      s === null
+        ? `\n(The server wasn't added: ${said})\n`
+        : `\n(Added your server ${s.name}. Paste this line in a terminal on your own computer. ` +
+          "It signs in to the server once, the way you usually do, and lets Needpedia's key in.)\n" +
+          (bcb ? `\`\`\`\n${oneLine(s)}\n\`\`\`\n` : `${oneLine(s)}\n`) +
+          `(Then tell me and I'll check the connection. Help: needpedia.org${SERVERS_HELP})\n`;
+    out = out.replace(m[0], told);
+  }
+  for (const m of [...answer.matchAll(CHECK_MARK)]) {
+    const said = await checkServerNamed(kit, personId, m[1] ?? "");
+    out = out.replace(m[0], `\n(Connection check: ${said} Help: needpedia.org${SERVERS_HELP})\n`);
+  }
+  return out;
 }
 
 // The latest run of each command in a chat: message id, then the block's number.
@@ -411,11 +487,16 @@ export function ServersPage(props: { list: ServerRow[]; note: string }) {
         </li>
         <li>Press Add server. Needpedia makes a key just for that server.</li>
         <li>
-          Paste the line it shows into a terminal on your server. It lets Needpedia&#39;s key in for
-          that login. No password is ever shared.
+          Paste the line it shows into a terminal on your own computer. It signs in to your server
+          once and lets Needpedia&#39;s key in for that login. No password is ever shared.
         </li>
         <li>Press Check connection. Then ask your BCB for anything on that server.</li>
       </ol>
+      <p class="servers-ask">
+        Stuck, or rather not do it yourself? Ask Yvonne (the assistant button at the top) or your
+        BCB: &quot;help me add my server&quot;. They can set it up and check it for you. What each
+        problem means: <a href={SERVERS_HELP}>{SERVERS_HELP}</a>.
+      </p>
       {props.list.length === 0 ? null : (
         <ul class="servers-list">
           {props.list.map((s) => (
@@ -429,9 +510,14 @@ export function ServersPage(props: { list: ServerRow[]; note: string }) {
                 {s.checked === "" ? "Not checked yet." : `Connected: ${s.checked}`}
               </p>
               <p>
-                Paste this line in a terminal on {s.name}, logged in as {s.login}:
+                Paste this line in a terminal on your own computer (on Windows: PowerShell). It
+                signs in to {s.name} once, the way you usually do, and lets Needpedia&#39;s key in:
               </p>
-              <pre class="servers-key">{keyCommand(s)}</pre>
+              <pre class="servers-key">{oneLine(s)}</pre>
+              <details class="servers-other">
+                <summary>Already signed in to {s.name}? Paste this there instead</summary>
+                <pre class="servers-key">{keyCommand(s)}</pre>
+              </details>
               <div class="servers-buttons">
                 <form method="post" action="/assistants/servers/check">
                   <Hidden name="id" value={s.id} />
@@ -465,6 +551,85 @@ export function ServersPage(props: { list: ServerRow[]; note: string }) {
       <p class="servers-small">
         Trust a new server key only when you know why it changed (you rebuilt or moved the server).
         Otherwise someone may be in between.
+      </p>
+    </div>
+  );
+}
+
+// What each problem means and how to fix it (LNP42), for people and for Yvonne to walk them
+// through. Public: no sign-in needed.
+const HELP: [string, string][] = [
+  [
+    "didn't accept Needpedia's key for the login",
+    "The line wasn't run on the server, or ran under a different login. Paste the line from " +
+      "Your servers in a terminal on your own computer: it signs in to the server for you. Or " +
+      "sign in to the server as that login and paste the other line there. Pasting that other " +
+      "line on your own computer without signing in puts the key on your computer instead.",
+  ],
+  [
+    "the server refused the connection",
+    "Nothing is listening for remote logins on that port. Check the port (usually 22) and that " +
+      "the login service runs on the server: on Ubuntu or Debian, " +
+      "sudo apt-get install -y openssh-server.",
+  ],
+  [
+    "it took longer than 20 seconds",
+    "Usually a firewall. Let port 22 in (on Ubuntu: sudo ufw allow 22), and in your hosting " +
+      "company's dashboard if it has its own firewall.",
+  ],
+  [
+    "that address wasn't found",
+    "Check the spelling, or use the server's number (like 203.0.113.5) from your hosting company.",
+  ],
+  [
+    "that address is on a private network",
+    "Needpedia can only reach servers on the public internet. A computer at home needs a " +
+      "public address or a tunnel first.",
+  ],
+  [
+    "the server's own key changed",
+    "If you rebuilt or moved the server, press Trust a new server key. If you didn't, don't: " +
+      "something may be in between.",
+  ],
+  [
+    "the server doesn't offer encryption Needpedia can use",
+    "The server only allows rare kinds of encryption. Its default settings work.",
+  ],
+  [
+    "The line asks: Are you sure you want to continue connecting?",
+    "The line answers that itself. If it still asks, type yes and press Enter.",
+  ],
+  [
+    "The line asks for a password",
+    "Your usual password for the server, typed once so the key can be added. After that " +
+      "Needpedia never needs it.",
+  ],
+  [
+    "ssh: command not found",
+    "Your computer has no remote login program. On Windows 10 and 11, use PowerShell; on " +
+      "Linux, sudo apt-get install -y openssh-client.",
+  ],
+];
+
+export function ServersHelp() {
+  return (
+    <div class="servers-page">
+      <h1>Your servers: help</h1>
+      <p>
+        What Check connection, a Run box, or the line you paste can say, and what to do. Yvonne (the
+        assistant button at the top) and your BCB can walk you through any of it: tell them what it
+        said.
+      </p>
+      <dl class="servers-help">
+        {HELP.map(([said, fix]) => (
+          <>
+            <dt>{said}</dt>
+            <dd>{fix}</dd>
+          </>
+        ))}
+      </dl>
+      <p>
+        <a href={SERVERS_ADDRESS}>Back to Your servers</a>
       </p>
     </div>
   );

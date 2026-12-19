@@ -7599,3 +7599,12 @@ details.settings-card[open] > summary {
 .servers-small {
   font-size: 0.85rem;
 }
+
+.servers-help dt {
+  font-weight: 600;
+  margin-block-start: var(--space-2);
+}
+
+.servers-help dd {
+  margin-inline-start: 0;
+}

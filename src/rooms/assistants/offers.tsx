@@ -144,7 +144,10 @@ import { docWords } from "./docs.ts";
 import {
   RunCard,
   SERVERS_ADDRESS,
+  SERVERS_YVONNE,
+  ServersHelp,
   ServersPage,
+  actOnServers,
   addServer,
   checkServer,
   forgetHostKey,
@@ -2685,7 +2688,7 @@ export const room: Room = {
             : `\n\n${await instructionsFor(kit.db, "Teacher")}` + teacherBrief(teacher)) +
           brief.purpose +
           (rb.text === "" ? "" : `\n\nWhat you read for this answer:${rb.text}`) +
-          (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+          (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
           (h.personId === null || !where.bcb ? "" : await receptionHow(kit, h.personId)) +
           (uploads.length > 0 ? PICTURE_NOTE : "") +
           (unread === ""
@@ -2705,7 +2708,7 @@ export const room: Room = {
         (await postContext(kit, c, where.post)) +
         (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
-        (h.personId === null ? "" : await settingsHow(kit.db, h.personId)) +
+        (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
         (uploads.length > 0 ? PICTURE_NOTE : "");
       // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
       // number), the quick model first, and a question it hands on to the deep one.
@@ -2898,6 +2901,7 @@ export const room: Room = {
         marks = marksOf(answer);
         if (await stopped()) answer = "";
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
+        if (!(await stopped())) answer = await actOnServers(kit, h.personId, answer, where.bcb);
         else
           answer = answer
             .replace(FEED_MARK, "")
@@ -3202,6 +3206,7 @@ export const room: Room = {
       const body = <ServersPage list={await serversOf(kit.db, me)} note={note} />;
       return screen(c, kit, "Your servers", body);
     });
+    router.get("/servers/help", (c) => screen(c, kit, "Your servers: help", <ServersHelp />));
     const serversBack = (c: Context, said: string) =>
       c.redirect(
         `${SERVERS_ADDRESS}${said === "" ? "" : `?note=${encodeURIComponent(said)}`}`,

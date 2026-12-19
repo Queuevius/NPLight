@@ -1923,3 +1923,21 @@ button)."
 - Could have been: a password login (worse: Needpedia would hold their password), a new room
   (a core change; kept in assistants), the ssh program in the container (needs the server box
   rebuilt). The private keys are kept in the database like own AI keys are.
+
+## LNP42b (19 Dec 2026): Servers set up from one line, with Yvonne's help
+
+Tony, on the line to paste: "I don't understand how this works, the user does what?" Then:
+"Please do, and they have AIs on Needpedia who can help them. Yvonne's KB should link to a
+troubleshooting doc for this process in case it comes up too. We can also leave notes for users
+to ask our AI for assistance if necessary. In fact if Yvonne can automate any of this process
+that'd be even better."
+
+- Your servers now shows one line to paste in a terminal on your OWN computer (on Windows,
+  PowerShell): it signs in to the server once, the way they usually do, and adds Needpedia's key
+  there. The old line (for someone already signed in to the server) is folded under it.
+- Help at /AI/servers/help, open to everyone: what each message means and how to fix it. The
+  servers page says to ask Yvonne or the BCB ("help me add my server").
+- Yvonne and the BCB set servers up: [[add-server: name=; host=; login=; port=]] adds it and
+  puts the one line in their answer; [[check-server: NAME]] checks it and puts the result there.
+  They know the help page. Adds about 150 words-pieces to every Yvonne and BCB message for
+  signed-in people.

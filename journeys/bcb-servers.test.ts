@@ -91,6 +91,17 @@ test("people add their own servers and run their BCB's commands there", async ()
     assert.match(page, /ubuntu@box\.example\.org/);
     assert.match(page, /echo &#39;ssh-ed25519 AAAA[A-Za-z0-9+/=]+ needpedia-my-box&#39;/);
     assert.match(page, /Not checked yet/);
+    assert.match(
+      page,
+      /ssh -o StrictHostKeyChecking=accept-new ubuntu@box\.example\.org &quot;mkdir -p ~\/\.ssh/,
+    );
+    assert.match(page, /Already signed in to my-box\? Paste this there instead/);
+    assert.match(page, /Ask Yvonne \(the assistant button at the top\) or your/);
+    assert.match(page, /href="\/AI\/servers\/help"/);
+    // The help page is open to everyone.
+    const help = await (await fetch(`${base}/AI/servers/help`)).text();
+    assert.match(help, /<h1>Your servers: help<\/h1>/);
+    assert.match(help, /didn&#39;t accept Needpedia&#39;s key for the login/);
     to = await send(base, ana, "/assistants/servers", {
       name: "my-box",
       host: "other.example.org",
@@ -221,6 +232,37 @@ test("people add their own servers and run their BCB's commands there", async ()
       { person_id: string }[]
     >`select person_id from assistants_server_runs`;
     assert.equal(runs.length, 2);
+
+    // Yvonne sets one up and checks it (on the rig her answer repeats the message, marks too).
+    page = await open(
+      base,
+      ana,
+      await send(base, ana, "/assistants/send", {
+        thread: "",
+        body: "[[add-server: name=yv-box; host=yv.example.org; login=ubuntu]]",
+      }),
+    );
+    let said = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(said, /Added your server yv-box\. Paste this line in a terminal on your own/);
+    assert.match(said, /ssh -o StrictHostKeyChecking=accept-new ubuntu@yv\.example\.org/);
+    assert.match(said, /needpedia\.org\/AI\/servers\/help/);
+    page = await open(
+      base,
+      ana,
+      await send(base, ana, "/assistants/send", { thread: "", body: "[[check-server: yv-box]]" }),
+    );
+    said = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(said, /Connection check: yv-box is connected/);
+    page = await open(
+      base,
+      ana,
+      await send(base, ana, "/assistants/send", {
+        thread: "",
+        body: "[[add-server: name=bad; host=no way; login=ubuntu]]",
+      }),
+    );
+    said = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(said, /The server wasn&#39;t added: That address doesn&#39;t look right/);
 
     // Removing it: the command box then says it's missing.
     page = await open(
