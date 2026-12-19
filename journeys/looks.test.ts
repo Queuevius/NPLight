@@ -81,7 +81,7 @@ test("a person picks a look, makes their own, and asks Yvonne for one", async ()
 
     // A named look: a dark one brings the dark settings first.
     let to = await send(base, ana, "/notifications/look", { look: "deco" });
-    assert.match(to, /^\/users\/edit\?note=Your%20look%20is%20saved\.#look$/);
+    assert.match(to, /^\/Settings\?note=Your%20look%20is%20saved\.#look$/);
     let css = await sheet(base, ana);
     assert.match(css, /skin-dark\.css[^]*skin-deco\.css/);
     page = await open(base, ana, "/users/edit");

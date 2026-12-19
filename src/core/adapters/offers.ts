@@ -548,7 +548,8 @@ export function aiFor(key: string, testRig: boolean, model = ""): AiService | nu
 // ---- A person's own AI key (LNP41) ----
 // Tony (LNP40): "an offer to either contact me or add their own API key. Which should have cost
 // limits on it incase someone manages to get their key with a prompt injection attack." (LNP41b):
-// "I want to give users lots of options." The key only ever goes in the request's headers, never
+// "I want to give users lots of options." (LNP41c): "We need to remove all Musk business API
+// keys." The key only ever goes in the request's headers, never
 // in anything the AI reads.
 
 // What checking a key found: whether it works; the spending limit set on it at OpenRouter and
@@ -652,18 +653,6 @@ export const KEY_COMPANIES: KeyCompany[] = [
     price: { in: 2, out: 6 },
     most: 8000,
     prefer: /^mistral-medium-latest$/,
-    pictures: true,
-  },
-  {
-    key: "xai",
-    name: "xAI (Grok)",
-    way: "common",
-    base: "https://api.x.ai/v1",
-    limits: "https://console.x.ai",
-    starts: "xai-",
-    price: { in: 3, out: 15 },
-    most: 8000,
-    prefer: /mini|fast/,
     pictures: true,
   },
   {

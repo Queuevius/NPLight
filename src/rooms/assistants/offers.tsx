@@ -30,7 +30,18 @@ import {
   personIdFor,
   screen,
 } from "../accounts/offers.tsx";
-import { looksForYvonne, notifyPerson, setLines, setLook } from "../notifications/offers.tsx";
+import {
+  HOW,
+  NOTICE_ROWS,
+  looksForYvonne,
+  notifyPerson,
+  setDaily,
+  setHow,
+  setLines,
+  setLook,
+  updatesForYvonne,
+} from "../notifications/offers.tsx";
+import type { How } from "../notifications/offers.tsx";
 import { feedChoicesForYvonne, openPost, setFeedChoices } from "../posts/offers.tsx";
 import { meterForYvonne, meterOf, setMeter } from "../reactions/offers.tsx";
 import { groupBrief } from "../groups/offers.tsx";
@@ -136,6 +147,8 @@ import {
   OwnKeyPage,
   dropOwnKey,
   inGroupSymposiums,
+  limitOf,
+  modelOf,
   ownAiOf,
   ownKeyNote,
   ownKeyOf,
@@ -826,6 +839,8 @@ const FEED_MARK = /\[\[\s*feed[\s_-]?choices\s*:([^\]]*)\]\]/gi;
 const METER_MARK = /\[\[\s*vyybe[\s_-]?meter\s*:([^\]]*)\]\]/gi;
 // Their look (LNP35): [[look: deco]], [[look: usual]] or [[look: custom; page=#102030; ...]].
 const LOOK_MARK = /\[\[\s*look\s*:([^\]]*)\]\]/gi;
+// The rest of Settings (LNP41c): [[settings: friend-request=off; daily_at=09:30; ...]].
+const SETTINGS_MARK = /\[\[\s*settings\s*:([^\]]*)\]\]/gi;
 
 // An answer as people see it: the setting marks become a short note of what changed.
 function shownAnswer(body: string): string {
@@ -833,6 +848,7 @@ function shownAnswer(body: string): string {
     .replace(FEED_MARK, "\n(Your feed choices were changed.)")
     .replace(METER_MARK, "\n(Your Vyybe Meter was changed.)")
     .replace(LOOK_MARK, "\n(Your look was changed.)")
+    .replace(SETTINGS_MARK, "\n(Your settings were changed.)")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
@@ -866,6 +882,18 @@ async function settingsHow(db: Database, personId: string): Promise<string> {
     "making one (to hand to any AI) is needpedia.org/look-guide, and needpedia.org/look-reset",
     "puts the usual look back if a look breaks a page.",
     await looksForYvonne(db, personId),
+    "The rest of their Settings: when they ask, add a line like [[settings: friend-request=off;",
+    "post-comment=daily; daily_at=09:30; time_zone=America/Chicago; group_symposiums=off]] with",
+    "only what to change. Each kind of update below is off, bell (a notification only), instant",
+    "(and an email right away) or daily (and in the daily email); all=bell sets every kind.",
+    "daily_at is the daily email's time, 24-hour; time_zone a name like Europe/Paris.",
+    "group_symposiums is on or off: whether Needpedia may ask their BCB in group symposiums.",
+    "With their own AI key (needpedia.org/AI/key) they can also ask for key_limit (dollars a",
+    "month, 1 to 500) or key_model (a model name). You can't change their name, email,",
+    "password, key, signed-in devices or account, so no one can trick you into it: send them",
+    "to needpedia.org/Settings or needpedia.org/AI/key for those.",
+    await updatesForYvonne(db, personId),
+    ` Group symposiums: ${(await inGroupSymposiums(db, personId)) ? "on" : "off"}.`,
     await feedChoicesForYvonne(db, personId),
     await meterForYvonne(db, personId),
   ].join(" ");
@@ -906,11 +934,59 @@ async function actOnSettings(db: Database, personId: string, answer: string): Pr
     if (lines !== undefined && (await setLines(db, personId, /^(strong|on|yes|true)$/.test(lines))))
       changed = true;
   }
+  for (const m of answer.matchAll(SETTINGS_MARK)) {
+    if (await actOnRest(db, personId, m[1] ?? "")) changed = true;
+  }
   for (const m of answer.matchAll(METER_MARK)) {
     const keys = (m[1] ?? "").split(/[\s,]+/).map((k) => k.trim().toLowerCase());
     const before = await meterOf(db, personId);
     const now = await setMeter(db, personId, keys);
     if (now.join(",") !== before.join(",")) changed = true;
+  }
+  return changed;
+}
+
+// One [[settings: ...]] mark's changes (LNP41c): each kind of update, the daily email's time,
+// time zone, group symposiums, and their own key's limit and model. True when one was kept.
+async function actOnRest(db: Database, personId: string, said: string): Promise<boolean> {
+  let changed = false;
+  const isHow = (v: string): v is How => (HOW as readonly string[]).includes(v);
+  for (const raw of said.split(/[;\n,]/)) {
+    const part = raw.replace(/["'`]/g, "").trim();
+    const at = part.indexOf("=");
+    if (at <= 0) continue;
+    const name = part.slice(0, at).trim().toLowerCase().replace(/\s+/g, "_");
+    const value = part.slice(at + 1).trim();
+    const v = value.toLowerCase();
+    if (name === "all" && isHow(v)) {
+      for (const r of NOTICE_ROWS) await setHow(db, personId, r.kind, v);
+      changed = true;
+    } else if (NOTICE_ROWS.some((r) => r.kind === name.replace(/_/g, "-")) && isHow(v)) {
+      await setHow(db, personId, name.replace(/_/g, "-"), v);
+      changed = true;
+    } else if (NOTICE_ROWS.some((r) => r.kind === name) && isHow(v)) {
+      await setHow(db, personId, name, v);
+      changed = true;
+    } else if (name === "daily_at") {
+      const t = /^(\d{1,2}):(\d{2})$/.exec(value);
+      const time = t === null ? "" : `${(t[1] ?? "").padStart(2, "0")}:${t[2] ?? ""}`;
+      if (await setDaily(db, personId, time, "")) changed = true;
+    } else if (name === "time_zone" || name === "tz") {
+      if (await setDaily(db, personId, "", value)) changed = true;
+    } else if (name === "group_symposiums") {
+      await setGroupSymposiums(db, personId, /^(on|yes|true|in)$/.test(v));
+      changed = true;
+    } else if (name === "key_limit") {
+      if ((await ownKeyOf(db, personId)) !== null && limitOf(value) !== null) {
+        await setOwnLimit(db, personId, value);
+        changed = true;
+      }
+    } else if (name === "key_model") {
+      if ((await ownKeyOf(db, personId)) !== null && modelOf(value) !== null) {
+        await setOwnModel(db, personId, value);
+        changed = true;
+      }
+    }
   }
   return changed;
 }
@@ -2779,7 +2855,12 @@ export const room: Room = {
         marks = marksOf(answer);
         if (await stopped()) answer = "";
         else if (h.personId !== null) changed = await actOnSettings(kit.db, h.personId, answer);
-        else answer = answer.replace(FEED_MARK, "").replace(METER_MARK, "").replace(LOOK_MARK, "");
+        else
+          answer = answer
+            .replace(FEED_MARK, "")
+            .replace(METER_MARK, "")
+            .replace(LOOK_MARK, "")
+            .replace(SETTINGS_MARK, "");
         answer = answer.replace(MARKS, "").trim();
         if (where.bcb) answer = answer.replace(SWITCH_MARK, "").replace(READ_FILE_MARK, "").trim();
         if (answer === "" && marks.size > 0 && !(await stopped()))
@@ -3113,8 +3194,11 @@ export const room: Room = {
       const on = text(form, "on") === "yes";
       await setGroupSymposiums(kit.db, me, on);
       const said = `Group Symposiums are ${on ? "on" : "off"} for you.`;
-      const back = text(form, "back") === "/settings" ? "/settings" : OWN_KEY_ADDRESS;
-      return c.redirect(`${back}?note=${encodeURIComponent(said)}`, 303);
+      const back = text(form, "back") === "/Settings" ? "/Settings" : OWN_KEY_ADDRESS;
+      return c.redirect(
+        `${back}?note=${encodeURIComponent(said)}${back === OWN_KEY_ADDRESS ? "" : "#group-symposiums"}`,
+        303,
+      );
     });
     router.post("/key/limit", async (c) => {
       const me = whoIs(c)?.personId ?? null;

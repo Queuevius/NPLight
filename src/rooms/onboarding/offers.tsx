@@ -103,7 +103,7 @@ export const SITE_PAGES: [string, string][] = [
   ["/debate_tokens", "Your debate tokens: arguments you added inside posts"],
   ["/question_tokens", "Your question tokens: questions you added inside posts"],
   ["/note_tokens", "Your note tokens: notes you added inside posts"],
-  ["/users/edit", "Settings: your updates, time zone, name, email, password, devices"],
+  ["/Settings", "Settings: your updates, time zone, name, email, password, devices"],
   ["/notifications", "Notifications"],
   ["/groups", "Find groups, ask to join, flag a group"],
   ["/groups/new", "Start a new group"],

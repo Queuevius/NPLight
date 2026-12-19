@@ -61,7 +61,7 @@ test("the Settings page keeps each person's notice choices", async () => {
 
     // The sidebar's Settings opens the page at the old address.
     let page = await open(base, ben, "/wall");
-    assert.match(page, /href="\/users\/edit"/);
+    assert.match(page, /href="\/Settings"/);
     page = await open(base, ben, "/users/edit");
     assert.match(page, /Your Updates/);
     assert.match(page, /Notification only/);

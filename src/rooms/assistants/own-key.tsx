@@ -19,6 +19,7 @@ export const OWN_LIMIT_START = 5;
 export const OWN_LIMIT_MOST = 500;
 export const OWN_KEY_FULL = "Your own AI key reached the limit you set for this month.";
 const MODEL_MOST = 120;
+const MUSK_MODELS = /^x-?ai\/|grok/i;
 
 export type OwnKey = {
   company: string;
@@ -137,6 +138,9 @@ export async function setOwnLimit(db: Database, personId: string, raw: string): 
 export async function setOwnModel(db: Database, personId: string, raw: string): Promise<string> {
   const model = modelOf(raw);
   if (model === null) return "That model name has letters a model name can't have.";
+  // Tony (LNP41c): "We need to remove all Musk business API keys." So not through OpenRouter
+  // either.
+  if (MUSK_MODELS.test(model)) return "Needpedia doesn't use models from Musk's companies.";
   const k = await ownKeyOf(db, personId);
   if (k === null) return "";
   if (model === "" && k.company !== "openrouter") return "Please pick a model.";
@@ -254,9 +258,12 @@ export function GroupSymposiumSwitch(props: { on: boolean; back: string }) {
         <Button label={props.on ? "Turn off" : "Turn on"} kind="plain" />
       </p>
       <p class="meta">
-        In a group symposium, Needpedia asks many people&#39;s BCB&#39;s about one question at once.
-        While this is on, yours can be asked. This switch is on /AI/key and in Settings; changing
-        either changes both.
+        Group symposiums are a new way for our community to back each other up without wearing
+        anyone out. When something needs many minds, Needpedia asks many people&#39;s BCB&#39;s at
+        once and brings their answers together, so we can work things out and get organized faster,
+        without everyone having to show up for everything. While this is on, your BCB can take part.
+        You can turn it off any time, here or on /AI/key and in Settings (changing one changes
+        both).
       </p>
     </form>
   );

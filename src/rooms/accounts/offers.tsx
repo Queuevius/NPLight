@@ -819,8 +819,10 @@ export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
   const onClose = (await kit.auth.signOutOnClose(c)) === true;
   return (
     <>
-      <div class="card settings-card">
-        <h2>Account</h2>
+      <details class="card settings-card" id="account">
+        <summary>
+          <h2>Account</h2>
+        </summary>
         <form method="post" action="/accounts/account">
           <Field label="Full Name" name="name" value={name} quiet />
           <Field label="Email Address" name="email" type="email" value={email} quiet />
@@ -844,9 +846,11 @@ export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
             Delete my account
           </a>
         </p>
-      </div>
-      <div class="card settings-card">
-        <h2>Signed-in devices</h2>
+      </details>
+      <details class="card settings-card" id="devices">
+        <summary>
+          <h2>Signed-in devices</h2>
+        </summary>
         {devices.map((d) => (
           <div class="settings-row">
             <span>
@@ -886,7 +890,7 @@ export async function accountSettings(c: Context, kit: Kit): Promise<Child> {
             Save
           </button>
         </form>
-      </div>
+      </details>
     </>
   );
 }
@@ -1754,7 +1758,7 @@ export const room: Room = {
             the group; groups you own pass to their longest-standing member.
           </p>
           <div class="delete-choices">
-            <a class="button button-main" href="/users/edit">
+            <a class="button button-main" href="/Settings">
               No, back to Settings
             </a>
             <form
@@ -1796,7 +1800,7 @@ export const room: Room = {
 
     // Settings: change your name, email or password. Each goes back to Settings with a note.
     const back = (c: Context, note: string) =>
-      c.redirect(`/users/edit?note=${encodeURIComponent(note)}`, 303);
+      c.redirect(`/Settings?note=${encodeURIComponent(note)}#account`, 303);
     const changed: Record<Change, string> = {
       done: "",
       "wrong password": "Current password is invalid",
@@ -1866,7 +1870,7 @@ export const room: Room = {
       await kit.auth.signOutDevice(c, id);
       if (here) return c.redirect("/accounts/sign-in", 303);
       return c.redirect(
-        `/users/edit?note=${encodeURIComponent("That device is signed out.")}`,
+        `/Settings?note=${encodeURIComponent("That device is signed out.")}#devices`,
         303,
       );
     });
@@ -1880,7 +1884,7 @@ export const room: Room = {
       const said = on
         ? "That device will stay signed in."
         : "That device is no longer kept signed in.";
-      return c.redirect(`/users/edit?note=${encodeURIComponent(said)}`, 303);
+      return c.redirect(`/Settings?note=${encodeURIComponent(said)}#devices`, 303);
     });
 
     // Settings: be signed out when the browser closes, or stay signed in (the default).
@@ -1889,7 +1893,7 @@ export const room: Room = {
       const form = await c.req.parseBody();
       await kit.auth.setSignOutOnClose(c, form["on"] === "yes");
       return c.redirect(
-        `/users/edit?note=${encodeURIComponent("Your settings have been saved.")}`,
+        `/Settings?note=${encodeURIComponent("Your settings have been saved.")}#devices`,
         303,
       );
     });

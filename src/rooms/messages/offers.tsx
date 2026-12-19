@@ -311,7 +311,7 @@ export async function profileSidebar(
           {item("bi-chat-dots", "Debate Tokens", `/debate_tokens${u}`)}
           {item("bi-question-circle", "Question Tokens", `/question_tokens${u}`)}
           {item("bi-journal", "Note Tokens", `/note_tokens${u}`)}
-          {mine ? item("bi-gear", "Settings", "/users/edit") : item("bi-gear", "Settings")}
+          {mine ? item("bi-gear", "Settings", "/Settings") : item("bi-gear", "Settings")}
           {item("bi-shield-lock", "2FA Settings")}
           {item("bi-book", "Tutorials", `/user_tutorials${u}`)}
           {(await canInvite(db, viewerId))

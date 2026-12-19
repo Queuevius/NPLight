@@ -146,6 +146,8 @@ test("people can add their own AI key, with limits, and use it instead of credit
     to = await send(base, eve, "/assistants/key/model", { model: "stand-in-small" });
     page = await open(base, eve, to);
     assert.match(page, /Your AI now uses stand-in-small\./);
+    to = await send(base, eve, "/assistants/key/model", { model: "x-ai/grok-4" });
+    assert.match(await open(base, eve, to), /doesn&#39;t use models from Musk&#39;s companies/);
     to = await send(base, eve, "/assistants/key/model", { model: "bad model!" });
     assert.match(await open(base, eve, to), /letters a model name can&#39;t have/);
     await send(base, eve, "/assistants/key/remove", {});
@@ -155,8 +157,16 @@ test("people can add their own AI key, with limits, and use it instead of credit
     assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
     page = await open(base, eve, "/settings");
     assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
-    to = await send(base, eve, "/assistants/group-symposiums", { on: "", back: "/settings" });
-    assert.equal(to, "/settings?note=Group%20Symposiums%20are%20off%20for%20you.");
+    // Settings, at /Settings too, has every section folded to start.
+    page = await open(base, eve, "/Settings");
+    assert.match(page, /<details class="card settings-card" id="updates">/);
+    assert.match(page, /<details class="card settings-card" id="look">/);
+    assert.match(page, /<details class="card settings-card" id="account">/);
+    assert.doesNotMatch(page, /<details[^>]* open/);
+    assert.match(page, /\/browser\/open-section\.js/);
+    assert.match(page, /a new way for our community to back each other up/);
+    to = await send(base, eve, "/assistants/group-symposiums", { on: "", back: "/Settings" });
+    assert.equal(to, "/Settings?note=Group%20Symposiums%20are%20off%20for%20you.#group-symposiums");
     page = await open(base, eve, to);
     assert.match(page, /Group Symposiums are off for you\./);
     assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> Off/);
@@ -166,6 +176,26 @@ test("people can add their own AI key, with limits, and use it instead of credit
     assert.match(to, /^\/AI\/key\?note=/);
     page = await open(base, eve, "/settings");
     assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
+    // Yvonne changes the rest of Settings when asked: kinds of updates, the daily email, time
+    // zone, group symposiums. (The stand-in says back the mark it was sent.)
+    await db.sql`update assistants_credits set credits = 50 where holder = ${`p${eveId}`}`;
+    await send(base, eve, "/assistants/send", {
+      thread: "",
+      body: "[[settings: friend-request=off; wall-post=daily; daily_at=9:30; time_zone=Europe/Paris; group_symposiums=off]]",
+    });
+    page = await open(base, eve, "/assistants/chat");
+    assert.match(page, /\(Your settings were changed\.\)/);
+    page = await open(base, eve, "/Settings");
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> Off/);
+    assert.match(page, /value="09:30"/);
+    assert.match(page, /<option value="Europe\/Paris" selected/);
+    const hows = await db.sql<{ kind: string; how: string }[]>`
+      select kind, how from notifications_choices where person_id = ${eveId} order by kind`;
+    assert.deepEqual(
+      hows.map((r) => `${r.kind}=${r.how}`),
+      ["friend-request=off", "wall-post=daily"],
+    );
+    await db.sql`update assistants_credits set credits = 0 where holder = ${`p${eveId}`}`;
     // Deactivate Account is gone from the wall; Settings keeps Delete my account.
     assert.doesNotMatch(await open(base, eve, "/wall"), /Deactivate Account/);
     assert.match(page, /Delete my account/);

@@ -80,7 +80,7 @@ export const OLD_ADDRESSES: Swap[] = [
   ],
   [/^\/users\/edit$/, () => "/notifications/settings"],
   // Not an old page: Settings at a short address (LNP41b).
-  [/^\/settings$/, () => "/notifications/settings"],
+  [/^\/settings$/i, () => "/notifications/settings"],
   [/^\/look-guide$/, () => "/notifications/look-guide"],
   [/^\/look-reset$/, () => "/notifications/look-reset"],
   [/^\/tags\/([^/]+)$/, (m) => `/posts?tag=${m[1] ?? ""}`],

@@ -132,8 +132,10 @@ function LookCard(props: { look: LookChoice }) {
     </div>
   );
   return (
-    <div class="card settings-card" id="look">
-      <h2>Your Look</h2>
+    <details class="card settings-card" id="look">
+      <summary>
+        <h2>Your Look</h2>
+      </summary>
       <p class="meta">
         How Needpedia looks for you, on every page and every device you sign in on. Click an example
         to see it full size. You can also ask Yvonne to change it, or to make you a look from a few
@@ -187,7 +189,7 @@ function LookCard(props: { look: LookChoice }) {
         usual look.
       </p>
       <script src={`/browser/drop-sheet.js?v=${STAMP}`} defer></script>
-    </div>
+    </details>
   );
 }
 
@@ -427,6 +429,54 @@ const ZONE_SCRIPT = `(function () {
   show();
 })();`;
 export type How = (typeof HOW)[number];
+
+// Sets the daily email's time (like 09:30) and the person's time zone (like America/Chicago);
+// either may be "" to keep it. True when something was kept.
+export async function setDaily(
+  db: Database,
+  personId: string,
+  at: string,
+  zone: string,
+): Promise<boolean> {
+  const okAt = /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at);
+  const okZone = ZONES.includes(zone);
+  if (!okAt && !okZone) return false;
+  const was = await db.sql<{ at_time: string; tz: string | null }[]>`
+    select at_time, tz from notifications_daily where person_id = ${personId}
+  `;
+  const keepAt = okAt ? at : (was[0]?.at_time ?? "10:00");
+  const keepZone = okZone ? zone : (was[0]?.tz ?? null);
+  await db.sql`delete from notifications_daily where person_id = ${personId}`;
+  await db.sql`
+    insert into notifications_daily (person_id, at_time, tz) values (${personId}, ${keepAt}, ${keepZone})
+  `;
+  return true;
+}
+
+// For Yvonne (LNP41c): the kinds of updates with how this person hears about each (only those
+// not on the usual Notification only), their daily email time and time zone. Short on purpose:
+// it goes with every message she answers.
+export async function updatesForYvonne(db: Database, personId: string): Promise<string> {
+  const chosen = new Map<string, How>();
+  for (const r of await db.sql<{ kind: string; how: How }[]>`
+    select kind, how from notifications_choices where person_id = ${personId}
+  `)
+    chosen.set(r.kind, r.how);
+  const daily = await db.sql<{ at_time: string; tz: string | null }[]>`
+    select at_time, tz from notifications_daily where person_id = ${personId}
+  `;
+  const kinds = NOTICE_ROWS.map(
+    (r) => `${r.kind} (${r.label}${r.noOff === true ? ", never off" : ""})`,
+  );
+  const theirs = NOTICE_ROWS.filter((r) => (chosen.get(r.kind) ?? "bell") !== "bell").map(
+    (r) => `${r.kind}=${chosen.get(r.kind) ?? "bell"}`,
+  );
+  return (
+    ` Kinds of updates: ${kinds.join("; ")}. Theirs: ` +
+    `${theirs.length === 0 ? "all bell" : `${theirs.join(", ")}, the rest bell`}; ` +
+    `daily email at ${daily[0]?.at_time ?? "10:00"}, time zone ${daily[0]?.tz ?? "not set (UTC)"}.`
+  );
+}
 
 // How this person wants to hear about this kind of notice. The bell only, unless they chose.
 export async function howFor(db: Database, personId: string, kind: string): Promise<How> {
@@ -962,8 +1012,10 @@ export const room: Room = {
           </p>
           <h1 class="center">Settings</h1>
           {note === undefined ? null : <p class="notice">{note.slice(0, 300)}</p>}
-          <div class="card settings-card">
-            <h2>Your Updates</h2>
+          <details class="card settings-card" id="updates">
+            <summary>
+              <h2>Your Updates</h2>
+            </summary>
             <p class="meta">
               Choose how you hear about each thing. Emails start once NP Light sends emails; your
               choices are kept until then.
@@ -1031,13 +1083,16 @@ export const room: Room = {
                 Save Changes
               </button>
             </form>
-          </div>
+          </details>
           <LookCard look={await lookOf(kit.db, me)} />
-          <div class="card settings-card">
-            <h2>Group Symposiums</h2>
-            <GroupSymposiumSwitch on={await inGroupSymposiums(kit.db, me)} back="/settings" />
-          </div>
+          <details class="card settings-card" id="group-symposiums">
+            <summary>
+              <h2>Group Symposiums</h2>
+            </summary>
+            <GroupSymposiumSwitch on={await inGroupSymposiums(kit.db, me)} back="/Settings" />
+          </details>
           {await accountSettings(c, kit)}
+          <script src={`/browser/open-section.js?v=${STAMP}`} defer></script>
         </div>
       );
       return screen(c, kit, "Settings", body);
@@ -1105,7 +1160,7 @@ export const room: Room = {
                   <button class="button button-main" type="submit">
                     Use this look
                   </button>
-                  <a class="button button-plain" href="/users/edit#look">
+                  <a class="button button-plain" href="/Settings#look">
                     Back to Settings
                   </a>
                 </form>
@@ -1163,7 +1218,7 @@ export const room: Room = {
       };
       await setLook(kit.db, me, field("look"));
       if (field("keep_lines") !== "yes") await setLines(kit.db, me, field("lines") === "strong");
-      return c.redirect(`/users/edit?note=${encodeURIComponent(LOOK_SAVED)}#look`, 303);
+      return c.redirect(`/Settings?note=${encodeURIComponent(LOOK_SAVED)}#look`, 303);
     });
 
     // An uploaded style sheet (LNP35): checked, kept, and used as their look straight away.
@@ -1176,7 +1231,7 @@ export const room: Room = {
       const form = await c.req.parseBody();
       const file = form["sheet"];
       const back = (note: string) =>
-        c.redirect(`/users/edit?note=${encodeURIComponent(note)}#look`, 303);
+        c.redirect(`/Settings?note=${encodeURIComponent(note)}#look`, 303);
       if (!(file instanceof File) || file.size === 0) return back("Please pick a style sheet.");
       if (file.size > SHEET_BYTES) return back("A style sheet can be up to 100 KB.");
       const raw = new TextDecoder().decode(new Uint8Array(await file.arrayBuffer()));
@@ -1213,21 +1268,14 @@ export const room: Room = {
       }
       const at = form["daily_at"];
       const zone = form["tz"];
-      const okAt = typeof at === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(at);
-      const okZone = typeof zone === "string" && ZONES.includes(zone);
-      if (okAt || okZone) {
-        const was = await kit.db.sql<{ at_time: string; tz: string | null }[]>`
-          select at_time, tz from notifications_daily where person_id = ${me}
-        `;
-        const keepAt = okAt ? at : (was[0]?.at_time ?? "10:00");
-        const keepZone = okZone ? zone : (was[0]?.tz ?? null);
-        await kit.db.sql`delete from notifications_daily where person_id = ${me}`;
-        await kit.db.sql`
-          insert into notifications_daily (person_id, at_time, tz) values (${me}, ${keepAt}, ${keepZone})
-        `;
-      }
+      await setDaily(
+        kit.db,
+        me,
+        typeof at === "string" ? at : "",
+        typeof zone === "string" ? zone : "",
+      );
       const done = encodeURIComponent("Your settings have been saved.");
-      return c.redirect(`/users/edit?note=${done}`, 303);
+      return c.redirect(`/Settings?note=${done}#updates`, 303);
     });
 
     // The old Tracking page (profile/tracking): the posts a person tracks, oldest first, each

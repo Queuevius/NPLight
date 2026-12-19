@@ -7480,3 +7480,33 @@ select:not([multiple]):not([size]):hover {
 .reception-chat-note {
   margin: 0.5rem 0;
 }
+
+/* LNP41c: Settings sections start folded; the heading is what unfolds one. */
+details.settings-card > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+details.settings-card > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.settings-card > summary::before {
+  content: "\25B8";
+  color: var(--color-muted, currentColor);
+}
+
+details.settings-card[open] > summary::before {
+  content: "\25BE";
+}
+
+details.settings-card > summary h2 {
+  margin: 0;
+}
+
+details.settings-card[open] > summary {
+  margin-block-end: var(--space-3);
+}

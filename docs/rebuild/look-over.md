@@ -1862,3 +1862,29 @@ has "Delete my account" so I guess we should just delete the first one."
 - /settings opens Settings (short address).
 - Deactivate Account (a greyed "coming soon" item) is gone from the wall's sidebar; Settings has
   Delete my account.
+
+## LNP41c (19 Dec 2026): No Musk companies, Settings folded at /Settings, Yvonne changes Settings
+
+Tony: "let's remove anything associated with a business Musk owns. The open source AI models
+folks like openrouter provide are okay but xAI is literally a Musk business right? We need to
+remove all Musk business API keys." "The "Your Updates" section in settings...
+"https://needpedia.org/users/edit" needs to start off collapsed. It's huge and blocks everything
+else. Also can Yvonne change all settings for users yet? That's def a high value target. Can we
+make this URL more like /Settings too? It's okay if it doesn't match Needpedia's URL for these
+post types." ""Your Look" and the other sections should be collapsed too." On the group
+symposium words: "Let's sell it a bit more, ya know what I mean? Not too much, happy
+middleground."
+
+- xAI is gone from the own-key companies (10 left), and Grok or x-ai models can't be picked
+  through OpenRouter either.
+- Settings: every section (Your Updates, Your Look, Group Symposiums, Account, Signed-in
+  devices) starts folded; its heading unfolds it. An address ending #updates, #look,
+  #group-symposiums, #account or #devices unfolds that one (src/browser/open-section.ts); saving
+  a section comes back to it. Every link and return goes to /Settings (any capitals); the old
+  /users/edit still works.
+- Yvonne (and the BCB) can change the rest of Settings with [[settings: ...]]: each kind of
+  update (off, bell, instant, daily, or all=), the daily email's time, time zone, group
+  symposiums, and with an own key its monthly limit and model. Not name, email, password, the
+  key, devices or the account, so no one can trick her into those. People see "(Your settings
+  were changed.)". This adds about 600 words-pieces to each message she answers.
+- The group symposium words sell it a little more.
