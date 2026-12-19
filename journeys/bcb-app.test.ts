@@ -162,7 +162,12 @@ test("the BCB looks and works like the Nexus BCB", async () => {
     const of = /of=(t-[0-9a-z]{26})/.exec(to)?.[1] ?? "";
     assert.ok(of !== "", to);
     page = await open(base, di, to);
-    assert.match(page, /Sessions of Garden club/);
+    assert.match(page, /class="bcb-sessions-label">Sessions:</);
+    assert.match(page, />Your BCB Posts</);
+    assert.doesNotMatch(
+      page.slice(page.indexOf('id="bcb-left"'), page.indexOf("</aside>")),
+      /\/receptionist/,
+    );
     assert.match(page, new RegExp(`name="of" value="${of}"`));
     to = await send(base, di, "/assistants/send", { thread: "", bcb: "yes", of, body: "Tomatoes" });
     const first = /thread=([0-9a-z]{26})/.exec(to)?.[1] ?? "";
@@ -170,6 +175,12 @@ test("the BCB looks and works like the Nexus BCB", async () => {
       select of_thread from assistants_threads where id = ${first}`;
     assert.equal(kept[0]?.of_thread, of);
     to = await send(base, di, "/assistants/send", { thread: "", bcb: "yes", of, body: "Beans" });
+    // Sessions numbered with the thread's code, oldest first (LNP40d).
+    page = await open(base, di, to.replace("#end", ""));
+    assert.match(
+      page,
+      /class="bcb-conv-code">GARDENCLUB2<[\s\S]*class="bcb-conv-code">GARDENCLUB1</,
+    );
     const reads = await db.sql<{ title: string }[]>`
       select r.title from assistants_reads r inner join assistants_messages m on m.id = r.message_id
       where m.thread_id = ${/thread=([0-9a-z]{26})/.exec(to)?.[1] ?? ""}`;

@@ -6846,6 +6846,27 @@ body.bcb-dragging {
   font: inherit;
 }
 
+/* Chat type on the BCB page (LNP40d, Tony: "lose the white background. So it's just white text
+   and the drop down symbol."): no box, keeps its arrow. Only this one control. */
+#bcb-chat-type {
+  border: none;
+  background-color: transparent;
+  color: var(--bcb-text);
+  padding-left: 0.2rem;
+}
+
+#bcb-chat-type option {
+  background: var(--bcb-surface);
+  color: var(--bcb-text);
+}
+
+/* A thread session's code and number in the BCB page's list (LNP40d). */
+.bcb-conv-code {
+  margin-right: 0.4rem;
+  color: var(--bcb-accent);
+  font-weight: 700;
+}
+
 /* The Thread picker on the BCB page reads as plain text (LNP40c, Tony: "let's make it where you
    just see text"): no box or arrow, long thread names cut to fit, the whole name on hover. It
    still opens the thread list when clicked. Only this one control, no other page. */

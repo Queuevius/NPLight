@@ -1648,6 +1648,8 @@ function newChatAddress(mode: Mode, key: string): string {
 
 function BcbLeft(props: {
   chats: ThreadRow[];
+  // LNP40d: a thread's sessions numbered with its code, oldest first (LNP1, LNP2).
+  numbers?: Map<string, string>;
   current: string | null;
   find: string;
   found: Found[] | null;
@@ -1660,7 +1662,7 @@ function BcbLeft(props: {
   const words = props.find.split(/\s+/).filter((w) => w.length >= 2);
   const label =
     props.mode === "thread"
-      ? `Sessions of ${props.threadTitle}`
+      ? "Sessions:"
       : props.mode === SYMP
         ? "Symposium chats"
         : "Normal chats";
@@ -1742,14 +1744,7 @@ function BcbLeft(props: {
         href="/BCB/posts"
         title="Pages and files your BCB put online for you"
       >
-        Your posts
-      </a>
-      <a
-        class="bcb-space-open"
-        href="/receptionist"
-        title="Who asked your receptionist, and messages it took for you"
-      >
-        Receptionist
+        Your BCB Posts
       </a>
       {props.found !== null ? (
         <>
@@ -1785,6 +1780,9 @@ function BcbLeft(props: {
               <div class={t.id === props.current ? "bcb-conv active" : "bcb-conv"}>
                 <div class="bcb-conv-row">
                   <a class="bcb-conv-title" href={chatAddress(where, t.id)}>
+                    {props.numbers?.has(t.id) ? (
+                      <span class="bcb-conv-code">{props.numbers.get(t.id)}</span>
+                    ) : null}
                     {short(t.title || t.last_message || "New chat", 80)}
                   </a>
                   {t.pin !== "" ? null : (
@@ -2210,6 +2208,22 @@ export const room: Room = {
                   ),
               ),
             ];
+      // Thread sessions get the thread's code and a number, oldest first (LNP40d, Tony: "thread
+      // sessions should get numbered, and have a code"). Counted apart from the list, which only
+      // holds the newest chats.
+      const numbers = new Map<string, string>();
+      const code = threadsAll.find((t) => t.key === threadKey)?.code ?? "";
+      if (mode === "thread" && code !== "" && (h.personId !== null || h.visitorId !== null)) {
+        const all =
+          h.personId !== null
+            ? await kit.db.sql<{ id: string }[]>`
+                select id from assistants_threads where person_id = ${h.personId}
+                  and (pin = ${threadKey} or of_thread = ${threadKey}) order by created_at, id`
+            : await kit.db.sql<{ id: string }[]>`
+                select id from assistants_threads where visitor_id = ${h.visitorId}
+                  and (pin = ${threadKey} or of_thread = ${threadKey}) order by created_at, id`;
+        all.forEach((r, i) => numbers.set(r.id, `${code}${i + 1}`));
+      }
       const find = (c.req.query("find") ?? "").trim().slice(0, 200);
       const found =
         find === "" || h.personId === null ? null : await searchChats(kit.db, h.personId, find);
@@ -2225,6 +2239,7 @@ export const room: Room = {
           <div class={mode === "normal" ? "bcb-app bcb-normal" : "bcb-app"} data-bcb-app="yes">
             <BcbLeft
               chats={chats}
+              numbers={numbers}
               current={current}
               find={find}
               found={found}
