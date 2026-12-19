@@ -1888,3 +1888,38 @@ middleground."
   key, devices or the account, so no one can trick her into those. People see "(Your settings
   were changed.)". This adds about 600 words-pieces to each message she answers.
 - The group symposium words sell it a little more.
+
+## LNP42 (19 Dec 2026): People's own servers, with a Run button
+
+Tony (LNP40): "Bonus points if we can add an option for them to add computer and/or server
+space. In case they want to do more than we can provide with our servers. There's probably an
+easy way to do this, like just having the BCB SSH into the other hardware." He picked (LNP41):
+"BCB runs commands on their server over SSH (a remote login), with a Run button" and "I tried
+using the BCB thread to make password boxes that would pop up if certain lines were crossed,
+such as deleting multiple files. It's annoying so it should only be used on stuff like that,
+otherwise the protocol you mentioned should be fine, (listing stuff and presenting a 'run'
+button)."
+
+- Your servers at /AI/servers (also /bcb/servers, and a link in the BCB's Settings): a short
+  name, the address, the login and port. Needpedia makes a key pair for each server and shows one
+  line to paste in a terminal on it; that lets the key in for that login. No password is shared.
+  Check connection runs "uptime" there and keeps the server's own key; if that key ever changes,
+  nothing runs until they press Trust a new server key. Remove, up to 10 servers.
+- The BCB writes [[run: NAME]], the command, [[/run]]. The chat shows it in a box with a Run
+  button; it runs only when they press it (60 seconds at most, 200 KB of output kept). What came
+  back shows under it, and the last 5 go to the BCB with their next message. The command always
+  comes from the saved answer, never the page.
+- Risky steps also ask for their Needpedia password: deleting several files, a folder or a
+  pattern, find -delete, wiping disks, shutting down or restarting, stopping services or
+  containers, killing programs, recursive permission changes, git reset --hard or force push,
+  dropping database tables, removing programs, changing logins, crontab -r, firewall resets.
+  Deleting one file doesn't (src/rooms/assistants/risk.ts, with tests).
+- The remote login is written on Node's own encryption (src/core/adapters/servers.ts), so
+  nothing was added to the server. It speaks the modern key exchange, both common host key kinds
+  and AES; a server set to only ChaCha encryption says so. Never the server's own machine or a
+  private network. Checked against a real login server (OpenSSH 9.6) in every form it offers.
+- Speed: nothing changes for ordinary pages. The BCB gets about 300 more words-pieces per
+  message, only for people who added a server.
+- Could have been: a password login (worse: Needpedia would hold their password), a new room
+  (a core change; kept in assistants), the ssh program in the container (needs the server box
+  rebuilt). The private keys are kept in the database like own AI keys are.
