@@ -15,6 +15,7 @@ import { createActivity, every, mountRooms, type Room } from "./core/room-kit/of
 import { ROOMS } from "./rooms.ts";
 import {
   aiFor,
+  ownAiFor,
   emailFor,
   filesFor,
   pagesFor,
@@ -227,6 +228,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     adminRecord,
     files,
     ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
+    ownAi: (key: string) => ownAiFor(key, settings.testRig, settings.aiModel),
     email: mail.email,
     texts: texting.texts,
     every,

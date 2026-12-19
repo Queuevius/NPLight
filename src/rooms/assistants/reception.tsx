@@ -17,6 +17,7 @@ import { publicPostsOf } from "../posts/offers.tsx";
 import { impactsOf } from "../impacts/offers.tsx";
 import { BCB } from "./bcb.tsx";
 import { docWords } from "./docs.ts";
+import { OWN_KEY_ADDRESS, OWN_KEY_CONTACT, ownAiOf } from "./own-key.tsx";
 
 // How much each person asking may use a day (words-pieces the AI writes), when they're told it's
 // getting low, and the most all receptionists together may cost a day (dollars), so a flood of
@@ -24,7 +25,7 @@ import { docWords } from "./docs.ts";
 export const RECEPTION_DAILY = 4000;
 export const RECEPTION_LOW = 1000;
 export const RECEPTION_ALL_DOLLARS = 5;
-export const RECEPTION_CONTACT = "Info@Needpedia.org";
+export const RECEPTION_CONTACT = OWN_KEY_CONTACT;
 const SHEET_MOST = 8000;
 const ASK_MOST = 2000;
 const NAME_MOST = 120;
@@ -754,14 +755,17 @@ export async function ask(
   if (!r.on && !testing) return { ok: false, why: "This receptionist is off." };
   const words = p.words.trim().slice(0, ASK_MOST);
   if (words === "") return { ok: false, why: "" };
-  if (!p.free && (await usedToday(kit.db, p.asker)) >= RECEPTION_DAILY)
+  // The asker's own AI key (LNP41) pays, with no daily limit and nothing counted against today's.
+  const own = p.free || testing ? null : await ownAiOf(kit, p.askerPerson);
+  const free = p.free || own !== null;
+  if (!free && (await usedToday(kit.db, p.asker)) >= RECEPTION_DAILY)
     return { ok: false, why: outOfToday() };
-  if (!p.free && (await allCostToday(kit.db)) >= RECEPTION_ALL_DOLLARS)
+  if (!free && (await allCostToday(kit.db)) >= RECEPTION_ALL_DOLLARS)
     return {
       ok: false,
       why: "Receptionists are resting for the rest of today. Please try tomorrow.",
     };
-  const ai = kit.ai;
+  const ai = own ?? kit.ai;
   if (ai === null) return { ok: false, why: "The AI isn't set up here yet." };
   const owner = (await nameOf(kit.db, p.ownerId)) ?? "this person";
   const had = await askerChat(kit.db, p.ownerId, p.asker, p.chat ?? "");
@@ -858,7 +862,7 @@ export async function ask(
         .filter((x) => x !== "")
         .join("\n\n");
   await addMessage(kit.db, id, "assistant", shown === "" ? "I can't help with that one." : shown);
-  await addUse(kit.db, p.asker, written, cost);
+  if (own === null) await addUse(kit.db, p.asker, written, cost);
   const link = `/assistants/receptionist/chats/${id}`;
   if (testing) return { ok: true, chat: id };
   // Each situation: a note on the page where it fits, then the alerts its person chose.
@@ -910,7 +914,7 @@ export async function ask(
 export function outOfToday(): string {
   return (
     "That's all of today's free questions to receptionists. More tomorrow, or for more, " +
-    `contact Tony at ${RECEPTION_CONTACT}.`
+    `contact Tony at ${RECEPTION_CONTACT}, or add your own AI key at ${OWN_KEY_ADDRESS}.`
   );
 }
 
@@ -920,7 +924,7 @@ export function leftToday(used: number): string {
   if (left <= RECEPTION_LOW)
     return (
       "You're running low on today's free questions to receptionists. For more, contact Tony at " +
-      `${RECEPTION_CONTACT}.`
+      `${RECEPTION_CONTACT}, or add your own AI key at ${OWN_KEY_ADDRESS}.`
     );
   return "";
 }
@@ -1281,7 +1285,11 @@ export function AskPage(props: {
             An AI that answers for {props.owner} and can pass on a message. {props.owner} sees this
             conversation.
           </p>
-          {props.left === "" ? null : <p class="notice reception-left">{props.left}</p>}
+          {props.left === "" ? null : (
+            <p class="notice reception-left">
+              {props.left} <a href={OWN_KEY_ADDRESS}>Add your own AI key</a>
+            </p>
+          )}
           <ChatPane
             note={props.note}
             past={props.past}

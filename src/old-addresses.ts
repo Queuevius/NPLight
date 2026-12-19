@@ -122,6 +122,8 @@ export const OLD_ADDRESSES: Swap[] = [
   // Yvonne's full page, at /ai or /AI (Tony, LNP28: "/AI is where you should see your convos").
   [/^\/ai$/, () => "/assistants"],
   [/^\/AI$/, () => "/assistants"],
+  // Not an old page: adding your own AI key (LNP41).
+  [/^\/ai\/key$/i, () => "/assistants/key"],
   // Not an old page: everyone's BCB, their own personal AI (LNP31).
   [/^\/bcb$/i, () => "/assistants/bcb"],
   // Not an old page: the pages and files a BCB made for its person (LNP37).

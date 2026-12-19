@@ -1810,3 +1810,31 @@ background. So it's just white text and the drop down symbol."
   which holds only the newest 300 chats. Deleting a session moves the later ones down by one.
 - Chat type has no box now: its text and the arrow, styled by its own id only
   (`#bcb-chat-type`).
+
+## LNP41 (19 Dec 2026): People's own AI key
+
+Tony (LNP40): "an offer to either contact me or add their own API key. Which should have cost
+limits on it incase someone manages to get their key with a prompt injection attack." (LNP41):
+"People's own AI key: people can contact you or add their own AI key, with suggestions for
+interested users to place spending limits in case someone steals the key with a prompt injection
+attack. The receptionist's "out of questions" note would offer it too."
+
+- /AI/key (signed in): what it is, four safety steps (a limit at the company, Needpedia's own
+  monthly limit, little money in the account with automatic top-up off, a key just for
+  Needpedia), then Add your key (OpenRouter sk-or- or Anthropic sk-ant-, checked before it's
+  saved) or, once saved, the key's start and last four letters, this month's use against
+  Needpedia's limit ($5 to start, $1 to $500), its limit at OpenRouter (read from OpenRouter; a
+  warning when none is set), its last problem, Check my key again, Save limit, Remove my key.
+- While the key is saved and under the month's limit, Yvonne, the BCB (chats, task done,
+  symposium) and receptionists the person asks run on it: no credits, no teacher meter, no daily
+  receptionist limit, and its cost isn't counted toward the $5 a day for all receptionists.
+  Reaching the limit stops it at once, even partway through one message; then free credits again.
+- The key is only ever sent in the AI company's request headers, never to any AI or page.
+- The offer: "You have run out of AI credits. For more, contact Tony at Info@Needpedia.org, or add
+  your own AI key." in chats; the receptionist's low and out notes end "or add your own AI key at
+  /AI/key." with an Add your own AI key link. The BCB's Settings has Your own AI key, and says
+  Using your own AI key in place of credits left.
+- Core change (Tony asked for the feature; it can't work without one): the kit has
+  kit.ownAi(key), and the core adapters reach the AI with a person's key and check it (OpenRouter's
+  key lookup, Anthropic's model list). New table assistants_own_keys (migration 0018).
+- Journey: journeys/own-key.test.ts.

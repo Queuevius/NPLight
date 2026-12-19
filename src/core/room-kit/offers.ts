@@ -12,7 +12,7 @@ import type { Auth } from "../auth/offers.ts";
 import type { DoorIn } from "../door-in/offers.ts";
 import type { Events } from "../events/offers.ts";
 import type { AdminRecord } from "../admin-record/offers.ts";
-import type { AiService, Email, FileStore, PageReader, Texts } from "../adapters/offers.ts";
+import type { AiService, Email, FileStore, OwnAi, PageReader, Texts } from "../adapters/offers.ts";
 import type { Fediverse } from "../federation/offers.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
@@ -28,6 +28,9 @@ export type Kit = {
   // Where pictures are kept, and the AI service (null when this copy has none).
   files: FileStore;
   ai: AiService | null;
+  // The AI reached with a person's own key, and a check of that key (LNP41); null for a key
+  // that is not OpenRouter's or Anthropic's. A stand-in on the test rig.
+  ownAi(key: string): OwnAi | null;
   // Sends emails (through Mailjet on a copy with a mail key).
   email: Email;
   // Texts a one-time code to a phone and checks it (Twilio Verify on a copy with a text key).

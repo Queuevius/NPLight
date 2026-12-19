@@ -11,7 +11,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
-import type { AiMessage, AiPicture } from "../../core/adapters/offers.ts";
+import type { AiMessage, AiPicture, AiService } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, levelOf, type Actor } from "../../core/permissions/offers.ts";
 import {
   BlockedWord,
@@ -130,6 +130,18 @@ import {
   teacherOf,
 } from "./leapfrog.tsx";
 import { docWords } from "./docs.ts";
+import {
+  OWN_KEY_ADDRESS,
+  OwnKeyOffer,
+  OwnKeyPage,
+  dropOwnKey,
+  ownAiOf,
+  ownKeyNote,
+  ownKeyOf,
+  recheckOwnKey,
+  saveOwnKey,
+  setOwnLimit,
+} from "./own-key.tsx";
 import {
   AskPage,
   OwnerChatPage,
@@ -1391,7 +1403,14 @@ function Chat(props: {
       )}
       {props.note === "" ? null : <p class="chat-note">{props.note}</p>}
       {props.credits <= 0 ? (
-        <p class="chat-note">{props.empty ?? "You have run out of AI credits."}</p>
+        <p class="chat-note">
+          {props.empty ?? (
+            <>
+              You have run out of AI credits.
+              <OwnKeyOffer />
+            </>
+          )}
+        </p>
       ) : (
         <>
           {props.thread === null ? null : <FeedbackRow thread={props.thread.id} back={back} />}
@@ -1931,6 +1950,9 @@ function BcbSettings(props: { current: string | null; autoSwitch: boolean; credi
         <a class="bcb-small-btn" href="/AI">
           Ask Yvonne instead
         </a>
+        <a class="bcb-small-btn" href={OWN_KEY_ADDRESS}>
+          Your own AI key
+        </a>
       </div>
     </details>
   );
@@ -2002,11 +2024,14 @@ async function chatParts(
       files.set(d.message_id, [...(files.get(d.message_id) ?? []), d]);
   const helper = "Yvonne";
   const free = await unlimited(kit, c);
-  const credits = free
-    ? 1
-    : teacher !== null
-      ? teacher.budget - teacher.spent
-      : await creditsOf(kit.db, h);
+  // Their own AI key in use (LNP41): they can always send, and pay with their key.
+  const own = !free && (await ownAiOf(kit, h.personId)) !== null;
+  const credits =
+    free || own
+      ? 1
+      : teacher !== null
+        ? teacher.budget - teacher.spent
+        : await creditsOf(kit.db, h);
   const until = await pausedUntil(kit.db, h.key);
   const paused =
     until === null ? "" : `Yvonne is switched off for you for ${hoursLeft(until)} more.`;
@@ -2020,8 +2045,15 @@ async function chatParts(
       ? { from, moved, title: thread.title || "this chat" }
       : null;
   const told = (c.req.query("note") ?? "").slice(0, 200);
+  const keyNote = free ? "" : await ownKeyNote(kit.db, h.personId);
   const note =
-    kit.ai === null ? "The AI helper is switched off on this copy." : paused !== "" ? paused : told;
+    kit.ai === null && !own
+      ? "The AI helper is switched off on this copy."
+      : paused !== ""
+        ? paused
+        : told !== ""
+          ? told
+          : keyNote;
   const chat = (
     <Chat
       thread={thread}
@@ -2043,7 +2075,7 @@ async function chatParts(
   );
   const autoSwitch =
     where.bcb && h.personId !== null ? await autoSwitchOn(kit.db, h.personId) : undefined;
-  return { h, threads, thread, chat, teacher, autoSwitch, credits, free };
+  return { h, threads, thread, chat, teacher, autoSwitch, credits, free, own };
 }
 
 // What the AI is told about the post the person is looking at, if they may see it.
@@ -2169,7 +2201,7 @@ export const room: Room = {
         of: fresh && typed === "thread" ? ofKey : "",
         copy,
       });
-      const { h, threads, thread, chat, teacher, autoSwitch, credits, free } = parts;
+      const { h, threads, thread, chat, teacher, autoSwitch, credits, free, own } = parts;
       const mode: Mode =
         thread !== null
           ? thread.kind === SYMP
@@ -2230,9 +2262,11 @@ export const room: Room = {
       const current = thread?.id ?? null;
       const left = free
         ? ""
-        : teacher !== null
-          ? ""
-          : `AI credits left: ${Math.max(0, Math.floor(credits))}`;
+        : own
+          ? "Using your own AI key"
+          : teacher !== null
+            ? ""
+            : `AI credits left: ${Math.max(0, Math.floor(credits))}`;
       const body = (
         <>
           {teacher === null ? null : <TeacherPanel t={teacher} home={kit.home} />}
@@ -2381,7 +2415,9 @@ export const room: Room = {
       const free = await unlimited(kit, c);
       const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
       const left = teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h);
-      if (kit.ai === null || (!free && left <= 0)) return back();
+      // Their own AI key (LNP41) answers instead, and nothing comes off credits or a meter.
+      const own = free ? null : await ownAiOf(kit, h.personId);
+      if (own === null && (kit.ai === null || (!free && left <= 0))) return back();
       if ((await pausedUntil(kit.db, h.key)) !== null) return back();
       const kind = where.bcb
         ? FOR_BCB
@@ -2601,7 +2637,7 @@ export const room: Room = {
             shared.length === 0 ? { role, text: words } : { role, text: words, pictures: shared },
           );
         }
-        const ai = kit.ai;
+        const ai = own ?? kit.ai;
         if (ai === null) return { answer: "", written: 0, cost: 0, all, letters, sent };
         const deepFirst = where.bcb && (effort === "high" || effort === "max");
         const r = await ai.reply({
@@ -2818,7 +2854,8 @@ export const room: Room = {
       }
       answer += await actOnMarks(kit, h, thread.id, marks, checked.text);
       // A teacher's space pays in dollars from its meter, not in credits (LNP30).
-      if (teacher !== null && !free) answer += await chargeTeacher(kit, teacher, cost);
+      if (teacher !== null && !free && own === null)
+        answer += await chargeTeacher(kit, teacher, cost);
       const answerId = newId();
       await kit.db.sql`
         insert into assistants_messages (id, thread_id, role, body)
@@ -2835,7 +2872,7 @@ export const room: Room = {
         where id = ${thread.id}`;
       await kit.db.sql`
         update assistants_credits
-        set credits = credits - ${free || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS + docCredits(docs) + partCredits},
+        set credits = credits - ${free || own !== null || teacher !== null ? 0 : written + uploads.length * PICTURE_CREDITS + docCredits(docs) + partCredits},
           updated_at = now()
         where holder = ${h.key}`;
       const extras = [
@@ -3025,6 +3062,42 @@ export const room: Room = {
     // Your BCB posts (LNP37, at /BCB/posts; Tony: "There should be a place they can go to see
     // all their BCB online posts. Let's make it /bcb/posts."): the pages and files the person's
     // BCB made for them, each with its link, Rename and Delete.
+    // A person's own AI key (LNP41), at /AI/key.
+    router.get("/key", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const note = (c.req.query("note") ?? "").slice(0, 300);
+      const body = <OwnKeyPage k={await ownKeyOf(kit.db, me)} note={note} />;
+      return screen(c, kit, "Your own AI key", body);
+    });
+    const keyBack = (c: Context, said: string) =>
+      c.redirect(
+        `${OWN_KEY_ADDRESS}${said === "" ? "" : `?note=${encodeURIComponent(said)}`}`,
+        303,
+      );
+    router.post("/key", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return keyBack(c, await saveOwnKey(kit, me, text(form, "ai_key"), text(form, "limit")));
+    });
+    router.post("/key/limit", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return keyBack(c, await setOwnLimit(kit.db, me, text(form, "limit")));
+    });
+    router.post("/key/check", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      return keyBack(c, await recheckOwnKey(kit, me));
+    });
+    router.post("/key/remove", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      await dropOwnKey(kit.db, me);
+      return keyBack(c, "Your key is removed from Needpedia.");
+    });
     router.get("/space", (c) => c.redirect("/BCB/posts", 301));
     router.get("/posts", async (c) => {
       const me = whoIs(c)?.personId ?? null;
@@ -3256,7 +3329,7 @@ export const room: Room = {
         r.on && !fresh
           ? await askerChat(kit.db, owner.personId, h.key, c.req.query("chat") ?? "")
           : null;
-      const free = await unlimited(kit, c);
+      const free = (await unlimited(kit, c)) || (await ownAiOf(kit, h.personId)) !== null;
       const used = free ? 0 : await usedToday(kit.db, h.key);
       const body = (
         <AskPage
@@ -3336,8 +3409,9 @@ export const room: Room = {
       const left = teacher !== null ? teacher.budget - teacher.spent : await creditsOf(kit.db, h);
       let carried = "";
       let note = "";
-      const ai = kit.ai;
-      if (ai !== null && (free || left > 0)) {
+      const own = free ? null : await ownAiOf(kit, h.personId);
+      const ai = own ?? kit.ai;
+      if (ai !== null && (free || own !== null || left > 0)) {
         const said = all
           .filter((m) => !m.junk)
           .slice(-16)
@@ -3353,7 +3427,8 @@ export const room: Room = {
             level: "quick",
           });
           carried = withoutMoves(r.text.replace(MARKS, "")).trim().slice(0, 2000);
-          if (teacher !== null && !free) note = await chargeTeacher(kit, teacher, r.cost);
+          if (own !== null) note = "";
+          else if (teacher !== null && !free) note = await chargeTeacher(kit, teacher, r.cost);
           else if (!free)
             await kit.db.sql`
               update assistants_credits set credits = credits - ${r.written}, updated_at = now()
@@ -3397,8 +3472,13 @@ export const room: Room = {
     // one side talk with another copy, then reports back. Rounds go on until Composer answers
     // with no block (at most four), or Stop. Paid like any BCB answer.
     type Pay = { written: number; cost: number };
-    const sympPrice = async (c: Context, h: Holder, pay: Pay): Promise<string> => {
-      if (await unlimited(kit, c)) return "";
+    const sympPrice = async (
+      c: Context,
+      h: Holder,
+      pay: Pay,
+      own: AiService | null,
+    ): Promise<string> => {
+      if (own !== null || (await unlimited(kit, c))) return "";
       const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
       if (teacher !== null) return chargeTeacher(kit, teacher, pay.cost);
       await kit.db.sql`
@@ -3406,7 +3486,8 @@ export const room: Room = {
         where holder = ${h.key}`;
       return "";
     };
-    const sympCanPay = async (c: Context, h: Holder): Promise<boolean> => {
+    const sympCanPay = async (c: Context, h: Holder, own: AiService | null): Promise<boolean> => {
+      if (own !== null) return true;
       if (kit.ai === null) return false;
       if (await unlimited(kit, c)) return true;
       const teacher = h.personId === null ? null : await teacherOf(kit.db, h.personId);
@@ -3441,7 +3522,9 @@ export const room: Room = {
         return back(
           checked.why === "banned-word" ? `blocked=${encodeURIComponent(checked.word ?? "")}` : "",
         );
-      if (!(await sympCanPay(c, h)) || (await pausedUntil(kit.db, h.key)) !== null) return back();
+      const own = (await unlimited(kit, c)) ? null : await ownAiOf(kit, personId);
+      if (!(await sympCanPay(c, h, own)) || (await pausedUntil(kit.db, h.key)) !== null)
+        return back();
       if (chat === null) {
         const id = newId();
         await kit.db.sql`
@@ -3466,7 +3549,7 @@ export const room: Room = {
       const stop = cut === null ? {} : { stop: cut.signal };
       const pay: Pay = { written: 0, cost: 0 };
       const call = async (system: string, said: string): Promise<string> => {
-        const ai = kit.ai;
+        const ai = own ?? kit.ai;
         if (ai === null) return "";
         const r = await ai.reply({
           system,
@@ -3558,7 +3641,7 @@ export const room: Room = {
         if (cut !== null) running.delete(`${h.key} ${ask}`);
       }
       if (await stopped()) await sympSay(chatId, NOTE_WHO, "Stopped by you.");
-      const note = await sympPrice(c, h, pay);
+      const note = await sympPrice(c, h, pay, own);
       if (note !== "") await sympSay(chatId, NOTE_WHO, note.trim());
       const lines = await sympLines(chatId);
       await kit.db.sql`
@@ -3575,14 +3658,15 @@ export const room: Room = {
       if (chat === null || chat.kind !== SYMP || h.personId === null)
         return c.redirect("/BCB", 303);
       const back = c.redirect(`/BCB?thread=${chat.id}#end`, 303);
-      if (!(await sympCanPay(c, h))) return back;
+      const own = (await unlimited(kit, c)) ? null : await ownAiOf(kit, h.personId);
+      if (!(await sympCanPay(c, h, own))) return back;
       const personId = h.personId;
       const all = await bcbThreads(kit.db, personId);
       const lines = await sympLines(chat.id);
       const talked = all.filter((t) => lines.some((m) => m.who === t.title));
       const pay: Pay = { written: 0, cost: 0 };
       const notes = new Map<string, string>();
-      const ai = kit.ai;
+      const ai = own ?? kit.ai;
       if (ai !== null)
         await Promise.all(
           talked.map(async (t) => {
@@ -3612,7 +3696,7 @@ export const room: Room = {
           }),
         );
       await sympSay(chat.id, NOTES_WHO, notesText(notes));
-      await sympPrice(c, h, pay);
+      await sympPrice(c, h, pay, own);
       return back;
     });
 

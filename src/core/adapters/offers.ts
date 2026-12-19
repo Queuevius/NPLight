@@ -539,6 +539,94 @@ export function aiFor(key: string, testRig: boolean, model = ""): AiService | nu
   return testRig ? standInAdapters().ai : null;
 }
 
+// ---- A person's own AI key (LNP41) ----
+// Tony (LNP40): "an offer to either contact me or add their own API key. Which should have cost
+// limits on it incase someone manages to get their key with a prompt injection attack." The key
+// only ever goes in the request's headers, never in anything the AI reads.
+
+// What checking a key found: whether it works, and (OpenRouter keys only) the spending limit set
+// on it at OpenRouter and what it has used, in dollars. limit is null when none is set; known is
+// false when the company has no way to read it (Claude keys from Anthropic).
+export type KeyCheck = { works: boolean; known: boolean; limit: number | null; used: number };
+export type OwnAi = { ai: AiService; check(): Promise<KeyCheck> };
+
+// Where a person sets a spending limit on their key, for the advice on the key page.
+export const KEY_PLACES = {
+  routerKeys: "https://openrouter.ai/settings/keys",
+  routerCredits: "https://openrouter.ai/settings/credits",
+  claudeLimits: "https://console.anthropic.com/settings/limits",
+  claudeKeys: "https://console.anthropic.com/settings/keys",
+};
+
+const ROUTER_KEY_ADDRESS = "https://openrouter.ai/api/v1/key";
+const CLAUDE_MODELS_ADDRESS = "https://api.anthropic.com/v1/models";
+
+// Which company a key is from, by how it starts: OpenRouter (sk-or-), Anthropic (sk-ant-), or
+// neither.
+export function keyKind(key: string): "router" | "claude" | null {
+  if (/^sk-or-[A-Za-z0-9_-]{20,200}$/.test(key)) return "router";
+  if (/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(key)) return "claude";
+  return null;
+}
+
+async function checkKey(key: string): Promise<KeyCheck> {
+  const kind = keyKind(key);
+  try {
+    if (kind === "router") {
+      const res = await fetch(ROUTER_KEY_ADDRESS, {
+        headers: { authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!res.ok) return { works: false, known: true, limit: null, used: 0 };
+      const d = ((await res.json()) as { data?: { limit?: number | null; usage?: number } }).data;
+      const limit = typeof d?.limit === "number" ? d.limit : null;
+      return { works: true, known: true, limit, used: Number(d?.usage ?? 0) };
+    }
+    if (kind === "claude") {
+      const res = await fetch(CLAUDE_MODELS_ADDRESS, {
+        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
+        signal: AbortSignal.timeout(20000),
+      });
+      return { works: res.ok, known: false, limit: null, used: 0 };
+    }
+  } catch {
+    return { works: false, known: kind === "router", limit: null, used: 0 };
+  }
+  return { works: false, known: false, limit: null, used: 0 };
+}
+
+// The stand-in for a person's own key on the test rig: answers like the copy's stand-in with
+// "(own key)" in front, costs a cent a reply so limits can be tested, and a key with "nolimit"
+// in it has no limit at OpenRouter, one with "broken" in it doesn't work.
+function standInOwn(key: string): OwnAi {
+  const plain = standInAdapters().ai;
+  return {
+    ai: {
+      async reply(r: AiRequest): Promise<AiReply> {
+        const got = await plain.reply(r);
+        return { ...got, text: `(own key) ${got.text}`, cost: 0.01 };
+      },
+    },
+    check: () =>
+      Promise.resolve({
+        works: !key.includes("broken"),
+        known: keyKind(key) === "router",
+        limit: key.includes("nolimit") || keyKind(key) !== "router" ? null : 10,
+        used: 0,
+      }),
+  };
+}
+
+// The AI reached with a person's own key (null for a key that is not OpenRouter's or
+// Anthropic's): OpenRouter keys answer with the same models as this copy, Claude keys with Claude.
+export function ownAiFor(key: string, testRig: boolean, model = ""): OwnAi | null {
+  const kind = keyKind(key);
+  if (kind === null) return null;
+  if (testRig) return standInOwn(key);
+  const ai = kind === "router" ? routerAi(key, model || ROUTER_MODEL) : claudeAi(key);
+  return { ai, check: () => checkKey(key) };
+}
+
 // needpedia.org's outside AI helper (its greeter). A copy uses its own helper unless a
 // setting names an outside one.
 export const OLD_SITE_CHATBOT = "https://needpedia-greeter-production.vercel.app/";
