@@ -95,17 +95,87 @@ test("people can add their own AI key, with limits, and use it instead of credit
     assert.match(page, /href="https:\/\/openrouter\.ai\/settings\/keys"/);
     assert.match(page, /Save my key/);
 
+    // Many companies to pick from.
+    assert.match(page, /<option value="openai"/);
+    assert.match(page, /<option value="google"/);
+    assert.match(page, /<option value="deepseek"/);
     // Keys that aren't keys, that don't work, or a limit out of range are turned down.
-    let to = await send(base, eve, "/assistants/key", { ai_key: "hello", limit: "5" });
+    let to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: "hello",
+      limit: "5",
+    });
     assert.match(decodeURIComponent(await open(base, eve, to)), /doesn&#39;t look like/);
-    to = await send(base, eve, "/assistants/key", { ai_key: BROKEN_KEY, limit: "5" });
+    to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: BROKEN_KEY,
+      limit: "5",
+    });
     assert.match(await open(base, eve, to), /That key didn&#39;t work/);
-    to = await send(base, eve, "/assistants/key", { ai_key: ROUTER_KEY, limit: "9999" });
+    to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: ROUTER_KEY,
+      limit: "9999",
+    });
     assert.match(await open(base, eve, to), /monthly limit from \$1 to \$500/);
+    to = await send(base, eve, "/assistants/key", {
+      company: "openai",
+      ai_key: ROUTER_KEY,
+      limit: "5",
+    });
+    assert.match(await open(base, eve, to), /looks like an OpenRouter key: please pick OpenRouter/);
+    to = await send(base, eve, "/assistants/key", {
+      company: "groq",
+      ai_key: `zz_${"d".repeat(40)}`,
+      limit: "5",
+    });
+    assert.match(await open(base, eve, to), /Groq keys start gsk_/);
     assert.equal((await db.sql`select 1 from assistants_own_keys`).length, 0);
 
+    // Another company: its models are listed and the first is picked; she can pick another.
+    to = await send(base, eve, "/assistants/key", {
+      company: "openai",
+      ai_key: `sk-proj-${"e".repeat(40)}`,
+      limit: "5",
+    });
+    page = await open(base, eve, to);
+    assert.match(page, /OpenAI: sk-pro\u2026eeee/);
+    assert.match(page, /Model: stand-in-big/);
+    assert.match(page, /<option value="stand-in-small">/);
+    assert.match(page, /OpenAI doesn&#39;t let Needpedia see a key&#39;s limit/);
+    to = await send(base, eve, "/assistants/key/model", { model: "stand-in-small" });
+    page = await open(base, eve, to);
+    assert.match(page, /Your AI now uses stand-in-small\./);
+    to = await send(base, eve, "/assistants/key/model", { model: "bad model!" });
+    assert.match(await open(base, eve, to), /letters a model name can&#39;t have/);
+    await send(base, eve, "/assistants/key/remove", {});
+
+    // Group Symposiums: one choice, shown on /AI/key and in Settings.
+    page = await open(base, eve, "/AI/key");
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
+    page = await open(base, eve, "/settings");
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
+    to = await send(base, eve, "/assistants/group-symposiums", { on: "", back: "/settings" });
+    assert.equal(to, "/settings?note=Group%20Symposiums%20are%20off%20for%20you.");
+    page = await open(base, eve, to);
+    assert.match(page, /Group Symposiums are off for you\./);
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> Off/);
+    page = await open(base, eve, "/AI/key");
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> Off/);
+    to = await send(base, eve, "/assistants/group-symposiums", { on: "yes", back: "/AI/key" });
+    assert.match(to, /^\/AI\/key\?note=/);
+    page = await open(base, eve, "/settings");
+    assert.match(page, /Group Symposiums \(G symposiums\):<\/strong> On/);
+    // Deactivate Account is gone from the wall; Settings keeps Delete my account.
+    assert.doesNotMatch(await open(base, eve, "/wall"), /Deactivate Account/);
+    assert.match(page, /Delete my account/);
+
     // A key with no limit at OpenRouter is saved with a warning to set one.
-    to = await send(base, eve, "/assistants/key", { ai_key: NO_LIMIT_KEY, limit: "5" });
+    to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: NO_LIMIT_KEY,
+      limit: "5",
+    });
     page = await open(base, eve, to);
     assert.match(page, /no spending limit at OpenRouter yet/);
     assert.match(page, /had no spending limit at OpenRouter when you saved it/);
@@ -115,9 +185,17 @@ test("people can add their own AI key, with limits, and use it instead of credit
     assert.match(page, /sk-or-\u2026bbbb/);
 
     // A key with a limit there: the page shows it, and Needpedia's own limit.
-    to = await send(base, eve, "/assistants/key", { ai_key: ROUTER_KEY, limit: "$0.03" });
+    to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: ROUTER_KEY,
+      limit: "$0.03",
+    });
     assert.match(await open(base, eve, to), /monthly limit from \$1/);
-    to = await send(base, eve, "/assistants/key", { ai_key: ROUTER_KEY, limit: "1" });
+    to = await send(base, eve, "/assistants/key", {
+      company: "openrouter",
+      ai_key: ROUTER_KEY,
+      limit: "1",
+    });
     page = await open(base, eve, to);
     assert.match(page, /Saved\. Your AI now uses your key\./);
     assert.match(page, /Limit on this key at OpenRouter: \$10\.00/);
@@ -179,7 +257,11 @@ test("people can add their own AI key, with limits, and use it instead of credit
     assert.match(page, /or add your own AI key at \/AI\/key\./);
     assert.match(page, /<a href="\/AI\/key">Add your own AI key<\/a>/);
     assert.doesNotMatch(page, /reception-send/);
-    to = await send(base, bo, "/assistants/key", { ai_key: ROUTER_KEY, limit: "5" });
+    to = await send(base, bo, "/assistants/key", {
+      company: "openrouter",
+      ai_key: ROUTER_KEY,
+      limit: "5",
+    });
     to = await send(base, bo, "/assistants/ask/ana", { body: "How is the garden?" });
     page = await open(base, bo, to);
     assert.match(page, /\(own key\) Stand-in reply to: How is the garden\?/);

@@ -20,6 +20,7 @@ import {
   type LookChoice,
 } from "../../theme/offers.tsx";
 import { accountSettings, nameOf, screen } from "../accounts/offers.tsx";
+import { GroupSymposiumSwitch, inGroupSymposiums } from "../assistants/offers.tsx";
 import { LOOK_GUIDE } from "./look-guide.tsx";
 import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
 import { membersOf, personScreen } from "../messages/offers.tsx";
@@ -1032,6 +1033,10 @@ export const room: Room = {
             </form>
           </div>
           <LookCard look={await lookOf(kit.db, me)} />
+          <div class="card settings-card">
+            <h2>Group Symposiums</h2>
+            <GroupSymposiumSwitch on={await inGroupSymposiums(kit.db, me)} back="/settings" />
+          </div>
           {await accountSettings(c, kit)}
         </div>
       );

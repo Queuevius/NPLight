@@ -317,11 +317,6 @@ export async function profileSidebar(
           {(await canInvite(db, viewerId))
             ? item("bi-gift", "Invite Friend", "/users/invitation/new")
             : null}
-          {mine ? (
-            <span class="side-item side-soon side-danger" title={soon}>
-              <Icon name="bi-trash" /> Deactivate Account
-            </span>
-          ) : null}
         </div>
       </div>
     </div>

@@ -1838,3 +1838,27 @@ attack. The receptionist's "out of questions" note would offer it too."
   kit.ownAi(key), and the core adapters reach the AI with a person's key and check it (OpenRouter's
   key lookup, Anthropic's model list). New table assistants_own_keys (migration 0018).
 - Journey: journeys/own-key.test.ts.
+
+## LNP41b (19 Dec 2026): Many AI companies, Group Symposiums switch, no Deactivate Account
+
+Tony: ""OpenRouter key or a Claude key" only? I want to give users lots of options."
+"needpedia.org/AI/key looks good but we need to add a toggle that lets users opt out of mass
+symposiums... That's probably not the best name in an age of 'mass shootings'... "Group
+Symposiums", AKA: G symposium. A copy of this switch will need to be available in /settings. And
+if a user changes the toggle in one, it changes in the other, so the two toggles never
+conflict." ""Deactivate Account" in /wall needs to be moved into settings too. Wait, that already
+has "Delete my account" so I guess we should just delete the first one."
+
+- Own keys from 11 companies (KEY_COMPANIES in the core adapters): OpenRouter, Anthropic,
+  OpenAI, Google, DeepSeek, Mistral, xAI, Groq, Together AI, Fireworks AI, Cerebras. The person
+  picks the company; a key with another company's start is turned down with which to pick.
+  Saving reads the key's model list (chat models only, newest first, a sensible first pick);
+  the page lets them pick or type another (Use this model). OpenRouter's empty model keeps
+  Needpedia's usual two. A company that doesn't say what an answer cost is counted at a high-side
+  price, so Needpedia's limit may stop a little early; the page says so.
+- Group Symposiums (G symposiums): on unless turned off, one saved choice
+  (assistants_group_symposium_out, migration 0019) with the same switch on /AI/key and on
+  Settings; either changes both. Group symposiums themselves aren't built yet.
+- /settings opens Settings (short address).
+- Deactivate Account (a greyed "coming soon" item) is gone from the wall's sidebar; Settings has
+  Delete my account.

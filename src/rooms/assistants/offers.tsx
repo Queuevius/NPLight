@@ -135,13 +135,18 @@ import {
   OwnKeyOffer,
   OwnKeyPage,
   dropOwnKey,
+  inGroupSymposiums,
   ownAiOf,
   ownKeyNote,
   ownKeyOf,
   recheckOwnKey,
   saveOwnKey,
+  setGroupSymposiums,
   setOwnLimit,
+  setOwnModel,
 } from "./own-key.tsx";
+// The Group Symposiums switch, for the Settings page (LNP41b).
+export { GroupSymposiumSwitch, inGroupSymposiums } from "./own-key.tsx";
 import {
   AskPage,
   OwnerChatPage,
@@ -3067,7 +3072,13 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const note = (c.req.query("note") ?? "").slice(0, 300);
-      const body = <OwnKeyPage k={await ownKeyOf(kit.db, me)} note={note} />;
+      const body = (
+        <OwnKeyPage
+          k={await ownKeyOf(kit.db, me)}
+          note={note}
+          groupOn={await inGroupSymposiums(kit.db, me)}
+        />
+      );
       return screen(c, kit, "Your own AI key", body);
     });
     const keyBack = (c: Context, said: string) =>
@@ -3079,7 +3090,31 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const form = await c.req.parseBody();
-      return keyBack(c, await saveOwnKey(kit, me, text(form, "ai_key"), text(form, "limit")));
+      const said = await saveOwnKey(
+        kit,
+        me,
+        text(form, "company"),
+        text(form, "ai_key"),
+        text(form, "limit"),
+      );
+      return keyBack(c, said);
+    });
+    router.post("/key/model", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      return keyBack(c, await setOwnModel(kit.db, me, text(form, "model")));
+    });
+    // Group symposiums on or off (LNP41b): one choice, switched from /AI/key or Settings.
+    router.post("/group-symposiums", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const on = text(form, "on") === "yes";
+      await setGroupSymposiums(kit.db, me, on);
+      const said = `Group Symposiums are ${on ? "on" : "off"} for you.`;
+      const back = text(form, "back") === "/settings" ? "/settings" : OWN_KEY_ADDRESS;
+      return c.redirect(`${back}?note=${encodeURIComponent(said)}`, 303);
     });
     router.post("/key/limit", async (c) => {
       const me = whoIs(c)?.personId ?? null;

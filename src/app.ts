@@ -228,7 +228,8 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     adminRecord,
     files,
     ai: aiFor(settings.aiKey, settings.testRig, settings.aiModel),
-    ownAi: (key: string) => ownAiFor(key, settings.testRig, settings.aiModel),
+    ownAi: (company: string, key: string, model: string) =>
+      ownAiFor(company, key, model, settings.testRig),
     email: mail.email,
     texts: texting.texts,
     every,

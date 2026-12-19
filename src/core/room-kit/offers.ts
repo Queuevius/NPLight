@@ -28,9 +28,10 @@ export type Kit = {
   // Where pictures are kept, and the AI service (null when this copy has none).
   files: FileStore;
   ai: AiService | null;
-  // The AI reached with a person's own key, and a check of that key (LNP41); null for a key
-  // that is not OpenRouter's or Anthropic's. A stand-in on the test rig.
-  ownAi(key: string): OwnAi | null;
+  // The AI reached with a person's own key from one of the companies in KEY_COMPANIES, with the
+  // model they picked, and a check of that key (LNP41); null for an unknown company. A stand-in
+  // on the test rig.
+  ownAi(company: string, key: string, model: string): OwnAi | null;
   // Sends emails (through Mailjet on a copy with a mail key).
   email: Email;
   // Texts a one-time code to a phone and checks it (Twilio Verify on a copy with a text key).

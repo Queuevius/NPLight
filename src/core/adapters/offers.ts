@@ -384,7 +384,13 @@ function waitForStop(stop: AbortSignal | undefined): Promise<AiReply> {
   });
 }
 
-export function claudeAi(key: string): AiService {
+export function claudeAi(
+  key: string,
+  model = AI_MODEL,
+  price = { in: AI_PRICE_IN, out: AI_PRICE_OUT },
+): AiService {
+  // Haiku's own price; any other Claude model is counted at the high-side price given.
+  const pay = model.includes("haiku") ? { in: AI_PRICE_IN, out: AI_PRICE_OUT } : price;
   return {
     async reply(r: AiRequest): Promise<AiReply> {
       const res = await fetch(AI_ADDRESS, {
@@ -395,7 +401,7 @@ export function claudeAi(key: string): AiService {
           "anthropic-version": "2023-06-01",
         },
         body: JSON.stringify({
-          model: AI_MODEL,
+          model,
           max_tokens: 16000,
           ...(r.stop === undefined ? {} : { stream: true }),
           system: r.system,
@@ -432,7 +438,7 @@ export function claudeAi(key: string): AiService {
           if (e.type === "message_start") read = e.message?.usage?.input_tokens ?? 0;
           if (e.type === "message_delta") wrote = e.usage?.output_tokens ?? wrote;
         });
-        const cost = (read * AI_PRICE_IN + wrote * AI_PRICE_OUT) / 1e6;
+        const cost = (read * pay.in + wrote * pay.out) / 1e6;
         return { text, cost, written: wrote };
       }
       const data = (await res.json()) as {
@@ -441,8 +447,7 @@ export function claudeAi(key: string): AiService {
       };
       const text = (data.content ?? []).map((c) => c.text ?? "").join("");
       const used = data.usage ?? {};
-      const cost =
-        ((used.input_tokens ?? 0) * AI_PRICE_IN + (used.output_tokens ?? 0) * AI_PRICE_OUT) / 1e6;
+      const cost = ((used.input_tokens ?? 0) * pay.in + (used.output_tokens ?? 0) * pay.out) / 1e6;
       return { text, cost, written: used.output_tokens ?? 0 };
     },
   };
@@ -475,10 +480,11 @@ function routerContent(m: AiMessage, seesPictures: boolean) {
   ];
 }
 
-export function routerAi(key: string, model: string): AiService {
+// fixed: the model given answers everything (a person's own pick), not the two levels.
+export function routerAi(key: string, model: string, fixed = false): AiService {
   return {
     async reply(r: AiRequest): Promise<AiReply> {
-      const using = r.level === undefined ? model : LEVEL_MODELS[r.level];
+      const using = fixed || r.level === undefined ? model : LEVEL_MODELS[r.level];
       const sees = !WORDS_ONLY_MODELS.includes(using);
       const res = await fetch(ROUTER_ADDRESS, {
         method: "POST",
@@ -541,64 +547,309 @@ export function aiFor(key: string, testRig: boolean, model = ""): AiService | nu
 
 // ---- A person's own AI key (LNP41) ----
 // Tony (LNP40): "an offer to either contact me or add their own API key. Which should have cost
-// limits on it incase someone manages to get their key with a prompt injection attack." The key
-// only ever goes in the request's headers, never in anything the AI reads.
+// limits on it incase someone manages to get their key with a prompt injection attack." (LNP41b):
+// "I want to give users lots of options." The key only ever goes in the request's headers, never
+// in anything the AI reads.
 
-// What checking a key found: whether it works, and (OpenRouter keys only) the spending limit set
-// on it at OpenRouter and what it has used, in dollars. limit is null when none is set; known is
-// false when the company has no way to read it (Claude keys from Anthropic).
-export type KeyCheck = { works: boolean; known: boolean; limit: number | null; used: number };
+// What checking a key found: whether it works; the spending limit set on it at OpenRouter and
+// what it has used, in dollars (known is false where a company has no way to read it); and the
+// models the key can use, newest first where the company says.
+export type KeyCheck = {
+  works: boolean;
+  known: boolean;
+  limit: number | null;
+  used: number;
+  models: string[];
+};
 export type OwnAi = { ai: AiService; check(): Promise<KeyCheck> };
 
-// Where a person sets a spending limit on their key, for the advice on the key page.
-export const KEY_PLACES = {
-  routerKeys: "https://openrouter.ai/settings/keys",
-  routerCredits: "https://openrouter.ai/settings/credits",
-  claudeLimits: "https://console.anthropic.com/settings/limits",
-  claudeKeys: "https://console.anthropic.com/settings/keys",
+// The companies a person's key can be from. way: how it's reached (OpenRouter's, Claude's own,
+// or the common way most companies copied from OpenAI). limits: their page for spending limits
+// or billing. price: dollars per million words-pieces read and written, kept on the high side,
+// for counting a company that doesn't say what a reply cost. most: the longest answer asked
+// for. prefer: the model picked first. pictures: whether its models are sent pictures.
+export type KeyCompany = {
+  key: string;
+  name: string;
+  way: "router" | "claude" | "common";
+  base: string;
+  limits: string;
+  starts: string;
+  price: { in: number; out: number };
+  most: number;
+  prefer: RegExp;
+  pictures: boolean;
 };
 
-const ROUTER_KEY_ADDRESS = "https://openrouter.ai/api/v1/key";
-const CLAUDE_MODELS_ADDRESS = "https://api.anthropic.com/v1/models";
+export const KEY_COMPANIES: KeyCompany[] = [
+  {
+    key: "openrouter",
+    name: "OpenRouter (one key for hundreds of models from many companies)",
+    way: "router",
+    base: "https://openrouter.ai/api/v1",
+    limits: "https://openrouter.ai/settings/keys",
+    starts: "sk-or-",
+    price: { in: 0, out: 0 },
+    most: 16000,
+    prefer: /$^/,
+    pictures: true,
+  },
+  {
+    key: "anthropic",
+    name: "Anthropic (Claude)",
+    way: "claude",
+    base: "https://api.anthropic.com/v1",
+    limits: "https://console.anthropic.com/settings/limits",
+    starts: "sk-ant-",
+    price: { in: 5, out: 25 },
+    most: 16000,
+    prefer: /haiku/,
+    pictures: true,
+  },
+  {
+    key: "openai",
+    name: "OpenAI (ChatGPT)",
+    way: "common",
+    base: "https://api.openai.com/v1",
+    limits: "https://platform.openai.com/settings/organization/limits",
+    starts: "sk-",
+    price: { in: 2.5, out: 15 },
+    most: 16000,
+    prefer: /^gpt-[0-9.]+-mini$/,
+    pictures: true,
+  },
+  {
+    key: "google",
+    name: "Google (Gemini)",
+    way: "common",
+    base: "https://generativelanguage.googleapis.com/v1beta/openai",
+    limits: "https://aistudio.google.com/apikey",
+    starts: "",
+    price: { in: 2.5, out: 15 },
+    most: 16000,
+    prefer: /^gemini-[0-9.]+-flash$/,
+    pictures: true,
+  },
+  {
+    key: "deepseek",
+    name: "DeepSeek",
+    way: "common",
+    base: "https://api.deepseek.com",
+    limits: "https://platform.deepseek.com/usage",
+    starts: "sk-",
+    price: { in: 0.6, out: 2.5 },
+    most: 8000,
+    prefer: /chat/,
+    pictures: false,
+  },
+  {
+    key: "mistral",
+    name: "Mistral",
+    way: "common",
+    base: "https://api.mistral.ai/v1",
+    limits: "https://console.mistral.ai/usage",
+    starts: "",
+    price: { in: 2, out: 6 },
+    most: 8000,
+    prefer: /^mistral-medium-latest$/,
+    pictures: true,
+  },
+  {
+    key: "xai",
+    name: "xAI (Grok)",
+    way: "common",
+    base: "https://api.x.ai/v1",
+    limits: "https://console.x.ai",
+    starts: "xai-",
+    price: { in: 3, out: 15 },
+    most: 8000,
+    prefer: /mini|fast/,
+    pictures: true,
+  },
+  {
+    key: "groq",
+    name: "Groq (fast open models)",
+    way: "common",
+    base: "https://api.groq.com/openai/v1",
+    limits: "https://console.groq.com/settings/billing",
+    starts: "gsk_",
+    price: { in: 1, out: 3 },
+    most: 8000,
+    prefer: /gpt-oss-120b|llama-3\.3-70b/,
+    pictures: false,
+  },
+  {
+    key: "together",
+    name: "Together AI (open models)",
+    way: "common",
+    base: "https://api.together.xyz/v1",
+    limits: "https://api.together.ai/settings/billing",
+    starts: "",
+    price: { in: 3, out: 9 },
+    most: 8000,
+    prefer: /Llama-3\.3-70B-Instruct-Turbo|gpt-oss-120b/,
+    pictures: false,
+  },
+  {
+    key: "fireworks",
+    name: "Fireworks AI (open models)",
+    way: "common",
+    base: "https://api.fireworks.ai/inference/v1",
+    limits: "https://fireworks.ai/account/billing",
+    starts: "fw_",
+    price: { in: 3, out: 9 },
+    most: 8000,
+    prefer: /llama-v3p3-70b|gpt-oss-120b/,
+    pictures: false,
+  },
+  {
+    key: "cerebras",
+    name: "Cerebras (very fast open models)",
+    way: "common",
+    base: "https://api.cerebras.ai/v1",
+    limits: "https://cloud.cerebras.ai",
+    starts: "csk-",
+    price: { in: 2, out: 6 },
+    most: 8000,
+    prefer: /gpt-oss-120b|llama-3\.3-70b/,
+    pictures: false,
+  },
+];
 
-// Which company a key is from, by how it starts: OpenRouter (sk-or-), Anthropic (sk-ant-), or
-// neither.
-export function keyKind(key: string): "router" | "claude" | null {
-  if (/^sk-or-[A-Za-z0-9_-]{20,200}$/.test(key)) return "router";
-  if (/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(key)) return "claude";
-  return null;
+// Models that only draw, speak, listen or file things away, left out of the list to pick from.
+const NOT_CHAT =
+  /embed|tts|whisper|dall-e|image|audio|realtime|moderation|transcribe|search|computer-use|guard|rerank|imagen|veo|aqa|speech/i;
+
+export function keyCompany(key: string): KeyCompany | null {
+  return KEY_COMPANIES.find((k) => k.key === key) ?? null;
 }
 
-async function checkKey(key: string): Promise<KeyCheck> {
-  const kind = keyKind(key);
+// Whether a key looks right for its company: no spaces, a sensible length, and the right start
+// where the company's keys always start the same way. "" when fine, else why not.
+export function keyShapeWhy(company: KeyCompany, key: string): string {
+  if (!/^[A-Za-z0-9_.:-]{20,300}$/.test(key)) return "That doesn't look like an AI key.";
+  if (key.startsWith("sk-or-") && company.key !== "openrouter")
+    return "That looks like an OpenRouter key: please pick OpenRouter.";
+  if (key.startsWith("sk-ant-") && company.key !== "anthropic")
+    return "That looks like an Anthropic key: please pick Anthropic (Claude).";
+  if (company.starts !== "" && !key.startsWith(company.starts))
+    return `${company.name.split(" (")[0] ?? ""} keys start ${company.starts}`;
+  return "";
+}
+
+function chatModels(list: { id?: string; created?: number; created_at?: string }[], c: KeyCompany) {
+  const named = list
+    .map((m) => ({
+      id: (m.id ?? "").replace(/^models\//, ""),
+      at: m.created ?? (m.created_at === undefined ? 0 : Date.parse(m.created_at) / 1000),
+    }))
+    .filter((m) => m.id !== "" && !NOT_CHAT.test(m.id))
+    .sort((a, b) => b.at - a.at)
+    .map((m) => m.id);
+  const first = named.filter((m) => c.prefer.test(m));
+  return [...new Set([...first, ...named])].slice(0, 300);
+}
+
+async function checkKey(c: KeyCompany, key: string): Promise<KeyCheck> {
+  const no = { works: false, known: c.way === "router", limit: null, used: 0, models: [] };
   try {
-    if (kind === "router") {
-      const res = await fetch(ROUTER_KEY_ADDRESS, {
+    if (c.way === "router") {
+      const res = await fetch(`${c.base}/key`, {
         headers: { authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(20000),
       });
-      if (!res.ok) return { works: false, known: true, limit: null, used: 0 };
+      if (!res.ok) return no;
       const d = ((await res.json()) as { data?: { limit?: number | null; usage?: number } }).data;
       const limit = typeof d?.limit === "number" ? d.limit : null;
-      return { works: true, known: true, limit, used: Number(d?.usage ?? 0) };
+      return { works: true, known: true, limit, used: Number(d?.usage ?? 0), models: [] };
     }
-    if (kind === "claude") {
-      const res = await fetch(CLAUDE_MODELS_ADDRESS, {
-        headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
-        signal: AbortSignal.timeout(20000),
-      });
-      return { works: res.ok, known: false, limit: null, used: 0 };
-    }
+    const res = await fetch(`${c.base}/models`, {
+      headers:
+        c.way === "claude"
+          ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
+          : { authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return no;
+    const got = (await res.json()) as { data?: { id?: string; created?: number }[] };
+    return {
+      works: true,
+      known: false,
+      limit: null,
+      used: 0,
+      models: chatModels(got.data ?? [], c),
+    };
   } catch {
-    return { works: false, known: kind === "router", limit: null, used: 0 };
+    return no;
   }
-  return { works: false, known: false, limit: null, used: 0 };
+}
+
+// A rough count of words-pieces in some text, for a company that doesn't say.
+function piecesIn(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+// Any company reached the common way (OpenAI's), with one model for every answer. Its cost is
+// what the company says, or counted at its high-side price.
+function commonAi(c: KeyCompany, key: string, model: string): AiService {
+  return {
+    async reply(r: AiRequest): Promise<AiReply> {
+      const messages = [
+        { role: "system", content: r.system },
+        ...r.messages.map((m) => ({ role: m.role, content: routerContent(m, c.pictures) })),
+      ];
+      const streamed = r.stop !== undefined;
+      const res = await fetch(`${c.base}/chat/completions`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model,
+          ...(c.key === "openai" ? { max_completion_tokens: c.most } : { max_tokens: c.most }),
+          ...(streamed
+            ? {
+                stream: true,
+                ...(c.key === "mistral" ? {} : { stream_options: { include_usage: true } }),
+              }
+            : {}),
+          messages,
+        }),
+        signal: aiLimit(r.stop),
+      });
+      if (!res.ok) throw new Error(`AI service said ${res.status}`);
+      type Used = { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+      let text = "";
+      let used: Used = {};
+      if (streamed) {
+        await readEvents(res, (d) => {
+          const e = d as {
+            choices?: { delta?: { content?: string } }[];
+            usage?: Used | null;
+            error?: { message?: string };
+          };
+          if (e.error !== undefined) throw new Error(`AI service said ${e.error.message ?? ""}`);
+          text += e.choices?.[0]?.delta?.content ?? "";
+          if (e.usage !== undefined && e.usage !== null) used = e.usage;
+        });
+      } else {
+        const data = (await res.json()) as {
+          choices?: { message?: { content?: string } }[];
+          usage?: Used;
+        };
+        text = data.choices?.[0]?.message?.content ?? "";
+        used = data.usage ?? {};
+      }
+      const read = used.prompt_tokens ?? piecesIn(JSON.stringify(messages));
+      const wrote = used.completion_tokens ?? piecesIn(text);
+      const cost = used.cost ?? (read * c.price.in + wrote * c.price.out) / 1e6;
+      return { text, cost, written: wrote };
+    },
+  };
 }
 
 // The stand-in for a person's own key on the test rig: answers like the copy's stand-in with
-// "(own key)" in front, costs a cent a reply so limits can be tested, and a key with "nolimit"
-// in it has no limit at OpenRouter, one with "broken" in it doesn't work.
-function standInOwn(key: string): OwnAi {
+// "(own key)" in front, costs a cent a reply so limits can be tested. A key with "nolimit" in it
+// has no limit at OpenRouter, one with "broken" in it doesn't work.
+function standInOwn(c: KeyCompany, key: string): OwnAi {
   const plain = standInAdapters().ai;
   return {
     ai: {
@@ -610,21 +861,32 @@ function standInOwn(key: string): OwnAi {
     check: () =>
       Promise.resolve({
         works: !key.includes("broken"),
-        known: keyKind(key) === "router",
-        limit: key.includes("nolimit") || keyKind(key) !== "router" ? null : 10,
+        known: c.way === "router",
+        limit: key.includes("nolimit") || c.way !== "router" ? null : 10,
         used: 0,
+        models: c.way === "router" ? [] : ["stand-in-big", "stand-in-small"],
       }),
   };
 }
 
-// The AI reached with a person's own key (null for a key that is not OpenRouter's or
-// Anthropic's): OpenRouter keys answer with the same models as this copy, Claude keys with Claude.
-export function ownAiFor(key: string, testRig: boolean, model = ""): OwnAi | null {
-  const kind = keyKind(key);
-  if (kind === null) return null;
-  if (testRig) return standInOwn(key);
-  const ai = kind === "router" ? routerAi(key, model || ROUTER_MODEL) : claudeAi(key);
-  return { ai, check: () => checkKey(key) };
+// The AI reached with a person's own key from one of the companies above (null for any other).
+// model: the one they picked; for OpenRouter "" means this copy's own two models.
+export function ownAiFor(
+  company: string,
+  key: string,
+  model: string,
+  testRig: boolean,
+): OwnAi | null {
+  const c = keyCompany(company);
+  if (c === null) return null;
+  if (testRig) return standInOwn(c, key);
+  const ai =
+    c.way === "router"
+      ? routerAi(key, model || ROUTER_MODEL, model !== "")
+      : c.way === "claude"
+        ? claudeAi(key, model || AI_MODEL, c.price)
+        : commonAi(c, key, model);
+  return { ai, check: () => checkKey(c, key) };
 }
 
 // needpedia.org's outside AI helper (its greeter). A copy uses its own helper unless a
