@@ -54,9 +54,8 @@ test("a receptionist answers for its person, who sees every conversation", async
   const base = rig.a.url;
   try {
     const ana = await signUp(base, "ana");
-    let page = await open(base, ana, "/BCB");
-    assert.match(page, /href="\/receptionist"/);
-    page = await open(base, ana, "/AI");
+    // The receptionist's link is on /AI, not the BCB page (LNP40d).
+    let page = await open(base, ana, "/AI");
     assert.match(page, /href="\/receptionist">Receptionist<\/a>/);
     page = await open(base, ana, "/receptionist");
     assert.match(page, /<h1>Receptionist<\/h1>/);
