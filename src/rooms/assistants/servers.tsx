@@ -237,6 +237,12 @@ function resultLine(r: RunRow): string {
   return r.cut ? `${code} It printed a lot, so only the first part was kept.` : code;
 }
 
+// Pressed once, Run says it's running and can't be pressed again until the page comes back.
+const RUN_ONCE =
+  "if (this.dataset.sent) return false; this.dataset.sent = 'yes'; " +
+  "var b = this.querySelector('button'); b.textContent = 'Running (up to a minute)'; " +
+  "b.disabled = true;";
+
 // One command in the chat: where it runs, the command, the Run button, and what came back.
 export function RunCard(props: {
   message: string;
@@ -253,7 +259,12 @@ export function RunCard(props: {
       <div class="bcb-run-head">Run on {props.server}</div>
       <pre class="bcb-run-command">{props.command}</pre>
       {props.known ? (
-        <form class="bcb-run-form" method="post" action="/assistants/servers/run">
+        <form
+          class="bcb-run-form"
+          method="post"
+          action="/assistants/servers/run"
+          onsubmit={RUN_ONCE}
+        >
           <Hidden name="message" value={props.message} />
           <Hidden name="n" value={`${props.n}`} />
           {risk === "" ? null : (

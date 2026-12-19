@@ -152,6 +152,7 @@ test("people add their own servers and run their BCB's commands there", async ()
     assert.equal(card.match(/class="bcb-run"/g)?.length, 3);
     assert.match(card, /<div class="bcb-run-head">Run on my-box<\/div>/);
     assert.match(card, /<pre class="bcb-run-command">ls -la<\/pre>/);
+    assert.match(card, /Running \(up to a minute\)/);
     assert.match(card, /This one can delete many files or folders, so it needs your Needpedia/);
     assert.equal(card.match(/name="password"/g)?.length, 1);
     assert.match(card, /You have no server named nobox yet/);
