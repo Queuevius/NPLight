@@ -1782,3 +1782,16 @@ step said "+ New chat", the receptionist's button; the BCB's is New Chat.)
   one command makes the folder, unpacks the zip if it's there, and moves each named file if it's
   there. No dragging. It also tells people how to make a zip to send it, in a terminal:
   `python3 -m zipfile -c ~/Downloads/out.zip file1 file2`.
+
+## LNP40c (19 Dec 2026): The Thread picker reads as text
+
+Tony: "'Chat type' has a drop down that looks fine but the section below that, 'Thread: Your
+Interests" has a similar looking white thing, (around "Your Interests") that is stretching off the
+page because some thread names are long. So let's make it where you just see text. The drop down
+menu for 'normal/thread/symposium' will still need its arrow to let people know it's a drop down
+menu. Please don't alter other pages"
+
+- The Thread picker on the BCB page has no box or arrow now: the thread's name in bold, cut with
+  an ellipsis when long, the whole name on hover, underlined on hover. Clicking it still opens
+  the list of threads. Styled by its own id only (`#bcb-thread-pick`), so no other page or
+  dropdown changes; Chat type keeps its box and arrow.
