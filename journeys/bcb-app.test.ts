@@ -141,6 +141,7 @@ test("the BCB looks and works like the Nexus BCB", async () => {
     assert.match(page, /id="bcb-chat-type" name="type"/);
     assert.doesNotMatch(page, />Symposium Mode</);
     assert.match(page, /id="bcb-thread-pick" name="of"/);
+    assert.match(page, /class="bcb-chattype bcb-thread-row"/, "the Thread picker reads as text");
     assert.match(page, />15 rounds</);
     assert.match(page, /name="effort" value="max"/);
     assert.match(page, /data-feedback-toggle="yes"/);

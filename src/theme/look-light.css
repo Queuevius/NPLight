@@ -6846,6 +6846,39 @@ body.bcb-dragging {
   font: inherit;
 }
 
+/* The Thread picker on the BCB page reads as plain text (LNP40c, Tony: "let's make it where you
+   just see text"): no box or arrow, long thread names cut to fit, the whole name on hover. It
+   still opens the thread list when clicked. Only this one control, no other page. */
+.bcb-thread-row {
+  min-width: 0;
+}
+
+#bcb-thread-pick {
+  flex: 1 1 0;
+  width: 0;
+  min-width: 0;
+  padding: 0.2rem 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: var(--bcb-text);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+#bcb-thread-pick:hover {
+  text-decoration: underline;
+}
+
+#bcb-thread-pick option {
+  background: var(--bcb-surface);
+  color: var(--bcb-text);
+  font-weight: 400;
+}
+
 .bcb-symp-btn {
   font-weight: 400;
 }

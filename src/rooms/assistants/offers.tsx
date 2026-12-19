@@ -1715,10 +1715,15 @@ function BcbLeft(props: {
         </noscript>
       </form>
       {props.mode === "thread" ? (
-        <form class="bcb-chattype" method="get" action="/BCB">
+        <form class="bcb-chattype bcb-thread-row" method="get" action="/BCB">
           <Hidden name="type" value="thread" />
           <label for="bcb-thread-pick">Thread:</label>
-          <select id="bcb-thread-pick" name="of" onchange="this.form.submit()">
+          <select
+            id="bcb-thread-pick"
+            name="of"
+            onchange="this.form.submit()"
+            title={props.threads.find((t) => t.key === props.threadKey)?.title ?? "Pick a thread"}
+          >
             {props.threads.map((t) => (
               <option value={t.key} selected={t.key === props.threadKey}>
                 {t.title}
