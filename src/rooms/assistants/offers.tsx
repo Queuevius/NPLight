@@ -1267,6 +1267,8 @@ function Chat(props: {
   // LNP42: the latest run of each command block (message id and number), and their servers.
   runs?: Map<string, RunRow> | undefined;
   servers?: Set<string> | undefined;
+  // LNP42b: in the drop-down, See All sits top right with Give Feedback on its left.
+  seeAll?: boolean;
   where: Where;
   helper: string;
   credits: number;
@@ -1418,6 +1420,16 @@ function Chat(props: {
           </a>
         </div>
       )}
+      {props.where.inBar ? (
+        <div class="chat-top-row">
+          {props.thread === null ? <span /> : <FeedbackRow thread={props.thread.id} back={back} />}
+          {props.seeAll === true ? (
+            <a class="text-main small chat-see-all" href="/AI" target="_top">
+              See All
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       <div class="chat-log">
         {props.messages.length === 0 && symp ? (
           <div class="bcb-empty">
@@ -1530,7 +1542,9 @@ function Chat(props: {
         </p>
       ) : (
         <>
-          {props.thread === null ? null : <FeedbackRow thread={props.thread.id} back={back} />}
+          {props.thread === null || props.where.inBar ? null : (
+            <FeedbackRow thread={props.thread.id} back={back} />
+          )}
           <form
             class="chat-form"
             method="post"
@@ -2186,6 +2200,7 @@ async function chatParts(
           ? new Set((await serversOf(kit.db, h.personId)).map((s) => s.name))
           : undefined
       }
+      seeAll={h.personId !== null}
       where={where}
       helper={helper}
       credits={credits}

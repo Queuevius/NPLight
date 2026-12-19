@@ -1941,3 +1941,13 @@ that'd be even better."
   puts the one line in their answer; [[check-server: NAME]] checks it and puts the result there.
   They know the help page. Adds about 150 words-pieces to every Yvonne and BCB message for
   signed-in people.
+
+## LNP42c (19 Dec 2026): Give Feedback beside See All
+
+Tony: ""Give Feedback ^" can be moved from the bottom of the drop down for Yvonne, and moved to
+the top left, in the same text line as the "See All" tiny text on the top right of Yvonne's drop
+down."
+
+- In the assistant button's drop-down, the chat's top line has Give Feedback on the left and See
+  All on the right (See All moved into the chat's own frame; it opens the full page). The full
+  page and the BCB keep Give Feedback above the box.

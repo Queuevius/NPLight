@@ -67,6 +67,7 @@ test("the AI helper works like the old site's", async () => {
     assert.ok(frames(page).includes("/assistants/chat?sidebar=false"), "own helper in the frame");
     page = await open(base, visitor, "/assistants/chat?sidebar=false");
     assert.match(page, /I&#39;m Yvonne/, "visitors are greeted by Yvonne (was Lotte)");
+    assert.doesNotMatch(page, /See All/, "visitors get no See All link in the frame either");
     let to = await send(base, visitor, "/assistants/send", {
       body: "What is Needpedia?",
       sidebar: "false",
@@ -84,8 +85,25 @@ test("the AI helper works like the old site's", async () => {
 
     // Signed in: Yvonne (was Florence), See All, past chats, a new chat, deleting a chat.
     const ann = await join(base, "ann");
-    page = await open(base, ann, "/posts");
-    assert.match(page, /href="\/AI"[^>]*>\s*See All/);
+    // In the drop-down's chat, See All is top right, with Give Feedback on its left (LNP42b).
+    page = await open(base, ann, "/assistants/chat?sidebar=false");
+    assert.match(
+      page,
+      /<div class="chat-top-row"><span><\/span><a[^>]*href="\/AI"[^>]*>\s*See All/,
+    );
+    to = await send(base, ann, "/assistants/send", {
+      body: "Hi",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, ann, to.replace("#end", ""));
+    assert.match(page, /<div class="chat-top-row"><details class="chat-feedback">/);
+    assert.match(page, /Give Feedback \^[\s\S]*<\/details><a[^>]*href="\/AI"[^>]*>\s*See All/);
+    assert.equal(page.match(/Give Feedback/g)?.length, 1, "only the top one in the drop-down");
+    const hi = /thread=([0-9a-z]{26})/.exec(to)?.[1] ?? "";
+    await db.sql`delete from assistants_messages where thread_id = ${hi}`;
+    await db.sql`delete from assistants_threads where id = ${hi}`;
     page = await open(base, ann, "/AI");
     assert.match(page, /I&#39;m Yvonne/);
     assert.match(page, /New Chat/);

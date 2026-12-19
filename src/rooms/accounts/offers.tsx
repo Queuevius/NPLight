@@ -376,7 +376,7 @@ function Helper(props: { frame: string; signedIn: boolean }) {
           <Icon name="butler" label="AI helper" size="big" />
         </summary>
         <div class="drop-menu helper-menu">
-          {props.signedIn ? (
+          {props.signedIn && !props.frame.startsWith("/assistants/chat") ? (
             <div class="helper-see-all">
               <a class="text-main small" href="/AI">
                 See All
