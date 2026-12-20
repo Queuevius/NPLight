@@ -1034,8 +1034,9 @@ export function spaceAddress(home: string): string {
 export { hostOk, loginOk } from "./servers.ts";
 
 // Donating to Needpedia (LNP42f): PayPal (cards, debit and Apple Pay too) and the fiscal
-// sponsor's tax-deductible 501(c)(3) page. Tony gave both.
+// sponsor's tax-deductible 501(c)(3) page. Tony gave both. Patreon too (LNP43).
 export const DONATE_LINKS = {
   paypal: "https://www.paypal.com/ncp/payment/JZ8MML7U3PVNN",
   taxfree: "https://powr.io/checkout_screen?unique_label=c180d20e_1753127961",
+  patreon: "https://www.patreon.com/cw/Needpedia",
 } as const;

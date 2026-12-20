@@ -1,6 +1,7 @@
 // Supporting Needpedia (LNP42e): /support (also /donate) for everyone; subscribing ($1 or $5 a
 // month) for people signed in; the donate box for anyone, which needs an email from visitors;
-// each one alerts Tony (a phone alert); a few an hour at most. Also: Yvonne's answers show code
+// each one alerts Tony (a phone alert); a few an hour at most. LNP43: Patreon, the company marks,
+// and what a subscription is for. Also: Yvonne's answers show code
 // in a box with a Copy button, and running out of credits offers subscribing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -58,6 +59,10 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       /href="https:\/\/powr\.io\/checkout_screen\?unique_label=c180d20e_1753127961"/,
     );
     assert.match(page, /Sign in<\/a> to subscribe/);
+    assert.match(page, /href="https:\/\/www\.patreon\.com\/cw\/Needpedia"/);
+    assert.match(page, /We accept/);
+    assert.match(page, /aria-label="Visa"/);
+    assert.match(page, /href="\/AI"/, "asks Yvonne about tasks");
     assert.match(page, /href="\/support">Support Needpedia<\/a>/, "the footer links it");
     // A visitor needs an email.
     page = await open(
@@ -97,13 +102,17 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     assert.match(page, /\$1 a month/);
     assert.match(page, /\$5 a month/);
     assert.match(page, /value="ann@example\.org"/);
-    page = await open(base, ann, await send(base, ann, "/assistants/support", { kind: "sub5" }));
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support", { kind: "sub5", want: "server" }),
+    );
     assert.match(page, /Tony will set up your subscription/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
     assert.match(
       alerts[1]?.said ?? "",
-      /ann \(ann@example\.org\) wants to subscribe for \$5 a month/,
+      /ann \(ann@example\.org\) wants to subscribe for \$5 a month, for extra server resources/,
     );
     // A few an hour at most.
     await send(base, ann, "/assistants/support", { kind: "sub1" });

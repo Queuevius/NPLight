@@ -7639,15 +7639,212 @@ details.settings-card[open] > summary {
   margin: var(--space-1) 0;
 }
 
-/* LNP42e: Support Needpedia (/support). */
+/* LNP43: Support Needpedia (/support), redone. Four cards, a help part, the Let us know box. */
 .support-page {
-  max-inline-size: 42rem;
+  max-inline-size: 60rem;
   margin: 0 auto;
-  padding: var(--space-3) var(--space-2);
+  padding: var(--space-3) var(--space-2) var(--space-4);
 }
 
-.support-part {
+.support-hero {
+  text-align: center;
+  padding: var(--space-4) var(--space-3);
+  border-radius: 1rem;
+  background: linear-gradient(135deg, var(--color-accent-soft), var(--color-card));
+  border: 1px solid var(--color-card-line);
+}
+
+.support-hero h1 {
+  margin: 0.2rem 0 var(--space-2);
+  font-size: clamp(2rem, 5vw, 2.8rem);
+}
+
+.support-kicker {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-accent-text);
+}
+
+.support-lead {
+  max-inline-size: 40rem;
+  margin: 0 auto var(--space-2);
+  font-size: 1.15rem;
+  line-height: 1.6;
+}
+
+.support-sub {
+  max-inline-size: 36rem;
+  margin: 0 auto;
+  color: var(--color-muted);
+}
+
+.support-note {
   margin-block-start: var(--space-3);
+}
+
+.support-ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
+.support-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: var(--space-3);
+  border-radius: 0.9rem;
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  box-shadow: var(--shadow-card);
+}
+
+.support-card p {
+  margin: 0;
+}
+
+.support-card-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.support-card-top h2 {
+  margin: 0;
+  font-size: 1.2rem;
+  flex: 1;
+}
+
+.support-card-icon {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2.4rem;
+  block-size: 2.4rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.support-card-icon .icon {
+  inline-size: 1.2rem;
+  block-size: 1.2rem;
+}
+
+#donate .support-card-icon {
+  color: #003087;
+  background: #e6f0fb;
+}
+
+#patreon .support-card-icon {
+  color: #ff424d;
+  background: #ffecec;
+}
+
+.support-tag {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--color-chip);
+  color: var(--color-text);
+  white-space: nowrap;
+}
+
+.support-small {
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+
+.support-accept-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.support-accept {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.support-mark {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 3rem;
+  block-size: 2rem;
+  border-radius: 0.35rem;
+  background: #fff;
+  border: 1px solid #d8dde6;
+}
+
+.support-mark .icon {
+  inline-size: 2.2rem;
+  block-size: 1.6rem;
+}
+
+.support-mark-fa-paypal {
+  color: #003087;
+}
+
+.support-mark-fa-cc-visa {
+  color: #1a1f71;
+}
+
+.support-mark-fa-cc-mastercard {
+  color: #eb001b;
+}
+
+.support-mark-fa-cc-amex {
+  color: #2e77bc;
+}
+
+.support-mark-fa-cc-discover {
+  color: #f68121;
+}
+
+.support-mark-fa-cc-apple-pay {
+  color: #000;
+}
+
+.support-go {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-block-start: auto;
+  text-align: center;
+}
+
+.support-go .icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+#patreon .support-go {
+  background: #ff424d;
+  border-color: #ff424d;
+  color: #fff;
+}
+
+#donate .support-go {
+  background: #0070ba;
+  border-color: #0070ba;
+  color: #fff;
+}
+
+.support-sub-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-block-start: auto;
 }
 
 .support-buttons {
@@ -7656,20 +7853,102 @@ details.settings-card[open] > summary {
   gap: var(--space-2);
 }
 
-.support-form fieldset {
-  border: 0;
-  padding: 0;
+.support-buttons .button {
+  flex: 1;
+}
+
+.support-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.support-pill {
+  position: relative;
+  cursor: pointer;
+}
+
+.support-pill input {
+  position: absolute;
+  opacity: 0;
+  inline-size: 1px;
+  block-size: 1px;
+}
+
+.support-pill span {
+  display: inline-block;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: var(--color-page);
+  font-size: 0.9rem;
+}
+
+.support-pill input:checked + span {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: #fff;
+}
+
+.support-pill input:focus-visible + span {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.support-help {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin-block-start: var(--space-3);
+  padding: var(--space-3);
+  border-radius: 0.9rem;
+  background: var(--color-info-soft);
+  border: 1px solid var(--color-card-line);
+}
+
+.support-help h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1.2rem;
+}
+
+.support-help p {
   margin: 0 0 var(--space-2);
 }
 
-.support-choice {
+.support-tell {
+  margin: var(--space-3) auto 0;
+  max-inline-size: 40rem;
+  padding: var(--space-3);
+  border-radius: 0.9rem;
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  box-shadow: var(--shadow-card);
+}
+
+.support-tell h2 {
+  margin: 0 0 0.3rem;
+}
+
+.support-form fieldset {
+  border: 0;
+  padding: 0;
+  margin: var(--space-2) 0;
+}
+
+.support-form legend {
+  font-weight: 700;
+  margin-block-end: 0.4rem;
+}
+
+.support-form .field {
   display: block;
-  margin: 0.3rem 0;
+  margin-block-end: var(--space-2);
 }
 
 .support-form textarea,
 .support-form input[type="email"] {
   inline-size: 100%;
+  border-radius: 0.5rem;
 }
 
 /* LNP42f: Yvonne's code boxes in her light chat: light box, dark text, a clear Copy button. */

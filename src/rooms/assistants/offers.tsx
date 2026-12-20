@@ -3279,7 +3279,12 @@ export const room: Room = {
         me,
         me === null ? "" : ((await nameOf(kit.db, me)) ?? "Someone"),
         me === null ? "" : ((await kit.auth.emailOfPerson(me)) ?? ""),
-        { kind: text(form, "kind"), email: text(form, "email"), said: text(form, "said") },
+        {
+          kind: text(form, "kind"),
+          email: text(form, "email"),
+          said: text(form, "said"),
+          want: text(form, "want"),
+        },
       );
       return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}`, 303);
     });
