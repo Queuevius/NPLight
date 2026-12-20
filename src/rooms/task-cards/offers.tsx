@@ -10,7 +10,7 @@ import { Hidden, Icon } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
 import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
+import { adminIdsOf, groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { SectionTitle, ago } from "../sections/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 
@@ -522,7 +522,11 @@ export async function tasksSection(_c: Context, kit: Kit, actor: Actor, group: G
         {these.length === 0 ? (
           <p class="meta">None.</p>
         ) : (
-          these.map((v) => <TaskLine v={v} runs={runs(v.t)} inGroup={true} />)
+          <div class="tkc-grid">
+            {these.map((v) => (
+              <TaskCard v={v} runs={runs(v.t)} inGroup={true} />
+            ))}
+          </div>
         )}
       </details>
     );
@@ -709,7 +713,7 @@ function TaskButtons(props: {
         </a>
       ) : null}
       <a class="button button-plain small" href={base}>
-        Its page and comments
+        Open
       </a>
       {g !== undefined && props.runs && !done ? (
         <form class="tk-give" method="post" action={`${base}/assign`}>
@@ -730,70 +734,92 @@ function TaskButtons(props: {
   );
 }
 
-// One task on a post: a line with its state, which opens to show the rest.
-function TaskLine(props: { v: View; runs: boolean; inGroup?: boolean }) {
+// One task as a game card (LNP46c). Tony: "make the task cards actually look like cards (game
+// cards like magic or pokemon, but using the info/stats from the task info in the card,
+// displayed on the card's front. -Along with a picture the user added, if any. A placeholder
+// image will be necessary for the task cards users don't add pictures to too." The frame's
+// color is its priority; hours sit in the top corner; the picture (or the placeholder art) in
+// the middle; then what it is, where, the skills, and a row of stats; its buttons below.
+function TaskCard(props: { v: View; runs: boolean; inGroup?: boolean }) {
   const t = props.v.t;
   const state = stateOf(t, props.v.names);
   const place = placeWords(t);
   const pinned = t.lat !== null && t.long !== null;
+  const picture = props.v.pictures[0];
+  const page = `/task-cards/${t.id}`;
+  const comments = props.v.comments.length;
   return (
-    <details class={`tk tk-${state.kind}`} id={`task-${t.id}`}>
-      <summary>
-        <span class="tk-dot" aria-hidden="true"></span>
-        <span class="tk-title">{t.title}</span>
-        <span class="tk-state">{state.words}</span>
-        {t.priority === "Casual" ? null : (
-          <span class={priorityClass(t.priority)}>{t.priority}</span>
+    <article
+      class={`tkc tkc-${state.kind} tkc-${t.priority.toLowerCase()}`}
+      id={`task-${t.id}`}
+      aria-label={`Task: ${t.title}`}
+    >
+      <header class="tkc-top">
+        <h4 class="tkc-name">
+          <a href={page}>{t.title}</a>
+        </h4>
+        <span class="tkc-cost" title={`About ${hoursText(t.hours)} hours`}>
+          {hoursText(t.hours)}
+          <small>h</small>
+        </span>
+      </header>
+      <a class="tkc-art" href={page}>
+        {picture === undefined ? (
+          <span class="tkc-art-blank" role="img" aria-label="No picture yet"></span>
+        ) : (
+          <img src={`/task-cards/picture/${picture}`} alt={t.title} loading="lazy" />
         )}
-      </summary>
-      <div class="tk-body">
-        {t.description === "" ? null : t.description.split(/\n\s*\n/).map((part) => <p>{part}</p>)}
+        {props.v.pictures.length > 1 ? (
+          <span class="tkc-more">+{props.v.pictures.length - 1}</span>
+        ) : null}
+      </a>
+      <div class="tkc-type">
+        <span>{t.priority} task</span>
+        <span class="tkc-state">{state.words}</span>
+      </div>
+      <div class="tkc-text">
+        {t.description === "" ? (
+          <p class="meta">No description yet.</p>
+        ) : (
+          <p>{shortText(t.description, 110)}</p>
+        )}
         {place === "" && !pinned ? null : (
-          <p class="tk-where">
+          <p class="tkc-where">
             <Icon name="bi-pin-map" /> {place === "" ? "Pinned on the map" : place}
-            {pinned ? (
-              <>
-                {" "}
-                <a href={`/task-cards/${t.id}`}>See it on the map</a>
-              </>
-            ) : null}
           </p>
         )}
-        <p class="meta">
-          About {hoursText(t.hours)} hours
-          {t.check_back_date === null ? "" : `, checkback ${longDate(t.check_back_date, true)}`}.
-          Added by {props.v.names.get(t.person_id) ?? "?"}
-          {props.v.comments.length === 0
-            ? ""
-            : `, ${props.v.comments.length} comment${props.v.comments.length === 1 ? "" : "s"}`}
-          .
-        </p>
         {t.skills.length === 0 ? null : (
           <div class="skills-preview">
-            {t.skills.map((s) => (
-              <span class="skill-pill">{s}</span>
+            {t.skills.slice(0, 3).map((x) => (
+              <span class="skill-pill">{x}</span>
             ))}
+            {t.skills.length > 3 ? <span class="skill-pill">+{t.skills.length - 3}</span> : null}
           </div>
         )}
-        {props.v.pictures.length === 0 ? null : (
-          <div class="tk-pictures">
-            {props.v.pictures.slice(0, 4).map((id) => (
-              <a href={`/task-cards/${t.id}`}>
-                <img src={`/task-cards/picture/${id}`} alt={t.title} loading="lazy" />
-              </a>
-            ))}
-          </div>
-        )}
-        <TaskButtons
-          t={t}
-          me={props.v.me}
-          runs={props.runs}
-          group={
-            props.inGroup === true ? { members: props.v.members, names: props.v.names } : undefined
-          }
-        />
       </div>
-    </details>
+      <dl class="tkc-stats">
+        <div>
+          <dt>Checkback</dt>
+          <dd>{t.check_back_date === null ? "None" : longDate(t.check_back_date, true)}</dd>
+        </div>
+        <div>
+          <dt>Comments</dt>
+          <dd>{comments}</dd>
+        </div>
+        <div>
+          <dt>By</dt>
+          <dd>{props.v.names.get(t.person_id) ?? "?"}</dd>
+        </div>
+      </dl>
+      <TaskButtons
+        t={t}
+        me={props.v.me}
+        runs={props.runs}
+        group={
+          props.inGroup === true ? { members: props.v.members, names: props.v.names } : undefined
+        }
+      />
+    </article>
   );
 }
 
@@ -951,7 +977,11 @@ export async function postTasksSection(
         {these.length === 0 ? (
           <p class="meta">None.</p>
         ) : (
-          these.map((v) => <TaskLine v={v} runs={runs(v.t)} />)
+          <div class="tkc-grid">
+            {these.map((v) => (
+              <TaskCard v={v} runs={runs(v.t)} />
+            ))}
+          </div>
         )}
       </details>
     );
@@ -1027,13 +1057,14 @@ export async function tellCheckbacks(db: Database): Promise<number> {
     limit 200
   `;
   for (const t of due) {
-    const owner =
+    // LNP46c: a group's task goes to everyone who runs the group (its owner and admins).
+    const told =
       t.post_id !== null
-        ? ((await postById(db, t.post_id))?.ownerId ?? null)
+        ? [(await postById(db, t.post_id))?.ownerId ?? null]
         : t.group_id === null
-          ? null
-          : await groupOwnerId(db, t.group_id);
-    if (owner !== null)
+          ? []
+          : [await groupOwnerId(db, t.group_id), ...(await adminIdsOf(db, t.group_id))];
+    for (const owner of new Set(told.filter((x): x is string => x !== null)))
       await notifyPerson(
         db,
         owner,

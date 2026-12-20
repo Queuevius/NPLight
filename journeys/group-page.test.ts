@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
 
 type Person = { jar: Map<string, string> };
 
@@ -232,7 +233,10 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     page = await open(base, ada, groupAt);
     assert.ok(page.includes('id="tasks" open') && page.includes(`id="task-${task}"`), "a line");
     assert.ok(
-      page.includes("About 2.5 hours, checkback Dec 20, 2026") &&
+      page.includes('title="About 2.5 hours"') &&
+        page.includes("<dd>Dec 20, 2026</dd>") &&
+        page.includes("tkc tkc-open tkc-pressing") &&
+        page.includes('class="tkc-art-blank"') &&
         page.includes("Open: needs someone") &&
         page.includes("Portland, Oregon"),
       "line details",
@@ -253,6 +257,34 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     page = await open(base, ada, groupAt);
     assert.ok(page.includes("ada is on it"), "given by its writer; others can't change it");
     assert.ok(page.includes(`action="/task-cards/${task}/finish"`), "ada can mark it done");
+    // A passed checkback date tells everyone who runs the group: the owner and its admins
+    // (LNP46c), once.
+    const cyId =
+      /<option value="([0-9a-z]{26})">cy<\/option>/.exec(await open(base, cy, groupAt))?.[1] ?? "";
+    const db = openDatabase(rig.a.databaseUrl);
+    // The built task cards file (journeys run where the site is built).
+    const built = "../dist/rooms/task-cards/offers.js";
+    const { tellCheckbacks } = (await import(built)) as {
+      tellCheckbacks: (db: unknown) => Promise<number>;
+    };
+    try {
+      await db.sql`update groups_members set admin = true
+        where group_id = ${gid} and person_id = ${cyId}`;
+      await db.sql`update task_cards_tasks set check_back_date = '2026-01-01' where id = ${task}`;
+      assert.equal(await tellCheckbacks(db), 1);
+      assert.equal(await tellCheckbacks(db), 0, "once per date");
+      const told = await db.sql<{ person_id: string }[]>`
+        select person_id from notifications_items where link = ${`/task-cards/${task}`}`;
+      assert.deepEqual(
+        told.map((r) => r.person_id).sort(),
+        [aid, cyId].sort(),
+        "the owner and the admin",
+      );
+      await db.sql`update groups_members set admin = false
+        where group_id = ${gid} and person_id = ${cyId}`;
+    } finally {
+      await db.close();
+    }
     // The group's owner runs its tasks too, as its admins do.
     assert.ok(page.includes(`href="/task-cards/${task}/edit"`), "owner sees Edit");
     await send(base, ada, `/task-cards/${task}/comment`, { body: "On it" });
