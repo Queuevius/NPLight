@@ -321,7 +321,7 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
       `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
       "those are at needpedia.org/BCB. Anyone can support Needpedia at needpedia.org/support",
-      "(subscribe for $1 or $5 a month, or donate through PayPal or tax-deductibly).",
+      "(subscribe for $1 or $5 a month, or donate through PayPal or tax-deductibly; the links are there).",
     ].join(" ") + BOXES
   );
 }

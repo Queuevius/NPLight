@@ -1032,3 +1032,10 @@ export function spaceAddress(home: string): string {
 
 // People's own servers (LNP42): the address and login checks rooms show before saving.
 export { hostOk, loginOk } from "./servers.ts";
+
+// Donating to Needpedia (LNP42f): PayPal (cards, debit and Apple Pay too) and the fiscal
+// sponsor's tax-deductible 501(c)(3) page. Tony gave both.
+export const DONATE_LINKS = {
+  paypal: "https://www.paypal.com/ncp/payment/JZ8MML7U3PVNN",
+  taxfree: "https://powr.io/checkout_screen?unique_label=c180d20e_1753127961",
+} as const;

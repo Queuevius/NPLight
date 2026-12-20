@@ -8,6 +8,7 @@
 import type { Kit } from "../../core/room-kit/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { Button, Hidden } from "../../theme/offers.tsx";
+import { DONATE_LINKS } from "../../core/adapters/offers.ts";
 
 export const SUPPORT_ADDRESS = "/support";
 const CONTACT = "Info@Needpedia.org";
@@ -105,11 +106,24 @@ export function SupportPage(props: { signedIn: boolean; email: string; note: str
       </section>
       <section class="support-part" id="donate">
         <h2>Donate</h2>
+        <p>Thank you! Two ways to give:</p>
+        <ul class="support-links">
+          <li>
+            <a href={DONATE_LINKS.paypal} rel="noopener">
+              Donate through PayPal
+            </a>{" "}
+            (a card, debit or Apple Pay works too, no PayPal account needed)
+          </li>
+          <li>
+            <a href={DONATE_LINKS.taxfree} rel="noopener">
+              Make a tax-deductible donation
+            </a>{" "}
+            through our fiscal sponsor, The Know Agenda Foundation, a 501(c)(3)
+          </li>
+        </ul>
         <p>
-          You can give through PayPal, or make a tax-deductible donation through our fiscal sponsor,
-          The Know Agenda Foundation (a 501(c)(3)). We&#39;re still setting up those links, so let
-          us know here and we&#39;ll send you the right one. You can also write to{" "}
-          <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+          Questions, or want to help another way? Write to{" "}
+          <a href={`mailto:${CONTACT}`}>{CONTACT}</a> or tell us here:
         </p>
         <form class="support-form" method="post" action="/assistants/support">
           <fieldset>

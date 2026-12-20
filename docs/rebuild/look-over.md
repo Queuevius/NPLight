@@ -1996,3 +1996,13 @@ probably shouldn't move around every time I ask Yvonne something".
 
 **Open:** Tony wants support notes "immediately on my computer" too; today they reach the phone
 app and the Activity page.
+
+## LNP42f (19 Dec 2026): Readable code boxes for Yvonne; the donation links
+
+Tony: "the copy paste boxes are black and the text is dark grey... Bad combo." The PayPal link
+"is a link we'll be needing again, also it looks like paypal built something that accepts apple
+pay, and debit or credit cards", and the fiscal sponsor's portal link.
+
+- Yvonne's code boxes are light with dark text and a clear Copy button (the BCB's stay dark).
+- /support shows both links: PayPal (cards, debit, Apple Pay) and the tax-deductible 501(c)(3)
+  page. They live in DONATE_LINKS (src/core/adapters/offers.ts).

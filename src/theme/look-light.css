@@ -7671,3 +7671,19 @@ details.settings-card[open] > summary {
 .support-form input[type="email"] {
   inline-size: 100%;
 }
+
+/* LNP42f: Yvonne's code boxes in her light chat: light box, dark text, a clear Copy button. */
+.chat-formatted .bcb-code {
+  background: #f2f4f7;
+  border-color: var(--color-line);
+}
+
+.chat-formatted .bcb-code pre {
+  color: #111;
+}
+
+.chat-formatted .bcb-code .bcb-small-btn {
+  background: #fff;
+  color: #1a4fd0;
+  border: 1px solid #9db3e6;
+}

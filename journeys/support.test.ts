@@ -52,6 +52,11 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     assert.match(page, /PayPal/);
     assert.match(page, /501\(c\)\(3\)/);
     assert.match(page, /Info@Needpedia\.org/);
+    assert.match(page, /href="https:\/\/www\.paypal\.com\/ncp\/payment\/JZ8MML7U3PVNN"/);
+    assert.match(
+      page,
+      /href="https:\/\/powr\.io\/checkout_screen\?unique_label=c180d20e_1753127961"/,
+    );
     assert.match(page, /Sign in<\/a> to subscribe/);
     assert.match(page, /href="\/support">Support Needpedia<\/a>/, "the footer links it");
     // A visitor needs an email.
