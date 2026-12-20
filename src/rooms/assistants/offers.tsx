@@ -160,7 +160,13 @@ import {
   serversOf,
   type RunRow,
 } from "./servers.tsx";
-import { SUPPORT_ADDRESS, SupportPage, supportAsked } from "./support.tsx";
+import {
+  SUB_AMOUNTS,
+  SUPPORT_ADDRESS,
+  SupportPage,
+  actOnSubscribe,
+  supportAsked,
+} from "./support.tsx";
 import {
   OWN_KEY_ADDRESS,
   OwnKeyOffer,
@@ -320,8 +326,13 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       "\n\nRight now (this wins over anything above that says otherwise): you are on Needpedia,",
       "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
       `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
-      "those are at needpedia.org/BCB. Anyone can support Needpedia at needpedia.org/support",
-      "(subscribe for $1 or $5 a month, or donate through PayPal or tax-deductibly; the links are there).",
+      "those are at needpedia.org/BCB. Anyone can support Needpedia at needpedia.org/support:",
+      `subscriptions of $1 or $5 a month, each adding server space (${SUB_AMOUNTS.space[1]} or`,
+      `${SUB_AMOUNTS.space[5]}) or AI credits (${SUB_AMOUNTS.ai[1]} or ${SUB_AMOUNTS.ai[5]}) a month;`,
+      "donating through PayPal, tax-deductibly or on Patreon; or donating time on tasks we post.",
+      "You can put subscriptions together for a signed-in person: once they say yes to what you",
+      "offered, add one line like [[subscribe: space1=1; ai1=2]] (space1, space5, ai1, ai5: how",
+      "many of each) and the request is sent; we email them to set up paying.",
     ].join(" ") + BOXES
   );
 }
@@ -2963,6 +2974,16 @@ export const room: Room = {
             .replace(METER_MARK, "")
             .replace(LOOK_MARK, "")
             .replace(SETTINGS_MARK, "");
+        // Subscriptions Yvonne put together (LNP43).
+        if (!(await stopped()) && !where.bcb)
+          answer = await actOnSubscribe(
+            kit,
+            h.key,
+            h.personId,
+            h.personId === null ? "" : ((await nameOf(kit.db, h.personId)) ?? "Someone"),
+            h.personId === null ? "" : ((await kit.auth.emailOfPerson(h.personId)) ?? ""),
+            answer,
+          );
         answer = answer.replace(MARKS, "").trim();
         if (where.bcb) answer = answer.replace(SWITCH_MARK, "").replace(READ_FILE_MARK, "").trim();
         if (answer === "" && marks.size > 0 && !(await stopped()))

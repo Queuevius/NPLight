@@ -7639,9 +7639,10 @@ details.settings-card[open] > summary {
   margin: var(--space-1) 0;
 }
 
-/* LNP43: Support Needpedia (/support), redone. Four cards, a help part, the Let us know box. */
+/* LNP43: Support Needpedia (/support), redone. Five tiles, each a full-width row, then the Let
+   us know box. */
 .support-page {
-  max-inline-size: 60rem;
+  max-inline-size: 56rem;
   margin: 0 auto;
   padding: var(--space-3) var(--space-2) var(--space-4);
 }
@@ -7686,21 +7687,38 @@ details.settings-card[open] > summary {
 }
 
 .support-ways {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: var(--space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
   margin-block-start: var(--space-3);
 }
 
 .support-card {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
   padding: var(--space-3);
   border-radius: 0.9rem;
   background: var(--color-card);
   border: 1px solid var(--color-card-line);
   box-shadow: var(--shadow-card);
+}
+
+.support-card-form {
+  display: contents;
+}
+
+.support-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+
+.support-card-act {
+  display: flex;
+  justify-content: flex-end;
 }
 
 .support-card p {
@@ -7717,14 +7735,29 @@ details.settings-card[open] > summary {
 .support-card-top h2 {
   margin: 0;
   font-size: 1.2rem;
-  flex: 1;
+}
+
+@media (max-width: 40rem) {
+  .support-card {
+    grid-template-columns: auto 1fr;
+  }
+
+  .support-card-act {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .support-card-act > * {
+    flex: 1;
+  }
 }
 
 .support-card-icon {
   display: inline-grid;
   place-items: center;
-  inline-size: 2.4rem;
-  block-size: 2.4rem;
+  align-self: start;
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
   flex: none;
   border-radius: 50%;
   background: var(--color-accent-soft);
@@ -7742,8 +7775,8 @@ details.settings-card[open] > summary {
 }
 
 #patreon .support-card-icon {
-  color: #ff424d;
-  background: #ffecec;
+  color: #000;
+  background: #eef0f3;
 }
 
 .support-tag {
@@ -7762,6 +7795,7 @@ details.settings-card[open] > summary {
 }
 
 .support-accept-label {
+  margin-inline-end: 0.2rem;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -7771,6 +7805,7 @@ details.settings-card[open] > summary {
 
 .support-accept {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem;
 }
@@ -7819,8 +7854,8 @@ details.settings-card[open] > summary {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  margin-block-start: auto;
   text-align: center;
+  white-space: nowrap;
 }
 
 .support-go .icon {
@@ -7828,23 +7863,11 @@ details.settings-card[open] > summary {
   block-size: 1rem;
 }
 
+#donate .support-go,
 #patreon .support-go {
-  background: #ff424d;
-  border-color: #ff424d;
-  color: #fff;
-}
-
-#donate .support-go {
   background: #0070ba;
   border-color: #0070ba;
   color: #fff;
-}
-
-.support-sub-form {
-  display: flex;
-  flex-direction: column;
-  gap: 0.6rem;
-  margin-block-start: auto;
 }
 
 .support-buttons {
@@ -7855,6 +7878,7 @@ details.settings-card[open] > summary {
 
 .support-buttons .button {
   flex: 1;
+  white-space: nowrap;
 }
 
 .support-pills {
@@ -7895,24 +7919,8 @@ details.settings-card[open] > summary {
   outline-offset: 2px;
 }
 
-.support-help {
-  display: flex;
-  gap: var(--space-2);
-  align-items: flex-start;
-  margin-block-start: var(--space-3);
-  padding: var(--space-3);
-  border-radius: 0.9rem;
-  background: var(--color-info-soft);
-  border: 1px solid var(--color-card-line);
-}
-
-.support-help h2 {
-  margin: 0 0 0.4rem;
-  font-size: 1.2rem;
-}
-
-.support-help p {
-  margin: 0 0 var(--space-2);
+#help .support-card-icon {
+  color: var(--color-success);
 }
 
 .support-tell {
