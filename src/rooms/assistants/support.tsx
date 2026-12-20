@@ -1,55 +1,75 @@
 // Supporting Needpedia (LNP42e), at /support (also /donate). Tony: "we should also give users an
 // option to subscribe for 1 or 5 dollars a month and I'll get an alert so I can set that system
-// up for them." "for now we'll have the link go to a placeholder post thanking them for their
-// interests, mentioning we have paypal and a 501c3 option, and to let us know. Instead of giving
-// them an email and hopin they use it, I wanna provide the email and a box that let's them just
-// notify us directly. That's something I'll wanna know about immediately on my computer and via
-// phone notification app." Each press becomes a phone alert (and shows on the Activity page).
-// LNP43, the whole page redone. Tony: "/Subscription could look nicer, let's redo the whole
-// thing." Four ways to give as cards (subscribe for AI credits or server resources, PayPal with
-// the company marks grouped under "we accept", the fiscal sponsor, Patreon), a part for people
-// who can't give money (ask Yvonne about tasks), then the Let us know box.
+// up for them." "Instead of giving them an email and hopin they use it, I wanna provide the
+// email and a box that let's them just notify us directly." Each press becomes a phone alert.
+// LNP43, redone. Tony: "/Subscription could look nicer, let's redo the whole thing." Every
+// tile is a full-width row. LNP43c: one Subscribe tile where people pick what (server space, AI
+// credits, or simply a monthly donation) and how much; their subscriptions are listed there and
+// in Settings. Tony: "If they buy anything, their subscription should be listed there and in
+// their /settings section."
 import type { Kit } from "../../core/room-kit/offers.ts";
-import { newId } from "../../core/ids/offers.ts";
+import type { Database } from "../../core/db/offers.ts";
+import { isId, newId } from "../../core/ids/offers.ts";
 import { Button, Icon, STAMP } from "../../theme/offers.tsx";
 import { DONATE_LINKS } from "../../core/adapters/offers.ts";
+import { openTasks } from "../task-cards/offers.tsx";
 
 export const SUPPORT_ADDRESS = "/support";
 const CONTACT = "Info@Needpedia.org";
 // No flood: a few a person each hour, and a ceiling for everyone together.
 const EACH_HOUR = 3;
 const ALL_HOUR = 30;
+// A subscription is whole dollars a month, up to this much; a person has at most this many.
+const MOST_DOLLARS = 500;
+const MOST_SUBS = 20;
 
-const KIND_WORDS: Record<string, string> = {
-  sub1: "wants to subscribe for $1 a month",
-  sub5: "wants to subscribe for $5 a month",
-  plan: "wants to subscribe (asked through Yvonne)",
-  paypal: "would like to donate through PayPal",
-  taxfree: "would like to make a tax-deductible donation (501(c)(3))",
-  patreon: "would like to support us on Patreon",
-  donate: "would like to donate",
-  help: "would like to help in another way",
+// What each dollar a month adds (LNP43, Tony: "We need to workout how much they should get.
+// Remember to estimate a bit high."). Our costs guessed high: after the payment fee, about half
+// of each dollar goes to the resource. An AI credit is about one words-piece an answer writes; a
+// quick answer costs us roughly 1 to 3 cents. Disk with backups is guessed at 20 cents a
+// gigabyte a month. Tony can change these numbers here.
+export const PER_DOLLAR = { spaceGb: 1, aiCredits: 5000 } as const;
+
+export type SubWhat = "space" | "ai" | "donate";
+export const SUB_WORDS: Record<SubWhat, string> = {
+  space: "Server space",
+  ai: "AI credits",
+  donate: "Monthly donation",
 };
 
-// What one subscription adds each month (LNP43, Tony: "We need to workout how much they should
-// get. Remember to estimate a bit high."). Worked out with our costs guessed high: after the
-// payment fee, about half of each dollar goes to the resource. An AI credit is about one
-// words-piece an answer writes; a quick answer costs us roughly 1 to 3 cents. Disk with backups
-// is guessed at 20 cents a gigabyte a month. Tony can change these numbers here.
-export const SUB_AMOUNTS = {
-  space: { 1: "1 GB", 5: "10 GB", word: "server space" },
-  ai: { 1: "5,000", 5: "30,000", word: "AI credits" },
-} as const;
-
-function wantWords(want: string, price: 1 | 5): string | undefined {
-  const w = want === "server" ? "space" : want;
-  if (w !== "space" && w !== "ai") return undefined;
-  const a = SUB_AMOUNTS[w];
-  return `extra ${a.word} (${a[price]} more a month)`;
+// What a subscription adds, in words: "3 GB more server space each month".
+export function subGets(what: SubWhat, dollars: number): string {
+  if (what === "space") return `${dollars * PER_DOLLAR.spaceGb} GB more server space each month`;
+  if (what === "ai")
+    return `${(dollars * PER_DOLLAR.aiCredits).toLocaleString("en-US")} more AI credits each month`;
+  return "a monthly donation to Needpedia";
 }
+
+const KIND_WORDS: Record<string, string> = {
+  subscribe: "subscribed",
+  question: "has a question",
+  idea: "has an idea for Needpedia",
+  partner: "would like to work together",
+  other: "wrote to us",
+};
 
 function emailOk(e: string): boolean {
   return /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/i.test(e);
+}
+
+export type Subscription = {
+  id: string;
+  what: SubWhat;
+  dollars: number;
+  status: "asked" | "active" | "stopped";
+  at: Date;
+};
+
+// A person's subscriptions that aren't stopped, newest first.
+export async function subscriptionsOf(db: Database, personId: string): Promise<Subscription[]> {
+  return db.sql<Subscription[]>`
+    select id, what, dollars, status, at from assistants_subscriptions
+    where person_id = ${personId} and status <> 'stopped' order by at desc limit ${MOST_SUBS}`;
 }
 
 // Saves what they asked and alerts Tony. The words back to them, or a problem.
@@ -59,46 +79,75 @@ export async function supportAsked(
   personId: string | null,
   name: string,
   accountEmail: string,
-  form: { kind: string; email: string; said: string; want?: string; plan?: string },
+  form: { kind: string; email: string; said: string; what?: string; dollars?: string },
 ): Promise<string> {
-  const kind = form.kind in KIND_WORDS ? form.kind : "donate";
+  const kind = form.kind in KIND_WORDS ? form.kind : "other";
   const email = (form.email.trim() || accountEmail).slice(0, 254);
-  if (personId === null && !emailOk(email)) return "Please add your email so we can write back.";
+  let sub: { what: SubWhat; dollars: number } | null = null;
+  if (kind === "subscribe") {
+    if (personId === null) return "Please sign in first to subscribe.";
+    const what = form.what === "ai" || form.what === "donate" ? form.what : "space";
+    const dollars = Math.floor(Number(form.dollars ?? ""));
+    if (!Number.isFinite(dollars) || dollars < 1 || dollars > MOST_DOLLARS)
+      return `Please pick a whole number of dollars, from 1 to ${MOST_DOLLARS}.`;
+    if ((await subscriptionsOf(kit.db, personId)).length >= MOST_SUBS)
+      return `You have ${MOST_SUBS} subscriptions already. Write to ${CONTACT} for more.`;
+    sub = { what, dollars };
+  } else {
+    if (personId === null && !emailOk(email)) return "Please add your email so we can write back.";
+    if (form.said.trim() === "") return "Please write a few words for us.";
+  }
   if (email !== "" && !emailOk(email)) return "That email doesn't look right.";
   const recent = await kit.db.sql<{ mine: number; all: number }[]>`
     select count(*) filter (where holder = ${holder})::int as mine, count(*)::int as all
     from assistants_support where at > now() - interval '1 hour'`;
   if ((recent[0]?.mine ?? 0) >= EACH_HOUR || (recent[0]?.all ?? 0) >= ALL_HOUR)
     return `We already have your note. Thank you! Anything more: ${CONTACT}.`;
-  const sub = kind === "sub1" || kind === "sub5" || kind === "plan";
-  const want =
-    kind === "plan"
-      ? form.plan
-      : sub
-        ? wantWords(form.want ?? "", kind === "sub5" ? 5 : 1)
-        : undefined;
   const said = form.said.trim().slice(0, 2000);
-  const saved = want === undefined ? said : `[for ${want}] ${said}`.trim();
+  const plan = sub === null ? "" : `$${sub.dollars} a month, ${subGets(sub.what, sub.dollars)}`;
   await kit.db.sql`
     insert into assistants_support (id, holder, kind, email, said)
-    values (${newId()}, ${holder}, ${kind}, ${email}, ${saved})`;
+    values (${newId()}, ${holder}, ${kind}, ${email}, ${plan === "" ? said : `[${plan}] ${said}`.trim()})`;
+  if (sub !== null && personId !== null)
+    await kit.db.sql`
+      insert into assistants_subscriptions (id, person_id, what, dollars)
+      values (${newId()}, ${personId}, ${sub.what}, ${sub.dollars})`;
   const who = personId === null ? `A visitor (${email})` : `${name} (${email || "no email"})`;
-  const what =
-    (KIND_WORDS[kind] ?? "would like to help") + (want === undefined ? "" : `, for ${want}`);
+  const what = (KIND_WORDS[kind] ?? "wrote to us") + (plan === "" ? "" : `: ${plan}`);
   const words = `Support: ${who} ${what}.`;
   await kit.events.emit("assistants.support", { personId, throughAssistant: false }, null, {
     said: said === "" ? words : `${words} They said: ${said.slice(0, 300)}`,
     link: "/phone-alerts/activity",
   });
-  return sub
-    ? "Thank you! We'll set up your subscription and email you soon."
+  return sub !== null
+    ? "Thank you! Your subscription is listed below. We'll email you soon to finish setting it up."
     : "Thank you! We got your note and will write back soon.";
 }
 
-// Yvonne puts subscriptions together (LNP43, Tony: "It would be cool if Yvonne could facilitate
-// thransactions too, offering stuff like 2 $1 AI token and 1 server-space subscription"). Once
-// the person agrees she writes [[subscribe: space1=1; ai1=2]]; the request goes to Tony like the
-// page's buttons, and the mark becomes a note of what was asked.
+// A person stops one of their subscriptions; Tony is told.
+export async function stopSubscription(
+  kit: Kit,
+  personId: string,
+  name: string,
+  id: string,
+): Promise<string> {
+  if (!isId(id)) return "That subscription wasn't found.";
+  const rows = await kit.db.sql<{ what: SubWhat; dollars: number }[]>`
+    update assistants_subscriptions set status = 'stopped', stopped_at = now()
+    where id = ${id} and person_id = ${personId} and status <> 'stopped'
+    returning what, dollars`;
+  const r = rows[0];
+  if (r === undefined) return "That subscription wasn't found.";
+  await kit.events.emit("assistants.support", { personId, throughAssistant: false }, null, {
+    said: `Support: ${name} stopped a subscription: $${r.dollars} a month, ${subGets(r.what, r.dollars)}.`,
+    link: "/phone-alerts/activity",
+  });
+  return "Your subscription is stopped.";
+}
+
+// Subscriptions Yvonne put together (LNP43, Tony: "It would be cool if Yvonne could facilitate
+// thransactions too"). Once the person says yes she writes [[subscribe: space=3; ai=2]], dollars
+// a month for each; each becomes a subscription, as from the page.
 const SUB_MARK = /\[\[\s*subscribe\s*:([^\]]*)\]\]/gi;
 
 export async function actOnSubscribe(
@@ -118,36 +167,67 @@ export async function actOnSubscribe(
       );
       continue;
     }
-    const parts: string[] = [];
-    let total = 0;
+    const done: string[] = [];
     for (const bit of (m[1] ?? "").split(/[;,]/)) {
-      const f = /^\s*(space|ai)\s*(1|5)\s*=\s*(\d{1,2})\s*$/i.exec(bit);
+      const f = /^\s*(space|ai|donate|donation)\s*=\s*\$?(\d{1,3})\s*$/i.exec(bit);
       if (f === null) continue;
-      const w = (f[1] ?? "").toLowerCase() === "ai" ? "ai" : "space";
-      const price = f[2] === "5" ? 5 : 1;
-      const n = Math.min(20, Number(f[3]));
-      if (n === 0) continue;
-      const a = SUB_AMOUNTS[w];
-      parts.push(`${n} x $${price} ${a.word} (${a[price]} more each)`);
-      total += n * price;
+      const w = (f[1] ?? "").toLowerCase();
+      const what: SubWhat = w === "ai" ? "ai" : w === "space" ? "space" : "donate";
+      const said = await supportAsked(kit, holder, personId, name, email, {
+        kind: "subscribe",
+        email: "",
+        said: "Asked through Yvonne",
+        what,
+        dollars: f[2] ?? "",
+      });
+      done.push(
+        said.startsWith("Thank you")
+          ? `$${f[2] ?? ""} a month, ${subGets(what, Number(f[2]))}`
+          : `not added (${said})`,
+      );
     }
-    if (parts.length === 0) {
-      out = out.replace(m[0], "");
-      continue;
-    }
-    const plan = `${parts.join(", ")}: $${total} a month`;
-    const said = await supportAsked(kit, holder, personId, name, email, {
-      kind: "plan",
-      email: "",
-      said: "",
-      plan,
-    });
-    const told = said.startsWith("Thank you")
-      ? `\n(Subscription request sent: ${plan}. We'll email you to set it up.)\n`
-      : `\n(${said})\n`;
-    out = out.replace(m[0], told);
+    out = out.replace(
+      m[0],
+      done.length === 0
+        ? ""
+        : `\n(Subscriptions added: ${done.join("; ")}. They're listed at needpedia.org/support ` +
+            "and in Settings. We'll email you soon to finish setting them up.)\n",
+    );
   }
   return out;
+}
+
+// What Yvonne is told about supporting Needpedia, with the open tasks when the person's message
+// is about helping (LNP43c).
+export async function supportHow(db: Database, said: string): Promise<string> {
+  const lines = [
+    "\n\nSupporting Needpedia (needpedia.org/support). Subscriptions are whole dollars a month,",
+    `added one at a time: server space (${PER_DOLLAR.spaceGb} GB more a month for each dollar),`,
+    `AI credits (${PER_DOLLAR.aiCredits.toLocaleString("en-US")} more a month for each dollar), or`,
+    "simply a monthly donation. Every subscription also gets full access to our videos and other",
+    "content on Patreon. You can put subscriptions together for a signed-in person: once they say",
+    "yes to what you offered, add one line like [[subscribe: space=3; ai=2; donate=5]] (dollars a",
+    "month for each) and they're added and listed on that page and in Settings; we email them to",
+    "finish setting up. Also: donating through PayPal, tax-deductibly or on Patreon (links on the",
+    "page), supporting an idea by making an Idea post (needpedia.org/posts/new?type=idea), or",
+    "volunteering on tasks groups post.",
+  ];
+  if (!/\b(tasks?|volunteer\w*|help\s+out|gigs?|donate\s+time|pitch\s+in)\b/i.test(said))
+    return lines.join(" ");
+  const tasks = await openTasks(db, 8);
+  const list =
+    tasks.length === 0
+      ? " No groups have open tasks posted right now; suggest they check back, or ask a group" +
+        " they care about what it needs."
+      : " Open tasks posted right now (offer the ones that fit them, with links):" +
+        tasks
+          .map(
+            (t) =>
+              `\n- ${t.title}${t.group === "" ? "" : ` (group: ${t.group})`}, ${t.priority}, about ` +
+              `${t.hours} hours: needpedia.org/task-cards/${t.id}`,
+          )
+          .join("");
+  return lines.join(" ") + list;
 }
 
 // A round choice drawn as a pill; the real round button stays for keyboards and screen readers.
@@ -185,105 +265,177 @@ function Tile(props: {
   id: string;
   icon: string;
   title: string;
-  tag?: string;
   action?: unknown;
-  post?: boolean;
   children?: unknown;
 }) {
-  const inside = [
-    <div class="support-card-body">
-      <div class="support-card-top">
-        <h2>{props.title}</h2>
-        {props.tag === undefined ? null : <span class="support-tag">{props.tag}</span>}
-      </div>
-      {props.children}
-    </div>,
-    props.action === undefined ? null : <div class="support-card-act">{props.action}</div>,
-  ];
   return (
     <section class="support-card" id={props.id}>
       <span class="support-card-icon">
         <Icon name={props.icon} />
       </span>
-      {props.post === true ? (
-        <form class="support-card-form" method="post" action="/assistants/support">
-          {inside}
-        </form>
-      ) : (
-        inside
-      )}
+      <div class="support-card-body">
+        <h2>{props.title}</h2>
+        {props.children}
+      </div>
+      {props.action === undefined ? null : <div class="support-card-act">{props.action}</div>}
     </section>
   );
 }
 
-export function SupportPage(props: { signedIn: boolean; email: string; note: string }) {
-  const s = SUB_AMOUNTS;
+const STATUS_WORDS: Record<string, string> = { asked: "Starting soon", active: "Active" };
+
+// A person's subscriptions with a Stop button each; on the Support page and in Settings.
+export function SubscriptionList(props: { subs: Subscription[]; back: string }) {
+  if (props.subs.length === 0) return <p class="support-small">You have no subscriptions yet.</p>;
+  const total = props.subs.reduce((n, s) => n + s.dollars, 0);
+  return (
+    <div class="support-subs">
+      <ul>
+        {props.subs.map((s) => (
+          <li>
+            <span class="support-sub-what">
+              <strong>${s.dollars} a month</strong> {SUB_WORDS[s.what]}:{" "}
+              {subGets(s.what, s.dollars)}
+            </span>
+            <span class={`support-chip support-chip-${s.status}`}>
+              {STATUS_WORDS[s.status] ?? ""}
+            </span>
+            <form method="post" action="/assistants/support/stop" class="support-stop">
+              <input type="hidden" name="id" value={s.id} />
+              <input type="hidden" name="back" value={props.back} />
+              <button type="submit" class="button button-plain small">
+                Stop
+              </button>
+            </form>
+          </li>
+        ))}
+      </ul>
+      <p class="support-small">Total: ${total} a month.</p>
+    </div>
+  );
+}
+
+// The Settings card (LNP43c).
+export function SubscriptionsCard(props: { subs: Subscription[] }) {
+  return (
+    <details class="card settings-card" id="subscriptions" open={props.subs.length > 0}>
+      <summary>
+        <h2>Your Subscriptions</h2>
+      </summary>
+      <SubscriptionList subs={props.subs} back="/Settings#subscriptions" />
+      <p>
+        <a class="button button-plain" href="/support#subscribe">
+          Add a subscription
+        </a>
+      </p>
+    </details>
+  );
+}
+
+export function SupportPage(props: {
+  signedIn: boolean;
+  email: string;
+  note: string;
+  subs: Subscription[];
+}) {
   return (
     <div class="support-page">
       <div class="support-hero">
-        <p class="support-kicker">A free, open-source nonprofit</p>
-        <h1>Support Needpedia</h1>
-        <p class="support-lead">
-          People have good ideas for all kinds of things, but alone they usually won&#39;t manage to
-          make their ideas a reality. With an archive for all the best ideas on Earth, packed full
-          of support tools, we can make it incredibly easy to help each other, organize, and find
-          solutions to the problems we&#39;re facing.
-        </p>
-        <p class="support-sub">
-          So far Needpedia has been paid for mostly out of its founder&#39;s own pocket. Every bit
-          helps keep it fast, free and independent. We&#39;re very grateful for any support you can
-          give.
-        </p>
+        <img class="support-logo" src="/site-pages/picture/support-logo" alt="" />
+        <div class="support-hero-words">
+          <p class="support-kicker">A free, open-source nonprofit</p>
+          <h1>Support Needpedia</h1>
+          <p class="support-lead">
+            People have good ideas for all kinds of things, but alone they usually won&#39;t manage
+            to make their ideas a reality. With an archive for all the best ideas on Earth, packed
+            full of support tools, we can make it incredibly easy to help each other, organize, and
+            find solutions to the problems we&#39;re facing.
+          </p>
+          <p class="support-sub">
+            So far Needpedia has been paid for mostly out of its founder&#39;s own pocket. Every bit
+            helps keep it fast, free and independent. We&#39;re very grateful for any support you
+            can give.
+          </p>
+        </div>
       </div>
       {props.note === "" ? null : <p class="notice support-note">{props.note}</p>}
 
       <div class="support-ways">
-        <Tile
-          id="subscribe"
-          icon="heart"
-          title="Subscribe to Needpedia"
-          tag="$1 or $5 a month"
-          post={props.signedIn}
-          action={
-            props.signedIn ? (
-              <div class="support-buttons">
-                <Button label="$1 a month" name="kind" value="sub1" />
-                <Button label="$5 a month" name="kind" value="sub5" />
-              </div>
-            ) : (
-              <a class="button button-main" href="/accounts/sign-in">
-                Sign in to subscribe
-              </a>
-            )
-          }
-        >
+        <Tile id="subscribe" icon="heart" title="Subscribe to Needpedia">
           <p>
             We provide users as much as we can, but with our limited resources they can run out
             pretty quickly. If you or your community needs more resources, feel free to subscribe
-            for more.
+            for more. Every subscription also gets you full access to our videos and other content
+            on Patreon.
           </p>
-          <p class="support-small">
-            Each $1 a month adds {s.space[1]} of server space or {s.ai[1]} AI credits; each $5 a
-            month adds {s.space[5]} or {s.ai[5]}. Add as many as you like, one at a time, or ask
-            Yvonne to put a few together for you.
-          </p>
+          <ul class="support-rates">
+            <li>
+              <strong>Server space:</strong> {PER_DOLLAR.spaceGb} GB more each month for every $1
+            </li>
+            <li>
+              <strong>AI credits:</strong> {PER_DOLLAR.aiCredits.toLocaleString("en-US")} more each
+              month for every $1
+            </li>
+            <li>
+              <strong>Monthly donation:</strong> any amount, simply to support Needpedia
+            </li>
+          </ul>
           {props.signedIn ? (
-            <div class="support-pills" role="radiogroup" aria-label="Subscribe for">
-              <Pill name="want" value="space" label="Server space" checked />
-              <Pill name="want" value="ai" label="AI credits" />
-            </div>
+            <form class="support-sub-form" method="post" action="/assistants/support">
+              <input type="hidden" name="kind" value="subscribe" />
+              <div class="support-pills" role="radiogroup" aria-label="Subscribe for">
+                <Pill name="what" value="space" label="Server space" checked />
+                <Pill name="what" value="ai" label="AI credits" />
+                <Pill name="what" value="donate" label="Monthly donation" />
+              </div>
+              <div class="support-amount">
+                <label class="support-dollars">
+                  <span>$</span>
+                  <input
+                    type="number"
+                    name="dollars"
+                    value="5"
+                    min="1"
+                    max={String(MOST_DOLLARS)}
+                    step="1"
+                    inputmode="numeric"
+                    aria-label="Dollars a month"
+                  />
+                  <span>a month</span>
+                </label>
+                <Button label="Subscribe" />
+              </div>
+              <p
+                class="support-small support-gets"
+                data-space={String(PER_DOLLAR.spaceGb)}
+                data-ai={String(PER_DOLLAR.aiCredits)}
+                aria-live="polite"
+              >
+                You get {subGets("space", 5)}.
+              </p>
+            </form>
           ) : (
-            <p class="support-small">
-              <a href="/accounts/sign-in">Sign in</a> to subscribe, or tell us in the box below.
+            <p>
+              <a class="button button-main" href="/accounts/sign-in">
+                Sign in to subscribe
+              </a>
             </p>
           )}
+          {props.signedIn ? (
+            <div class="support-yours">
+              <h3>Your subscriptions</h3>
+              <SubscriptionList subs={props.subs} back="/support#subscribe" />
+              <p class="support-small">
+                Want a few at once? Ask Yvonne, our AI helper, to put them together for you.
+              </p>
+            </div>
+          ) : null}
         </Tile>
 
         <Tile
           id="donate"
           icon="fa-paypal"
           title="Donate with PayPal"
-          tag="Fastest"
           action={<GoButton href={DONATE_LINKS.paypal} label="Donate with PayPal" />}
         >
           <p>Quick and simple. No PayPal account needed.</p>
@@ -302,7 +454,6 @@ export function SupportPage(props: { signedIn: boolean; email: string; note: str
           id="tax-deductible"
           icon="university"
           title="Give tax-deductibly"
-          tag="501(c)(3)"
           action={<GoButton href={DONATE_LINKS.taxfree} label="Make a tax-deductible donation" />}
         >
           <p>
@@ -321,15 +472,37 @@ export function SupportPage(props: { signedIn: boolean; email: string; note: str
           }
         >
           <p>
-            Back Needpedia on Patreon. We&#39;re using it to raise funding too, so every patron
-            helps us grow.
+            See our videos and other content on Patreon, and help us raise funding while you&#39;re
+            there. Subscribing here directly gets you full access to all of it too.
+          </p>
+        </Tile>
+
+        <Tile
+          id="idea"
+          icon="lightbulb"
+          title="Want to support an idea?"
+          action={
+            <a class="button button-main" href="/posts/new?type=idea">
+              Make an Idea post
+            </a>
+          }
+        >
+          <p>
+            That&#39;s what Needpedia&#39;s Idea posts are designed to do. If no one has yet, just
+            make an Idea post for it and start sharing it with people. Our AI can help you with that
+            too. Transforming dreams into reality can be challenging, but with an archive for all
+            the best ideas on Earth, it can start becoming easier.
+          </p>
+          <p class="support-small">
+            Just be careful about potential scams, and we welcome any ideas you have for improving
+            our platform further.
           </p>
         </Tile>
 
         <Tile
           id="help"
           icon="users"
-          title="Donate time instead"
+          title="Volunteer"
           action={
             <a class="button button-main" href="/AI" data-open-helper="yes">
               Ask Yvonne about tasks
@@ -337,39 +510,45 @@ export function SupportPage(props: { signedIn: boolean; email: string; note: str
           }
         >
           <p>
-            We post tasks that we need help with. Feel free to simply let our AI know you want to
-            find one that works for you.
+            We post tasks we need help with in various group accounts on our site. Feel free to
+            simply let our AI know you want to find one that works for you.
           </p>
         </Tile>
-      </div>
 
-      <section class="support-tell" id="tell-us">
-        <h2>Let us know</h2>
-        <p class="support-small">
-          Questions, or want to give or help? Tell us here and it reaches us right away, or write to{" "}
-          <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
-        </p>
-        <form class="support-form" method="post" action="/assistants/support">
-          <fieldset>
-            <legend>I&#39;d like to</legend>
-            <div class="support-pills">
-              <Pill name="kind" value="paypal" label="Donate through PayPal" checked />
-              <Pill name="kind" value="taxfree" label="Give tax-deductibly (501(c)(3))" />
-              <Pill name="kind" value="patreon" label="Join on Patreon" />
-              <Pill name="kind" value="help" label="Help another way" />
-            </div>
-          </fieldset>
-          <label class="field">
-            <span>Your email{props.signedIn ? " (we have it; change it if you like)" : ""}</span>
-            <input type="email" name="email" value={props.email} autocomplete="email" />
-          </label>
-          <label class="field">
-            <span>Anything you&#39;d like to tell us (optional)</span>
-            <textarea name="said" rows={4} maxlength={2000}></textarea>
-          </label>
-          <Button label="Let us know" />
-        </form>
-      </section>
+        <section class="support-card support-tell" id="tell-us">
+          <span class="support-card-icon">
+            <Icon name="comment-dots" />
+          </span>
+          <div class="support-card-body">
+            <h2>Questions or ideas? Let us know</h2>
+            <p class="support-small">
+              It reaches us right away. You can also write to{" "}
+              <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
+            </p>
+            <form class="support-form" method="post" action="/assistants/support">
+              <div class="support-pills" role="radiogroup" aria-label="Message about">
+                <Pill name="kind" value="question" label="A question" checked />
+                <Pill name="kind" value="idea" label="An idea for Needpedia" />
+                <Pill name="kind" value="partner" label="Working together" />
+                <Pill name="kind" value="other" label="Something else" />
+              </div>
+              <div class="support-form-row">
+                <label class="field">
+                  <span>
+                    Your email{props.signedIn ? " (we have it; change it if you like)" : ""}
+                  </span>
+                  <input type="email" name="email" value={props.email} autocomplete="email" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Your message</span>
+                <textarea name="said" rows={4} maxlength={2000}></textarea>
+              </label>
+              <Button label="Let us know" />
+            </form>
+          </div>
+        </section>
+      </div>
       <script src={`/browser/support-page.js?v=${STAMP}`} defer></script>
     </div>
   );

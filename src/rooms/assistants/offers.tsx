@@ -161,11 +161,13 @@ import {
   type RunRow,
 } from "./servers.tsx";
 import {
-  SUB_AMOUNTS,
   SUPPORT_ADDRESS,
   SupportPage,
   actOnSubscribe,
+  stopSubscription,
+  subscriptionsOf,
   supportAsked,
+  supportHow,
 } from "./support.tsx";
 import {
   OWN_KEY_ADDRESS,
@@ -237,6 +239,7 @@ import {
 
 // The space address answers only people's own files (LNP37); the app sends them through here.
 export { spaceResponse } from "./space.tsx";
+export { SubscriptionsCard, subscriptionsOf } from "./support.tsx";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
@@ -326,13 +329,7 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       "\n\nRight now (this wins over anything above that says otherwise): you are on Needpedia,",
       "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
       `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
-      "those are at needpedia.org/BCB. Anyone can support Needpedia at needpedia.org/support:",
-      `subscriptions of $1 or $5 a month, each adding server space (${SUB_AMOUNTS.space[1]} or`,
-      `${SUB_AMOUNTS.space[5]}) or AI credits (${SUB_AMOUNTS.ai[1]} or ${SUB_AMOUNTS.ai[5]}) a month;`,
-      "donating through PayPal, tax-deductibly or on Patreon; or donating time on tasks we post.",
-      "You can put subscriptions together for a signed-in person: once they say yes to what you",
-      "offered, add one line like [[subscribe: space1=1; ai1=2]] (space1, space5, ai1, ai5: how",
-      "many of each) and the request is sent; we email them to set up paying.",
+      "those are at needpedia.org/BCB.",
     ].join(" ") + BOXES
   );
 }
@@ -2775,6 +2772,7 @@ export const room: Room = {
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
         (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
         (uploads.length > 0 ? PICTURE_NOTE : "") +
+        (await supportHow(kit.db, checked.text)) +
         (await rightNow(kit, h.personId));
       // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
       // number), the quick model first, and a question it hands on to the deep one.
@@ -3287,7 +3285,8 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       const email = me === null ? "" : ((await kit.auth.emailOfPerson(me)) ?? "");
       const note = (c.req.query("note") ?? "").slice(0, 300);
-      const body = <SupportPage signedIn={me !== null} email={email} note={note} />;
+      const subs = me === null ? [] : await subscriptionsOf(kit.db, me);
+      const body = <SupportPage signedIn={me !== null} email={email} note={note} subs={subs} />;
       return screen(c, kit, "Support Needpedia", body);
     });
     router.post("/support", async (c) => {
@@ -3304,10 +3303,28 @@ export const room: Room = {
           kind: text(form, "kind"),
           email: text(form, "email"),
           said: text(form, "said"),
-          want: text(form, "want"),
+          what: text(form, "what"),
+          dollars: text(form, "dollars"),
         },
       );
-      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}`, 303);
+      const to = text(form, "kind") === "subscribe" ? "#subscribe" : "#tell-us";
+      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}${to}`, 303);
+    });
+    // Stopping a subscription (LNP43c), from the Support page or Settings.
+    router.post("/support/stop", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const said = await stopSubscription(
+        kit,
+        me,
+        (await nameOf(kit.db, me)) ?? "Someone",
+        text(form, "id"),
+      );
+      const toSettings = text(form, "back") === "/Settings#subscriptions";
+      const back = toSettings ? "/Settings" : SUPPORT_ADDRESS;
+      const mark = toSettings ? "#subscriptions" : "#subscribe";
+      return c.redirect(`${back}?note=${encodeURIComponent(said)}${mark}`, 303);
     });
     router.get("/servers/help", (c) => screen(c, kit, "Your servers: help", <ServersHelp />));
     const serversBack = (c: Context, said: string) =>

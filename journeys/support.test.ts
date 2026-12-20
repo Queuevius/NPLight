@@ -1,7 +1,8 @@
 // Supporting Needpedia (LNP42e): /support (also /donate) for everyone; subscribing ($1 or $5 a
 // month) for people signed in; the donate box for anyone, which needs an email from visitors;
 // each one alerts Tony (a phone alert); a few an hour at most. LNP43: Patreon, the company marks,
-// and what a subscription is for. Also: Yvonne's answers show code
+// and what a subscription is for; LNP43c: picking what and how much, listed in Settings, stopping
+// one, Yvonne adding them and knowing the open tasks. Also: Yvonne's answers show code
 // in a box with a Copy button, and running out of credits offers subscribing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -50,7 +51,6 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     const visitor: Person = { jar: new Map() };
     let page = await open(base, visitor, "/donate");
     assert.match(page, /<h1>Support Needpedia<\/h1>/);
-    assert.match(page, /PayPal/);
     assert.match(page, /501\(c\)\(3\)/);
     assert.match(page, /Info@Needpedia\.org/);
     assert.match(page, /href="https:\/\/www\.paypal\.com\/ncp\/payment\/JZ8MML7U3PVNN"/);
@@ -58,26 +58,28 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       page,
       /href="https:\/\/powr\.io\/checkout_screen\?unique_label=c180d20e_1753127961"/,
     );
-    assert.match(page, /Sign in<\/a> to subscribe/);
     assert.match(page, /href="https:\/\/www\.patreon\.com\/cw\/Needpedia"/);
     assert.match(page, /We accept/);
     assert.match(page, /aria-label="Visa"/);
     assert.match(page, /href="\/AI" data-open-helper="yes"/, "asks Yvonne about tasks");
+    assert.match(page, /href="\/posts\/new\?type=idea"/, "supporting an idea");
+    assert.match(page, /Sign in to subscribe/);
+    assert.match(page, /5,000 more each/);
     assert.match(page, /href="\/support">Support Needpedia<\/a>/, "the footer links it");
     // A visitor needs an email.
     page = await open(
       base,
       visitor,
-      await send(base, visitor, "/assistants/support", { kind: "paypal" }),
+      await send(base, visitor, "/assistants/support", { kind: "question", said: "Hi" }),
     );
     assert.match(page, /Please add your email/);
     page = await open(
       base,
       visitor,
       await send(base, visitor, "/assistants/support", {
-        kind: "taxfree",
+        kind: "partner",
         email: "giver@example.org",
-        said: "Happy to give $50",
+        said: "Happy to help out",
       }),
     );
     assert.match(page, /We got your note and will write back soon/);
@@ -85,11 +87,11 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       select said from phone_alerts_events where kind = 'support' order by n`;
     assert.match(
       alerts[0]?.said ?? "",
-      /A visitor \(giver@example\.org\) would like to make a tax-deductible/,
+      /A visitor \(giver@example\.org\) would like to work together/,
     );
-    assert.match(alerts[0]?.said ?? "", /They said: Happy to give \$50/);
+    assert.match(alerts[0]?.said ?? "", /They said: Happy to help out/);
 
-    // Signed in: subscribe buttons, email already known.
+    // Signed in: pick what and how much; it's listed on the page and in Settings.
     const ann: Person = { jar: new Map() };
     const pw = `Aa1!${randomBytes(18).toString("base64url")}`;
     await send(base, ann, "/accounts/sign-up", {
@@ -99,25 +101,63 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       password_confirmation: pw,
     });
     page = await open(base, ann, "/support");
-    assert.match(page, /\$1 a month/);
-    assert.match(page, /\$5 a month/);
     assert.match(page, /value="ann@example\.org"/);
+    assert.match(page, /You have no subscriptions yet/);
     page = await open(
       base,
       ann,
-      await send(base, ann, "/assistants/support", { kind: "sub5", want: "space" }),
+      await send(base, ann, "/assistants/support", {
+        kind: "subscribe",
+        what: "space",
+        dollars: "3",
+      }),
     );
-    assert.match(page, /We&#39;ll set up your subscription/);
+    assert.match(page, /Your subscription is listed below/);
+    assert.match(page, /\$3 a month<\/strong>/);
+    assert.match(page, /3 GB more server space each month/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
     assert.match(
       alerts[1]?.said ?? "",
-      /ann \(ann@example\.org\) wants to subscribe for \$5 a month, for extra server space \(10 GB more a month\)/,
+      /ann \(ann@example\.org\) subscribed: \$3 a month, 3 GB more server space each month/,
     );
+    page = await open(base, ann, "/Settings");
+    assert.match(page, /Your Subscriptions/);
+    assert.match(page, /3 GB more server space each month/);
+    // Stopping one.
+    const [one] = await db.sql<{ id: string }[]>`select id from assistants_subscriptions`;
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support/stop", {
+        id: one?.id ?? "",
+        back: "/Settings#subscriptions",
+      }),
+    );
+    assert.match(page, /Your subscription is stopped/);
+    assert.match(page, /You have no subscriptions yet/);
+    alerts = await db.sql<{ said: string }[]>`
+      select said from phone_alerts_events where kind = 'support' order by n`;
+    assert.match(alerts[2]?.said ?? "", /ann stopped a subscription: \$3 a month/);
+    // Bad amounts are refused.
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support", { kind: "subscribe", what: "ai", dollars: "0" }),
+    );
+    assert.match(page, /Please pick a whole number of dollars/);
     // A few an hour at most.
-    await send(base, ann, "/assistants/support", { kind: "sub1" });
-    await send(base, ann, "/assistants/support", { kind: "sub1" });
-    page = await open(base, ann, await send(base, ann, "/assistants/support", { kind: "sub1" }));
+    await send(base, ann, "/assistants/support", { kind: "subscribe", what: "ai", dollars: "1" });
+    await send(base, ann, "/assistants/support", {
+      kind: "subscribe",
+      what: "donate",
+      dollars: "2",
+    });
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support", { kind: "subscribe", what: "ai", dollars: "1" }),
+    );
     assert.match(page, /We already have your note/);
     assert.equal(
       (await db.sql`select id from assistants_support where holder like 'p%'`).length,
@@ -143,7 +183,7 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     // In the drop-down the end marker has no id, so the page around it doesn't jump.
     assert.match(page, /<span data-chat-end="yes"><\/span>/);
 
-    // Yvonne puts subscriptions together: her mark sends the request (the rig repeats it).
+    // Yvonne puts subscriptions together: her mark adds them (on the rig she repeats it).
     const bo: Person = { jar: new Map() };
     await send(base, bo, "/accounts/sign-up", {
       name: "bo",
@@ -158,17 +198,26 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
         thread: "",
         sidebar: "false",
         post: "",
-        body: "Yes please [[subscribe: space1=1; ai1=2]]",
+        body: "Yes please [[subscribe: space=1; ai=2]]",
       }),
     );
-    assert.match(page, /Subscription request sent: 1 x \$1 server space/);
-    assert.doesNotMatch(page.slice(page.lastIndexOf("chat-assistant")), /\[\[subscribe/);
-    alerts = await db.sql<{ said: string }[]>`
-      select said from phone_alerts_events where kind = 'support' order by n`;
-    assert.match(
-      alerts[alerts.length - 1]?.said ?? "",
-      /bo \(bo@example\.org\) wants to subscribe \(asked through Yvonne\), for 1 x \$1 server space .*2 x \$1 AI credits.*\$3 a month/,
-    );
+    const answer = page.slice(page.lastIndexOf("chat-assistant"));
+    assert.match(answer, /Subscriptions added: \$1 a month, 1 GB more server space each month/);
+    assert.match(answer, /\$2 a month, 10,000 more AI credits each month/);
+    assert.doesNotMatch(answer, /\[\[subscribe/);
+    page = await open(base, bo, "/support");
+    assert.match(page, /10,000 more AI credits each month/);
+
+    // Yvonne is told the open tasks when someone asks about tasks.
+    const built = "../dist/rooms/assistants/support.js";
+    const { supportHow } = (await import(built)) as {
+      supportHow: (db: unknown, said: string) => Promise<string>;
+    };
+    await db.sql`
+      insert into task_cards_tasks (id, group_id, person_id, title)
+      values ('01kd0000000000000000000000', '01kd0000000000000000000001', 'x', 'Proofread the FAQ')`;
+    assert.match(await supportHow(db, "Any tasks I can help with?"), /Proofread the FAQ/);
+    assert.doesNotMatch(await supportHow(db, "What is Needpedia?"), /Proofread the FAQ/);
 
     // Out of credits: subscribing is offered.
     await db.sql`update assistants_credits set credits = 0 where holder like 'p%'`;

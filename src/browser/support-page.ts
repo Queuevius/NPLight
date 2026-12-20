@@ -1,6 +1,7 @@
 // Runs on Support Needpedia (LNP43). Takes the thank-you note off the address once shown, so a
 // reload doesn't show it again (Tony: "when I reloaded the page the message stayed"). The
 // Ask Yvonne button opens her drop-down chat in the top bar; with no drop-down it goes to /AI.
+// LNP43c: the Subscribe box says what the chosen amount gets, as it changes.
 (() => {
   const here = new URL(window.location.href);
   if (here.searchParams.has("note")) {
@@ -13,7 +14,30 @@
       if (drop === null) return;
       e.preventDefault();
       drop.open = true;
-      drop.scrollIntoView({ block: "nearest" });
-      drop.querySelector<HTMLElement>("summary")?.focus();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      drop.querySelector<HTMLElement>("summary")?.focus({ preventScroll: true });
     });
+  const form = document.querySelector<HTMLFormElement>("form.support-sub-form");
+  const gets = form?.querySelector<HTMLElement>(".support-gets");
+  if (form === null || form === undefined || gets === null || gets === undefined) return;
+  const show = () => {
+    const what = form.querySelector<HTMLInputElement>("input[name=what]:checked")?.value ?? "space";
+    const box = form.querySelector<HTMLInputElement>("input[name=dollars]");
+    const dollars = Math.max(0, Math.floor(Number(box?.value ?? "0")));
+    if (dollars < 1) {
+      gets.textContent = "Pick at least $1 a month.";
+      return;
+    }
+    const gb = dollars * Number(gets.dataset["space"] ?? "1");
+    const credits = dollars * Number(gets.dataset["ai"] ?? "5000");
+    gets.textContent =
+      what === "ai"
+        ? `You get ${credits.toLocaleString("en-US")} more AI credits each month.`
+        : what === "donate"
+          ? `You give $${dollars} a month to support Needpedia. Thank you!`
+          : `You get ${gb} GB more server space each month.`;
+  };
+  form.addEventListener("input", show);
+  form.addEventListener("change", show);
+  show();
 })();

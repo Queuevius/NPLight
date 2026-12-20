@@ -185,6 +185,8 @@ const PICTURES = [
   "florence",
   "archive-button",
   "quick-button",
+  // The Support page's logo (LNP43c), put in the copy's files by Tony's update box.
+  "support-logo",
 ];
 
 // The How Tos page's entries, kept here because they are site content like the FAQs. The

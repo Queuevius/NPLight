@@ -446,6 +446,33 @@ export async function openTaskCounts(db: Database, ids: string[]): Promise<Map<s
   return out;
 }
 
+// Tasks anyone could pick up now, newest first, across every group (LNP43: Yvonne tells people
+// about them; Tony: "Yvonne being able to help with this is a very high value target").
+export async function openTasks(
+  db: Database,
+  most: number,
+): Promise<{ id: string; title: string; group: string; priority: string; hours: string }[]> {
+  const rows = await db.sql<
+    { id: string; title: string; group_id: string; priority: string; hours: string }[]
+  >`
+    select id, title, group_id, priority, hours::text as hours from task_cards_tasks
+    where status = 'Available Tasks' and assignee_id is null
+    order by case priority when 'Urgent' then 0 when 'Pressing' then 1 else 2 end, created_at desc
+    limit ${most}
+  `;
+  const names = await groupNames(
+    db,
+    rows.map((r) => r.group_id),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    group: names.get(r.group_id) ?? "",
+    priority: r.priority,
+    hours: r.hours,
+  }));
+}
+
 // The boxes for a new task, as the old Create New Task pop-up has them.
 function NewTaskForm(props: { groupId: string }) {
   return (
