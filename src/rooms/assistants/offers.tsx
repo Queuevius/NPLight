@@ -248,6 +248,15 @@ export { SubscriptionsCard, subscriptionsOf } from "./support.tsx";
 
 // How a tour the helper made shows in its answer: a Start button in place of this mark.
 const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
+// Taking someone to one page (LNP45b). Tony: "Yvonne can take users to pages, it should do that
+// for them instead of just passing them a link to a page on Needpedia." She writes
+// [[go: /address | words]]; a signed-in person gets a one-step tour (the page with her beside it
+// saying those words), a visitor a button that opens the page. Either shows Take me there.
+const GO_MARK = /\[\[go:\s*(\/[^\s|\]]{0,300})\s*(?:\|([^\]]*))?\]\]/;
+const GO_ALL = /\[\[go:[^\]]*\]\]/g;
+const GO_TOUR_MARK = /\[\[go-tour:([0-9a-z]{26})\]\]/;
+const GO_PAGE_MARK = /\[\[go-page:(\/[A-Za-z0-9_\-/?=&.%#+]{0,300})\]\]/;
+const GO_TITLE = "Taking you there";
 
 // AI calls being made right now, by holder and the name the browser gave the message, so Stop
 // can cut one off (LNP32b).
@@ -335,9 +344,22 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       "needpedia.org, the NP Light version (also called LNP). Lotte and Florence are your old",
       `names, not other helpers. ${who} You can't read their BCB's chats or their receptionist;`,
       "those are at needpedia.org/BCB.",
-    ].join(" ") + BOXES
+    ].join(" ") +
+    GO_HOW +
+    BOXES
   );
 }
+
+// Taking people to pages instead of giving them links (LNP45b). Tony: "Yvonne can take users to
+// pages, it should do that for them instead of just passing them a link to a page on Needpedia."
+const GO_HOW = [
+  "\n\nTaking people to pages (this wins over the boxes below for pages on this site): never give",
+  "someone the address of a page on needpedia.org to open. Take them there instead: add one line",
+  "[[go: /address | what to look at or do there, in a sentence or two]], with the page's own",
+  "address (like /users/sign_up, /AI/key, /posts/new or /posts/NUMBER). They get a Take me there",
+  "button, and signed-in people see you beside that page saying those words. One page a message;",
+  "for several pages in a row make a tour instead. Pages on other sites still go in boxes.",
+].join(" ");
 
 // How every AI here shows things (LNP42e), from Tony's all-people and terminal skill posts. Tony:
 // "I'd like all my AI to use the all people (and terminal skills post when necessary)."
@@ -1359,6 +1381,28 @@ function Chat(props: {
           <PostOffer title={p.title} body={p.body} />
         ),
       );
+    const go = GO_TOUR_MARK.exec(body);
+    if (go !== null)
+      return (
+        <>
+          <div class="chat-formatted">{formatted(body.replace(GO_TOUR_MARK, "").trim())}</div>
+          <form method="post" action={`/onboarding/tours/${go[1] ?? ""}/start`} target="_top">
+            <button class="button button-main" type="submit">
+              Take me there
+            </button>
+          </form>
+        </>
+      );
+    const page = GO_PAGE_MARK.exec(body);
+    if (page !== null && !(page[1] ?? "").startsWith("//"))
+      return (
+        <>
+          <div class="chat-formatted">{formatted(body.replace(GO_PAGE_MARK, "").trim())}</div>
+          <a class="button button-main" href={page[1] ?? "/"} target="_top">
+            Take me there
+          </a>
+        </>
+      );
     const m = START_MARK.exec(body);
     // LNP42e: Yvonne's answers get Copy boxes, headings and bold, like the BCB's.
     if (m === null) return <div class="chat-formatted">{formatted(body)}</div>;
@@ -2311,7 +2355,11 @@ export const room: Room = {
       const personId = event.actor.personId;
       if (personId === null) return;
       const d = event.data;
-      const said = `Step ${String(d["n"])} of ${String(d["total"])}: ${String(d["words"] ?? "")}`;
+      // A one-page trip (Take me there, LNP45b) says just its words.
+      const said =
+        d["total"] === 1
+          ? String(d["words"] ?? "")
+          : `Step ${String(d["n"])} of ${String(d["total"])}: ${String(d["words"] ?? "")}`;
       const h: Holder = { personId, visitorId: null, key: `p${personId}` };
       let thread = (await threadsOf(kit.db, h))[0];
       if (thread === undefined) {
@@ -3073,6 +3121,24 @@ export const room: Room = {
         });
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
+      // Take me there (LNP45b): only when no tour was made; one page a message.
+      const go = GO_MARK.exec(answer);
+      if (go !== null && again === null && made === null) {
+        const address = go[1] ?? "/";
+        const rest = answer.replace(GO_ALL, "").trim();
+        if (address.startsWith("//") || /[^A-Za-z0-9_\-/?=&.%#+]/.test(address)) answer = rest;
+        else if (h.personId === null) answer = `${rest}\n[[go-page:${address}]]`;
+        else {
+          const tourId = await makeTour(kit.db, {
+            title: GO_TITLE,
+            steps: [{ address, words: (go[2] ?? "").trim().slice(0, 1500) }],
+            listed: false,
+            personId: h.personId,
+            madeBy: "ai",
+          });
+          answer = `${rest}\n[[go-tour:${tourId}]]`;
+        }
+      } else answer = answer.replace(GO_ALL, "").trim();
       answer += await actOnMarks(kit, h, thread.id, marks, checked.text);
       // A teacher's space pays in dollars from its meter, not in credits (LNP30).
       if (teacher !== null && !free && own === null)

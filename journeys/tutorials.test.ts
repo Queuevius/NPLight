@@ -205,6 +205,24 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     page = await open(base, cid, to.replace("#end", ""));
     assert.ok(page.includes(`tours/${shared}/start`), "the saved tour is used again");
     assert.equal((await db.sql`select id from onboarding_tours`).length, before.length, "none new");
+
+    // Take me there (LNP45b): a page instead of a link, with the helper beside it; Close stays.
+    to = await send(base, bea, "/assistants/send", {
+      body: "It's on your key page. [[go: /groups | Pick a group here.]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, bea, to.replace("#end", ""));
+    const go = /action="\/onboarding\/tours\/([0-9a-z]{26})\/start" target="_top"/.exec(page);
+    assert.ok(go !== null && page.includes("Take me there"), "Take me there button");
+    assert.ok(!page.includes("[[go-tour"), "no mark left in the answer");
+    assert.equal(await send(base, bea, `/onboarding/tours/${go?.[1] ?? ""}/start`, {}), "/groups");
+    assert.ok((await open(base, bea, "/groups")).includes("tour-panel"), "her chat beside it");
+    page = await open(base, bea, "/assistants/chat?sidebar=false");
+    assert.ok(/<p>Pick a group here\.<\/p>|>Pick a group here\.</.test(page), "words said in it");
+    assert.equal(await send(base, bea, "/onboarding/tour/next", {}), "/groups", "Close stays");
+    assert.ok(!(await open(base, cid, "/tutorials")).includes("Taking you there"), "not listed");
   } finally {
     await db.close();
     await rig.stop();

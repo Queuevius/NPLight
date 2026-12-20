@@ -281,7 +281,7 @@ export function TourPanel(props: { step: OnTour; here: string }) {
         ) : null}
         <form method="post" action="/onboarding/tour/next">
           <button class="button button-main" type="submit">
-            {s.n < s.total ? "Next" : "Finish"}
+            {s.n < s.total ? "Next" : s.total === 1 ? "Close" : "Finish"}
           </button>
         </form>
         <form method="post" action="/onboarding/tour/end">
@@ -643,6 +643,8 @@ export const room: Room = {
       const to = now.n + by;
       if (to > now.total) {
         await kit.db.sql`delete from onboarding_on_tour where person_id = ${me}`;
+        // A one-page trip (LNP45b, Yvonne's Take me there) ends where they are.
+        if (now.total === 1) return c.redirect(local(now.address), 303);
         return c.redirect(`/tutorials?done=1`, 303);
       }
       await kit.db.sql`
