@@ -8,7 +8,8 @@
 //
 // The keys live only in the server's data folder, the file social-keys, one place a line:
 //   mastodon mastodon.social TOKEN       (the server's name, then an access token)
-//   bluesky NAME.bsky.social APP-PASSWORD (the handle, then an app password)
+//   bluesky NAME.bsky.social APP-PASSWORD (the handle or the account's email, then an app
+//                                          password)
 //   night facebook                        (waits for the night program; also instagram,
 //   night instagram                        linkedin)
 // Lines starting with # are skipped. The stand-in for tests never uses the network.
@@ -211,7 +212,7 @@ async function sendBluesky(b: Login, pieces: string[]): Promise<Sent> {
     parent = ref;
   }
   const rkey = (root?.uri ?? "").split("/").pop() ?? "";
-  return { ok: true, note: "", link: `https://bsky.app/profile/${b.handle}/post/${rkey}` };
+  return { ok: true, note: "", link: `https://bsky.app/profile/${did}/post/${rkey}` };
 }
 
 function realSocial(file: string): Social {

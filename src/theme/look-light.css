@@ -8152,6 +8152,8 @@ details.settings-card[open] > summary {
   flex: 1;
   min-inline-size: 0;
   margin: 0;
+  /* LNP47: a heading takes the site's dark heading color; on the dark card it must be light. */
+  color: var(--tkc-line);
   font-size: 0.95rem;
   letter-spacing: 0.02em;
   line-height: 1.25;
