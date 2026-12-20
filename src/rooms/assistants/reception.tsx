@@ -10,6 +10,7 @@ import type { Kit } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import type { AiMessage } from "../../core/adapters/offers.ts";
+import { safeForAi } from "../../core/adapters/offers.ts";
 import { SendBox, TextArea, Button, Hidden, STAMP } from "../../theme/offers.tsx";
 import { fediverseName, nameOf, personDetails } from "../accounts/offers.tsx";
 import { notifyPerson, howFor, setHow, type How } from "../notifications/offers.tsx";
@@ -592,7 +593,7 @@ async function readOne(
   if (!got.ok) return `It didn't load: ${got.why}`;
   const read = await docWords(readName(got.address, got.type), got.bytes);
   if ("problem" in read) return `It couldn't be read: ${read.problem}`;
-  return `From ${got.address}\n\n${read.words.slice(0, READ_MOST)}`;
+  return `From ${got.address}\n\n${safeForAi(read.words).slice(0, READ_MOST)}`;
 }
 
 // The receptionist's standing instructions (LNP39): shown and changed on the master admin AI

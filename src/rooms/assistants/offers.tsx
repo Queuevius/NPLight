@@ -12,6 +12,7 @@ import { visitorId, whoIs } from "../../core/auth/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import type { AiMessage, AiPicture, AiService } from "../../core/adapters/offers.ts";
+import { safeForAi } from "../../core/adapters/offers.ts";
 import { actorOf, allowed, levelOf, type Actor } from "../../core/permissions/offers.ts";
 import {
   BlockedWord,
@@ -2683,7 +2684,7 @@ export const room: Room = {
           docs.push({
             name: short(title?.[1] ?? got.address, 120),
             kind: `${LINK_KIND}, ${read.kind}`,
-            words: `From ${got.address}\n\n${read.words}`,
+            words: `From ${got.address}\n\n${safeForAi(read.words)}`,
             size: got.bytes.length,
           });
         }

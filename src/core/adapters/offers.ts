@@ -1032,6 +1032,8 @@ export function spaceAddress(home: string): string {
 
 // People's own servers (LNP42): the address and login checks rooms show before saving.
 export { hostOk, loginOk } from "./servers.ts";
+// Taking tricks aimed at AIs out of text they read from outside (LNP44c).
+export { INJECTION_NOTE, safeForAi, withoutInjections } from "./injection.ts";
 
 // Donating to Needpedia (LNP42f): PayPal (cards, debit and Apple Pay too) and the fiscal
 // sponsor's tax-deductible 501(c)(3) page. Tony gave both. Patreon too (LNP43).

@@ -10,6 +10,7 @@ import type { Kit, Reading, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
+import { safeForAi } from "../../core/adapters/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { writingSince } from "../posts/offers.tsx";
 import { messagesSince } from "../messages/offers.tsx";
@@ -447,7 +448,7 @@ async function checkOne(kit: Kit, item: Item): Promise<void> {
   const ask = async (level: "quick" | "deep"): Promise<Verdict> => {
     const r = await ai.reply({
       system: AI_RULES,
-      messages: [{ role: "user", text: `${WHERE[item.kind]}:\n\n${item.text}` }],
+      messages: [{ role: "user", text: `${WHERE[item.kind]}:\n\n${safeForAi(item.text)}` }],
       level,
     });
     const cost = Number(await stateOf(kit.db, "ai-cost")) || 0;
