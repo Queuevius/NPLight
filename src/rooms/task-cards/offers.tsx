@@ -6,7 +6,7 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
+import { Hidden, Icon } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
 import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
@@ -111,65 +111,6 @@ function priorityClass(priority: string): string {
 function placeOf(t: Task): string {
   return (
     [t.city, t.region, t.country, t.postal_code].filter((x) => x !== "").join(", ") || "Online"
-  );
-}
-
-function Person(props: { name: string }) {
-  return (
-    <span class="task-person">
-      <span class="task-face">
-        <Icon name="user" />
-      </span>
-      {props.name}
-    </span>
-  );
-}
-
-function Card(props: { t: Task; names: Map<string, string>; pictures: string[] }) {
-  const t = props.t;
-  return (
-    <a class="task-card" href={`#task-${t.id}`}>
-      <h5 class="task-title" title={t.title}>
-        {t.title}
-      </h5>
-      {props.pictures.length === 0 ? null : (
-        <div class="task-image-preview">
-          <img src={`/task-cards/picture/${props.pictures[0] ?? ""}`} alt={`${t.title} Image`} />
-          {props.pictures.length > 1 ? (
-            <span class="image-count">+{props.pictures.length - 1}</span>
-          ) : null}
-        </div>
-      )}
-      <div class="task-meta">
-        <span class={priorityClass(t.priority)}>{t.priority}</span>
-        <span class="hours-badge">{hoursText(t.hours)} hrs</span>
-      </div>
-      {t.check_back_date === null ? null : (
-        <div class="meta">
-          <Icon name="calendar" /> Est. Finish: {longDate(t.check_back_date, true)}
-        </div>
-      )}
-      <p class="task-description" title={t.description}>
-        {shortText(t.description, 100)}
-      </p>
-      <div class="task-footer">
-        <Person name={props.names.get(t.person_id) ?? "?"} />
-        {t.assignee_id === null ? null : (
-          <div class="meta">
-            <Person name={""} />
-            Assigned: {props.names.get(t.assignee_id) ?? "?"}
-          </div>
-        )}
-        {t.skills.length === 0 ? null : (
-          <div class="skills-preview">
-            {t.skills.slice(0, 2).map((s) => (
-              <span class="skill-pill">{s}</span>
-            ))}
-            {t.skills.length > 2 ? <span class="more-skills">+{t.skills.length - 2}</span> : null}
-          </div>
-        )}
-      </div>
-    </a>
   );
 }
 
@@ -418,6 +359,42 @@ async function viewOf(db: Database, t: Task, me: string | null, runs = false): P
   return { t, names, pictures: await picturesOf(db, t.id), comments, me, members, runs };
 }
 
+// Many tasks' views at once (LNP46), for the Tasks sections: one look-up each for comments,
+// pictures, members and names, instead of several per task.
+async function viewsOf(
+  db: Database,
+  tasks: Task[],
+  me: string | null,
+  runs = false,
+  members: string[] = [],
+): Promise<View[]> {
+  if (tasks.length === 0) return [];
+  const ids = tasks.map((t) => t.id);
+  const comments = await db.sql<(Comment & { task_id: string })[]>`
+    select id, task_id, person_id, body, at, edited_at from task_cards_comments
+    where task_id in ${db.sql(ids)} order by at, id
+  `;
+  const pictures = await db.sql<{ id: string; task_id: string }[]>`
+    select id, task_id from task_cards_pictures where task_id in ${db.sql(ids)} order by at, id
+  `;
+  const people = new Set<string>(members);
+  for (const t of tasks) {
+    people.add(t.person_id);
+    if (t.assignee_id !== null) people.add(t.assignee_id);
+  }
+  for (const c of comments) people.add(c.person_id);
+  const names = await namesFor(db, people);
+  return tasks.map((t) => ({
+    t,
+    names,
+    pictures: pictures.filter((p) => p.task_id === t.id).map((p) => p.id),
+    comments: comments.filter((c) => c.task_id === t.id),
+    me,
+    members,
+    runs,
+  }));
+}
+
 // A group's tasks in short, newest first, for its Overview, the Group List and its AI helper.
 export async function groupTasks(
   db: Database,
@@ -518,298 +495,64 @@ export async function openTasks(
   }));
 }
 
-// The boxes for a new task, as the old Create New Task pop-up has them.
-function NewTaskForm(props: { groupId: string }) {
-  return (
-    <form
-      class="task-form"
-      method="post"
-      action={`/task-cards/new/${props.groupId}`}
-      enctype="multipart/form-data"
-    >
-      <div class="field">
-        <label for="task-title">Task Title</label>
-        <input id="task-title" name="title" placeholder="Enter a clear, descriptive title" />
-      </div>
-      <div class="field">
-        <label for="task-description">Task Description</label>
-        <textarea
-          id="task-description"
-          name="description"
-          rows={4}
-          placeholder="Describe what needs to be done, provide context, and any specific requirements"
-        ></textarea>
-      </div>
-      <div class="task-two">
-        <div class="field">
-          <label for="task-priority">Priority Level</label>
-          <select id="task-priority" name="priority">
-            {PRIORITIES.map((p) => (
-              <option value={p} selected={p === "Casual"}>
-                {p}
-              </option>
-            ))}
-          </select>
-          <small class="meta">How urgent is this task?</small>
-        </div>
-        <div class="field">
-          <label for="task-hours">Estimated Hours</label>
-          <input
-            id="task-hours"
-            name="hours"
-            type="number"
-            step="0.1"
-            min="0.1"
-            max="999.99"
-            value="1.0"
-            placeholder="e.g., 1.5"
-          />
-          <small class="meta">Approximate time needed to complete</small>
-        </div>
-      </div>
-      <div class="field">
-        <label for="task-skills">Required Skills</label>
-        <input
-          id="task-skills"
-          name="skills"
-          placeholder="JavaScript, Ruby, UI/UX (comma separated)"
-        />
-        <small class="meta">Skills needed to complete this task</small>
-      </div>
-      <div class="field">
-        <label for="task-images">Task Images</label>
-        <input id="task-images" name="images" type="file" multiple accept="image/jpeg, image/png" />
-        <small class="meta">Upload relevant screenshots or images (optional)</small>
-      </div>
-      <div class="field">
-        <label for="task-date">Check Back Date (Est. Finish)</label>
-        <input id="task-date" name="check_back_date" type="date" />
-        <small class="meta">Optional: Estimated date to check back or when it might be done.</small>
-      </div>
-      <LocationField />
-      <div class="task-form-end">
-        <a class="button button-grey" href="#close">
-          Cancel
-        </a>
-        <button class="button button-main" type="submit">
-          Create Task
-        </button>
-      </div>
-      <MapScripts />
-    </form>
-  );
-}
-
-// The Location part of the old task form (tasks/_form): Map or Text, then the place.
-function LocationField(props: { t?: Task }) {
-  const t = props.t;
-  return (
-    <div class="field task-loc" data-mode="text">
-      <label>Location</label>
-      <div class="task-loc-pick">
-        <label class="button button-plain small">
-          <input
-            type="radio"
-            name="location_mode"
-            value="map"
-            onchange="this.closest('.task-loc').dataset.mode='map'"
-          />{" "}
-          Map
-        </label>
-        <label class="button button-plain small">
-          <input
-            type="radio"
-            name="location_mode"
-            value="text"
-            checked
-            onchange="this.closest('.task-loc').dataset.mode='text'"
-          />{" "}
-          Text
-        </label>
-      </div>
-      <div class="task-loc-map">
-        <Hidden name="lat" value={t === undefined || t.lat === null ? "" : String(t.lat)} />
-        <Hidden name="long" value={t === undefined || t.long === null ? "" : String(t.long)} />
-        <div
-          class="map-box map-box-task"
-          data-map="pick"
-          data-lookup={MAPS.lookup}
-          data-tiles={MAPS.tiles}
-          data-credit={MAPS.credit}
-        ></div>
-      </div>
-      <div class="task-two task-loc-text">
-        <input name="city" value={t?.city ?? ""} placeholder="City or Online" aria-label="City" />
-        <input
-          name="region"
-          value={t?.region ?? ""}
-          placeholder="State / Province / Region"
-          aria-label="Region"
-        />
-        <input name="country" value={t?.country ?? ""} placeholder="Country" aria-label="Country" />
-        <input
-          name="postal_code"
-          value={t?.postal_code ?? ""}
-          placeholder="Postal / Area Code"
-          aria-label="Postal code"
-        />
-      </div>
-    </div>
-  );
-}
-
-// The old Edit page's boxes (tasks/_form): every part of the task, the place in words.
-function EditForm(props: { t: Task; problem?: string }) {
-  const t = props.t;
-  const text = (name: string, label: string, value: string, placeholder: string) => (
-    <div class="field">
-      <label for={`task-${name}`}>{label}</label>
-      <input id={`task-${name}`} name={name} value={value} placeholder={placeholder} />
-    </div>
-  );
-  return (
-    <form
-      class="task-form"
-      method="post"
-      action={`/task-cards/${t.id}/edit`}
-      enctype="multipart/form-data"
-    >
-      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
-      {text("title", "Title", t.title, "Title")}
-      <div class="field">
-        <label for="task-images">Upload Images</label>
-        <input id="task-images" name="images" type="file" multiple accept="image/jpeg, image/png" />
-      </div>
-      {text(
-        "skills",
-        "Skills (comma separated)",
-        t.skills.join(", "),
-        "Enter skills like: JavaScript, Ruby, UI/UX",
-      )}
-      <div class="field">
-        <label for="task-status">Task Status</label>
-        <select id="task-status" name="status">
-          {STATUSES.map((s) => (
-            <option value={s} selected={s === t.status}>
-              {s}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div class="field">
-        <label for="task-priority">Priority</label>
-        <select id="task-priority" name="priority">
-          {PRIORITIES.map((p) => (
-            <option value={p} selected={p === t.priority}>
-              {p}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div class="field">
-        <label for="task-hours">Estimated Hours</label>
-        <input
-          id="task-hours"
-          name="hours"
-          type="number"
-          step="0.1"
-          min="0.1"
-          max="999.99"
-          value={hoursText(t.hours)}
-          placeholder="Enter hours (e.g., 1.5)"
-        />
-      </div>
-      <div class="field">
-        <label for="task-description">Description</label>
-        <textarea id="task-description" name="description" rows={5} placeholder="Task Description">
-          {t.description}
-        </textarea>
-      </div>
-      <div class="field">
-        <label for="task-date">Check Back Date (Est. Finish)</label>
-        <input
-          id="task-date"
-          name="check_back_date"
-          type="date"
-          value={t.check_back_date === null ? "" : t.check_back_date.toISOString().slice(0, 10)}
-        />
-        <small class="meta">Optional: Estimated date to check back or when it might be done.</small>
-      </div>
-      <LocationField t={t} />
-      <div class="task-form-end">
-        <button class="button button-main" type="submit">
-          Update Task
-        </button>
-      </div>
-      <MapScripts />
-    </form>
-  );
-}
-
 // The Tasks part of a group's page: a heading with Add New, then the three lists of cards and a
 // pop-up for each task. It starts open when the group has tasks.
+// A group's Tasks section (LNP46): the same look as the tasks on posts (Tony: "The old task
+// cards looked like shit too so feel free to redesign 'em"): one line each that opens, in three
+// folds with counts, Add a task at the end. Members take tasks on; the task's writer and those
+// who run the group can also give one to a member.
 export async function tasksSection(_c: Context, kit: Kit, actor: Actor, group: GroupInfo) {
   const tasks = await kit.db.sql<Task[]>`
-    select * from task_cards_tasks where group_id = ${group.id} order by created_at desc, id
+    select * from task_cards_tasks where group_id = ${group.id}
+    order by (status = 'Completed Tasks'), created_at desc, id
   `;
-  const runs = await runsGroup(kit.db, actor, group.id);
-  const views: View[] = [];
-  for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId, runs));
+  const runsIt = await runsGroup(kit.db, actor, group.id);
+  const members = await memberIdsOf(kit.db, group.id);
+  const views = await viewsOf(kit.db, tasks, actor.personId, runsIt, members);
+  const runs = (t: Task) => runsIt || (actor.personId !== null && actor.personId === t.person_id);
   const canAdd = actor.personId !== null && allowed(actor, "task-cards.create");
   const list = (status: string, title: string, open: boolean) => {
     const these = views.filter((v) => v.t.status === status);
     return (
-      <details class="task-list" open={open}>
+      <details class="task-list tk-kind" open={open && these.length > 0}>
         <summary>
           <h3>{title}</h3>
           <span class="task-count">{these.length}</span>
         </summary>
-        <div class="task-grid">
-          {these.map((v) => (
-            <Card t={v.t} names={v.names} pictures={v.pictures} />
-          ))}
-        </div>
+        {these.length === 0 ? (
+          <p class="meta">None.</p>
+        ) : (
+          these.map((v) => <TaskLine v={v} runs={runs(v.t)} inGroup={true} />)
+        )}
       </details>
     );
   };
   return (
-    <details class="card section group-section" id="tasks" open={tasks.length > 0}>
-      <summary class="task-head">
-        <h1 class="section-title">Tasks:</h1>
-        {canAdd ? (
-          <a class="button button-plain" href="#new-task">
-            Add New
-          </a>
-        ) : null}
+    <details class="card section group-section tk-section" id="tasks" open={tasks.length > 0}>
+      <summary>
+        <SectionTitle title="Tasks:" />
       </summary>
       <div class="section-body">
-        {list("Available Tasks", "Available Tasks", true)}
-        {list("Under Progress", "Under Progress", true)}
-        {list("Completed Tasks", "Completed Tasks", false)}
+        {tasks.length === 0 ? (
+          <p class="meta">No tasks yet. Tasks are small things people can do for this group.</p>
+        ) : (
+          <>
+            {list("Available Tasks", "Available", true)}
+            {list("Under Progress", "Under Progress", true)}
+            {list("Completed Tasks", "Completed", false)}
+          </>
+        )}
+        {canAdd ? (
+          <details class="tk-add" id="new-task">
+            <summary class="button button-plain small">Add a task</summary>
+            <PostTaskForm action={`/task-cards/new/${group.id}`} />
+          </details>
+        ) : actor.personId === null ? (
+          <p class="meta">
+            <a href="/accounts/sign-in">Sign in</a> to add a task.
+          </p>
+        ) : null}
       </div>
-      {views.map((v) => (
-        <Modal id={`task-${v.t.id}`} title={v.t.title}>
-          {actor.personId === v.t.person_id || runs ? (
-            <a class="button button-plain small task-edit" href={`/task-cards/${v.t.id}/edit`}>
-              <Icon name="pen" /> Edit
-            </a>
-          ) : null}
-          <Details {...v} />
-          <div class="task-form-end">
-            <a class="as-link" href="#close">
-              Close
-            </a>
-            <a class="button button-dark" href={`/task-cards/${v.t.id}`}>
-              View Details
-            </a>
-          </div>
-        </Modal>
-      ))}
-      {canAdd ? (
-        <Modal id="new-task" title="Create New Task">
-          <NewTaskForm groupId={group.id} />
-        </Modal>
-      ) : null}
     </details>
   );
 }
@@ -922,8 +665,17 @@ async function runsPostTask(db: Database, actor: Actor, t: Task): Promise<boolea
 }
 
 // The buttons on a post task for this person: take it on, let go, mark done, open again.
-function TaskButtons(props: { t: Task; me: string | null; runs: boolean }) {
+// On a group's task (LNP46), only its members take it on, and those who run it can also give it
+// to a member.
+function TaskButtons(props: {
+  t: Task;
+  me: string | null;
+  runs: boolean;
+  group?: { members: string[]; names: Map<string, string> } | undefined;
+}) {
   const t = props.t;
+  const g = props.group;
+  const canTake = g === undefined || (props.me !== null && g.members.includes(props.me));
   const base = `/task-cards/${t.id}`;
   const mine = props.me !== null && t.assignee_id === props.me;
   const done = t.status === "Completed Tasks";
@@ -942,7 +694,12 @@ function TaskButtons(props: { t: Task; me: string | null; runs: boolean }) {
     );
   return (
     <div class="tk-buttons">
-      {!done && t.assignee_id === null ? button("take", "I'll do this", "button-main") : null}
+      {!done && t.assignee_id === null && canTake
+        ? button("take", "I'll do this", "button-main")
+        : null}
+      {!done && t.assignee_id === null && !canTake ? (
+        <span class="meta">Join the group to take this on.</span>
+      ) : null}
       {!done && (mine || props.runs) ? button("finish", "Mark done", "button-main") : null}
       {!done && mine ? button("let-go", "Let it go") : null}
       {done && (mine || props.runs) ? button("reopen", "Open it again") : null}
@@ -954,12 +711,27 @@ function TaskButtons(props: { t: Task; me: string | null; runs: boolean }) {
       <a class="button button-plain small" href={base}>
         Its page and comments
       </a>
+      {g !== undefined && props.runs && !done ? (
+        <form class="tk-give" method="post" action={`${base}/assign`}>
+          <select name="assignee" aria-label="Give it to">
+            <option value="">Nobody</option>
+            {g.members.map((m) => (
+              <option value={m} selected={t.assignee_id === m}>
+                {g.names.get(m) ?? "?"}
+              </option>
+            ))}
+          </select>
+          <button class="button button-plain small" type="submit">
+            Give it to them
+          </button>
+        </form>
+      ) : null}
     </div>
   );
 }
 
 // One task on a post: a line with its state, which opens to show the rest.
-function TaskLine(props: { v: View; runs: boolean }) {
+function TaskLine(props: { v: View; runs: boolean; inGroup?: boolean }) {
   const t = props.v.t;
   const state = stateOf(t, props.v.names);
   const place = placeWords(t);
@@ -1003,7 +775,23 @@ function TaskLine(props: { v: View; runs: boolean }) {
             ))}
           </div>
         )}
-        <TaskButtons t={t} me={props.v.me} runs={props.runs} />
+        {props.v.pictures.length === 0 ? null : (
+          <div class="tk-pictures">
+            {props.v.pictures.slice(0, 4).map((id) => (
+              <a href={`/task-cards/${t.id}`}>
+                <img src={`/task-cards/picture/${id}`} alt={t.title} loading="lazy" />
+              </a>
+            ))}
+          </div>
+        )}
+        <TaskButtons
+          t={t}
+          me={props.v.me}
+          runs={props.runs}
+          group={
+            props.inGroup === true ? { members: props.v.members, names: props.v.names } : undefined
+          }
+        />
       </div>
     </details>
   );
@@ -1149,8 +937,7 @@ export async function postTasksSection(
     select * from task_cards_tasks where post_id = ${post.id}
     order by (status = 'Completed Tasks'), created_at, id
   `;
-  const views: View[] = [];
-  for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId));
+  const views = await viewsOf(kit.db, tasks, actor.personId);
   const runs = (t: Task) =>
     actor.personId !== null && (actor.personId === t.person_id || actor.personId === post.ownerId);
   const list = (status: string, title: string, open: boolean) => {
@@ -1495,25 +1282,31 @@ export const room: Room = {
       return c.redirect(`${back}#task-${id}`, 303);
     });
 
-    // Taking a post task on, letting it go, marking it done, opening it again (LNP45c).
+    // Taking a task on, letting it go, marking it done, opening it again (LNP45c for posts;
+    // LNP46 for groups, where only members take tasks on and its runners finish or reopen).
     const turn = (to: string, how: (t: Task, actor: Actor, me: string) => Promise<boolean>) =>
       router.post(`/:id/${to}`, async (c) => {
         const t = await taskById(kit.db, c.req.param("id"));
-        if (t === null || t.post_id === null) return c.notFound();
+        if (t === null) return c.notFound();
         const actor = await actorOf(kit.db, c);
         if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
         const ok = await how(t, actor, actor.personId);
-        const no = "Only the task's writer, the post's writer or whoever is on it can do that.";
+        const no =
+          t.group_id === null
+            ? "Only the task's writer, the post's writer or whoever is on it can do that."
+            : "Only the group's members can take tasks on; its runners and whoever is on it move them.";
         return c.redirect(await homeOf(t, ok ? undefined : no, t.id), 303);
       });
-    turn("take", async (t, _a, me) => setState(kit.db, t, "taken", me, false));
+    const runsTask = async (t: Task, a: Actor) =>
+      t.group_id === null ? runsPostTask(kit.db, a, t) : mayRun(kit.db, a, t);
+    const member = async (t: Task, me: string) =>
+      t.group_id === null || (await memberIdsOf(kit.db, t.group_id)).includes(me);
+    turn("take", async (t, _a, me) =>
+      (await member(t, me)) ? setState(kit.db, t, "taken", me, false) : false,
+    );
     turn("let-go", async (t, _a, me) => setState(kit.db, t, "open", me, false));
-    turn("finish", async (t, a, me) =>
-      setState(kit.db, t, "done", me, await runsPostTask(kit.db, a, t)),
-    );
-    turn("reopen", async (t, a, me) =>
-      setState(kit.db, t, "open", me, await runsPostTask(kit.db, a, t)),
-    );
+    turn("finish", async (t, a, me) => setState(kit.db, t, "done", me, await runsTask(t, a)));
+    turn("reopen", async (t, a, me) => setState(kit.db, t, "open", me, await runsTask(t, a)));
 
     router.post("/new/:groupId", async (c) => {
       const groupId = c.req.param("groupId");
@@ -1525,7 +1318,8 @@ export const room: Room = {
       const f = await readFields(kit, form);
       if (typeof f === "string") return c.redirect(toGroup(groupId, f), 303);
       const id = newId();
-      const at = placeFields(form);
+      // The new form says the place in one box (place, pin); the old /tasks/new page in several.
+      const at = "place" in form ? postPlace(form) : placeFields(form);
       await kit.db.sql`
         insert into task_cards_tasks
           (id, group_id, person_id, title, description, skills, priority, hours, check_back_date,
@@ -1535,11 +1329,11 @@ export const room: Room = {
           ${at.postal}, ${at.lat}, ${at.long})
       `;
       await addPictures(id, form);
-      return c.redirect(toGroup(groupId, "Task was successfully created."), 303);
+      return c.redirect(toGroup(groupId, "Task was successfully created.", id), 303);
     });
 
     // The old New task page (tasks/new, at /tasks/new?group= the group's old number or this
-    // copy's ID): New task and the same boxes as the group page's Create New Task pop-up.
+    // copy's ID): New task and the same boxes as the group page's Add a task (LNP46).
     router.get("/new", async (c) => {
       const raw = (c.req.query("group") ?? "").trim().slice(0, 40);
       const groupId = /^\d+$/.test(raw) ? oldSiteId("group", raw) : raw;
@@ -1550,7 +1344,7 @@ export const room: Room = {
       const body = (
         <div class="card task-new-page">
           <h1 class="center">New task</h1>
-          <NewTaskForm groupId={groupId} />
+          <PostTaskForm action={`/task-cards/new/${groupId}`} />
         </div>
       );
       return screen(c, kit, "New task", body, { bare: true });
@@ -1597,11 +1391,7 @@ export const room: Room = {
       const body = (
         <div class="card task-edit-page">
           <h1 class="center">Edit</h1>
-          {t.group_id === null ? (
-            <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} />
-          ) : (
-            <EditForm t={t} />
-          )}
+          <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} />
           <form
             method="post"
             action={`/task-cards/${t.id}/delete`}
@@ -1628,16 +1418,12 @@ export const room: Room = {
           c,
           kit,
           "Edit",
-          t.group_id === null ? (
-            <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} problem={f} />
-          ) : (
-            <EditForm t={t} problem={f} />
-          ),
+          <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} problem={f} />,
         );
       const status = (STATUSES as readonly string[]).includes(text(form, "status"))
         ? text(form, "status")
         : t.status;
-      const at = t.group_id === null ? postPlace(form) : placeFields(form);
+      const at = "place" in form || t.group_id === null ? postPlace(form) : placeFields(form);
       await kit.db.sql`
         update task_cards_tasks set title = ${f.title}, description = ${f.description},
           skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},

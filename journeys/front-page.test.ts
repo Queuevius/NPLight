@@ -93,7 +93,7 @@ test("the front page and the New task page work like the old site's", async () =
     page = await open(base, ada, `/tasks/new?group=${gid}`);
     assert.match(page, />New task</);
     assert.match(page, new RegExp(`action="/task-cards/new/${gid}"`));
-    assert.match(page, /Task Title/);
+    assert.match(page, /What(&#39;|')s the task\?/);
     const r = await fetch(`${base}/tasks/new?group=${gid}`, { redirect: "manual" });
     assert.match(r.headers.get("location") ?? "", /^\/accounts\/sign-in(\?|$)/);
     const none = await fetch(`${base}/tasks/new?group=999`, { headers: { cookie: cookie(ada) } });

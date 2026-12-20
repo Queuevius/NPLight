@@ -3520,13 +3520,7 @@ form.inline {
   font-weight: 500;
 }
 
-/* A group's tasks, as the old site's task cards and task pop-up. */
-.task-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
+/* Tasks: the fold lists, the task's own page and its pills. */
 .task-list {
   margin-block-end: var(--space-4);
 }
@@ -3559,60 +3553,7 @@ form.inline {
   font-weight: 700;
 }
 
-.task-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
-  gap: var(--space-3);
-  padding-block-start: var(--space-3);
-}
-
-.task-card {
-  display: block;
-  padding: var(--space-3);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  background: var(--color-card);
-  color: var(--color-text);
-  text-decoration: none;
-  box-shadow: 0 2px 4px rgb(0 0 0 / 5%);
-}
-
-.task-card:hover {
-  text-decoration: none;
-  box-shadow: var(--shadow-menu);
-}
-
-.task-title {
-  margin: 0 0 var(--space-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 1.1rem;
-}
-
-.task-image-preview {
-  position: relative;
-  margin-block-end: var(--space-2);
-}
-
-.task-image-preview img {
-  inline-size: 100%;
-  border-radius: var(--round);
-}
-
-.image-count {
-  position: absolute;
-  inset-block-end: var(--space-1);
-  inset-inline-end: var(--space-1);
-  padding: 0 var(--space-1);
-  border-radius: var(--round);
-  background: var(--color-overlay);
-  color: var(--color-accent-text);
-}
-
-.task-meta,
-.task-row,
-.task-form-end {
+.task-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -3620,16 +3561,10 @@ form.inline {
   margin-block-end: var(--space-2);
 }
 
-.task-form-end {
-  justify-content: flex-end;
-  margin-block-start: var(--space-3);
-}
-
 .priority-pill,
 .hours-badge,
 .skill-pill,
-.status-pill,
-.more-skills {
+.status-pill {
   display: inline-block;
   padding: 0.15em 0.6em;
   border-radius: 1em;
@@ -3653,29 +3588,10 @@ form.inline {
 
 .hours-badge,
 .skill-pill,
-.status-pill,
-.more-skills {
+.status-pill {
   background: var(--color-page);
   color: var(--color-text);
   border: 1px solid var(--color-line);
-}
-
-.task-description {
-  margin-block: var(--space-2);
-  color: var(--color-muted);
-}
-
-.task-footer {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--text-small);
-}
-
-.task-person {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
 }
 
 .task-face {
@@ -3727,10 +3643,6 @@ form.inline {
 .task-comment {
   margin-block-end: var(--space-2);
   padding: var(--space-3);
-}
-
-.task-edit {
-  float: inline-end;
 }
 
 .task-two {
@@ -8200,6 +8112,34 @@ details.settings-card[open] > summary {
 
 .tk-buttons form {
   margin: 0;
+}
+
+/* A group task: give it to a member (its writer and the group's runners). */
+.tk-give {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tk-give select {
+  inline-size: auto;
+  max-inline-size: 12rem;
+}
+
+/* A task's pictures, small, each opening its page. */
+.tk-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tk-pictures img {
+  block-size: 4rem;
+  inline-size: auto;
+  max-inline-size: 6rem;
+  object-fit: cover;
+  border-radius: 0.3rem;
 }
 
 .tk-add {

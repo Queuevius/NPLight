@@ -212,18 +212,13 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     assert.ok(talkOf(page).includes("First topic, edited"), "older ones on page 2");
     to = await send(base, cy, `/topics/${gid}/${tid}/delete`, {});
     assert.equal(noteOf(to.replace("#topics", "")), "Topic successfully deleted.");
-    // Tasks: a new task lands under Available Tasks as a card; its pop-up shows the details;
-    // a member moves it along, its writer gives it to a member, people comment.
+    // Tasks (LNP46, the post tasks' look): a new task lands under Available as a line that
+    // opens; members take it on, its writer gives it to a member, people comment.
     page = await open(base, cy, groupAt);
-    assert.ok(page.includes('href="#new-task"') && page.includes("Create New Task"), "Add New");
-    // The pop-up has the old form's Location part: Map or Text, then City, Region and so on.
-    assert.ok(
-      page.includes('placeholder="City or Online"') && page.includes('placeholder="Country"'),
-      "Location in the Create New Task pop-up",
-    );
+    assert.ok(page.includes('id="new-task"') && page.includes("Add a task"), "Add a task");
+    assert.ok(page.includes('placeholder="A city, an address, or Online"'), "place in words");
     to = await send(base, cy, `/task-cards/new/${gid}`, {
-      city: "Portland",
-      region: "Oregon",
+      place: "Portland, Oregon",
       title: "Pick up trash",
       description: "Along the east bank",
       priority: "Pressing",
@@ -231,19 +226,22 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
       skills: "Walking, Bags, Gloves",
       check_back_date: "2026-12-20",
     });
-    assert.equal(noteOf(to.replace("#tasks", "")), "Task was successfully created.");
+    assert.equal(noteOf(to.split("#")[0] ?? ""), "Task was successfully created.");
+    const task = /#task-([0-9a-z]{26})$/.exec(to)?.[1] ?? "";
+    assert.ok(task !== "", "back to the new task");
     page = await open(base, ada, groupAt);
-    const task = /href="#task-([0-9a-z]{26})"/.exec(page)?.[1] ?? "";
-    assert.ok(task !== "", "card links to its pop-up");
-    assert.ok(page.includes('id="tasks" open') && page.includes("2.5 hrs"), "card");
+    assert.ok(page.includes('id="tasks" open') && page.includes(`id="task-${task}"`), "a line");
     assert.ok(
-      page.includes("Est. Finish: Dec 20, 2026") && page.includes("+1</span>"),
-      "card details",
+      page.includes("About 2.5 hours, checkback Dec 20, 2026") &&
+        page.includes("Open: needs someone") &&
+        page.includes("Portland, Oregon"),
+      "line details",
     );
-    assert.ok(
-      page.includes("Currently assigned to") === false && page.includes("Not assigned."),
-      "pop-up",
-    );
+    // Bea isn't a member: no I'll do this for her, and the server says no too.
+    page = await open(base, bea, groupAt);
+    assert.ok(page.includes("Join the group to take this on."), "members take tasks on");
+    to = await send(base, bea, `/task-cards/${task}/take`, {});
+    assert.match(noteOf(to.split("#")[0] ?? ""), /Only the group's members can take/);
     to = await send(base, ada, `/task-cards/${task}/status`, { status: "Under Progress" });
     assert.equal(to, `${groupAt}?note=Task%20was%20successfully%20updated.#task-${task}`);
     to = await send(base, bea, `/task-cards/${task}/status`, { status: "Completed Tasks" });
@@ -253,10 +251,8 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     await send(base, cy, `/task-cards/${task}/assign`, { assignee: aid });
     await send(base, bea, `/task-cards/${task}/assign`, { assignee: "" });
     page = await open(base, ada, groupAt);
-    assert.ok(
-      page.includes("Currently assigned to: <strong>ada</strong>"),
-      "assigned by its writer; others can't change it",
-    );
+    assert.ok(page.includes("ada is on it"), "given by its writer; others can't change it");
+    assert.ok(page.includes(`action="/task-cards/${task}/finish"`), "ada can mark it done");
     // The group's owner runs its tasks too, as its admins do.
     assert.ok(page.includes(`href="/task-cards/${task}/edit"`), "owner sees Edit");
     await send(base, ada, `/task-cards/${task}/comment`, { body: "On it" });
@@ -264,14 +260,15 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     assert.ok(page.includes("Back to Group") && page.includes("Posted by ada"), "details page");
     assert.ok(page.includes("Portland, Oregon"), "the place typed on the new task");
     page = await open(base, cy, `/task-cards/${task}/edit`);
-    assert.ok(page.includes("Update Task") && page.includes("Destroy"), "edit page");
-    assert.ok(page.includes('data-map="pick"') && page.includes('value="map"'), "Map or Text");
+    assert.ok(page.includes("Save task") && page.includes("Destroy"), "edit page");
+    assert.ok(page.includes('data-map="pick"') && page.includes('name="pin"'), "words or a pin");
     to = await send(base, cy, `/task-cards/${task}/edit`, {
       title: "Pick up more trash",
       hours: "3",
       priority: "Urgent",
       status: "Completed Tasks",
-      city: "Portland",
+      place: "Portland",
+      pin: "yes",
       lat: "45.5122",
       long: "-122.6587",
     });
