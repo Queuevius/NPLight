@@ -1090,7 +1090,10 @@ export const room: Room = {
             </form>
           </details>
           <LookCard look={await lookOf(kit.db, me)} />
-          <SubscriptionsCard subs={await subscriptionsOf(kit.db, me)} />
+          <SubscriptionsCard
+            subs={await subscriptionsOf(kit.db, me)}
+            payReady={kit.payments.ready}
+          />
           <details class="card settings-card" id="group-symposiums">
             <summary>
               <h2>Group Symposiums</h2>

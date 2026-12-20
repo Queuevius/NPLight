@@ -15,6 +15,8 @@ export type Settings = {
   mailKey: string;
   // The texting service's key (see textsFor in the adapters); empty for no texts.
   textKey: string;
+  // PayPal's app keys for monthly payments (see paymentsFor in the adapters); empty for none.
+  payKey: string;
   // The AI model asked through OpenRouter; empty for the usual one.
   aiModel: string;
   testRig: boolean;
@@ -47,6 +49,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     aiKey: (env["NP_AI_KEY"] ?? "").trim(),
     mailKey: (env["NP_MAIL_KEY"] ?? "").trim(),
     textKey: (env["NP_TEXT_KEY"] ?? "").trim(),
+    payKey: (env["NP_PAY_KEY"] ?? "").trim(),
     aiModel: env["NP_AI_MODEL"] ?? "",
     testRig: env["NP_TEST_RIG"] === "1",
     chatbotUrl: env["NP_CHATBOT_URL"] ?? "",

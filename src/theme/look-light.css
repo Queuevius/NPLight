@@ -7858,6 +7858,38 @@ details.settings-card[open] > summary {
   margin: 0;
 }
 
+/* LNP44: a subscription waiting for payment, and PayPal's own button. */
+.support-chip-asked {
+  background: #fdf1dc;
+  color: #8a5a00;
+}
+
+.support-paybox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-block: 0.6rem;
+  padding: 0.9rem 1rem;
+  border: 2px solid #f5c04a;
+  border-radius: 12px;
+  background: #fffaf0;
+}
+
+.support-paybox h3,
+.support-paybox p {
+  margin: 0;
+}
+
+#paypal-subscribe {
+  width: 100%;
+  max-width: 22rem;
+  min-height: 3rem;
+}
+
+.support-pay-wait:empty {
+  display: none;
+}
+
 .support-accept-label {
   margin-inline-end: 0.2rem;
   font-size: 0.75rem;

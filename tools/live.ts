@@ -103,6 +103,17 @@ if (textKey === "" && existsSync(resolve(folder, "text-key"))) {
   }
 }
 
+// PayPal's app keys for monthly payments (LNP44): NP_PAY_KEY, or the file paypal-key in the data
+// folder (CLIENT_ID:SECRET). Only copy A takes payments.
+let payKey = process.env["NP_PAY_KEY"] ?? "";
+if (payKey === "" && existsSync(resolve(folder, "paypal-key"))) {
+  try {
+    payKey = readFileSync(resolve(folder, "paypal-key"), "utf8").trim();
+  } catch {
+    console.log("The paypal-key file could not be read; copy A runs without payments.");
+  }
+}
+
 // The AI key: NP_AI_KEY, or the file ai-key in the data folder (kept out of GitHub).
 let aiKey = process.env["NP_AI_KEY"] ?? "";
 if (aiKey === "" && existsSync(resolve(folder, "ai-key"))) {
@@ -149,6 +160,7 @@ for (const c of COPIES) {
       NP_AI_KEY: aiKey,
       NP_MAIL_KEY: c.name === "a" ? mailKey : "",
       NP_TEXT_KEY: c.name === "a" ? textKey : "",
+      NP_PAY_KEY: c.name === "a" ? payKey : "",
       NP_FORWARD_HOSTS: forward,
     },
     stdio: ["ignore", "inherit", "inherit"],

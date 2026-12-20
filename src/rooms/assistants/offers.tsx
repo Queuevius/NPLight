@@ -164,10 +164,14 @@ import {
   SUPPORT_ADDRESS,
   SupportPage,
   actOnSubscribe,
+  checkPayments,
+  payStartOf,
   stopSubscription,
+  subscriptionPaid,
   subscriptionsOf,
   supportAsked,
   supportHow,
+  type GiveCredits,
 } from "./support.tsx";
 import {
   OWN_KEY_ADDRESS,
@@ -214,8 +218,7 @@ import {
   RECEPTION_DAILY,
 } from "./reception.tsx";
 import {
-  SPACE_BYTES,
-  SPACE_MB,
+  spaceLimitMb,
   SPACE_MORE,
   SpaceCard,
   dropSpace,
@@ -2291,6 +2294,15 @@ export const room: Room = {
   key: "assistants",
   mount(router, kit) {
     mountLeapfrog(router, kit);
+    // Monthly payments (LNP44): AI credits a paid subscription adds, and PayPal asked about
+    // subscriptions every few minutes (only those due are looked up).
+    const giveCredits: GiveCredits = async (personId, credits) => {
+      const key = `p${personId}`;
+      await creditsOf(kit.db, { personId, visitorId: null, key });
+      await kit.db.sql`
+        update assistants_credits set credits = credits + ${credits} where holder = ${key}`;
+    };
+    kit.every(5 * 60 * 1000, () => checkPayments(kit, giveCredits));
     // A tour step: the helper says its words in the person's newest chat (a new one if none),
     // so the tour carries on in the same chat window as always.
     kit.events.on("onboarding.tour-step", async (event) => {
@@ -3286,7 +3298,18 @@ export const room: Room = {
       const email = me === null ? "" : ((await kit.auth.emailOfPerson(me)) ?? "");
       const note = (c.req.query("note") ?? "").slice(0, 300);
       const subs = me === null ? [] : await subscriptionsOf(kit.db, me);
-      const body = <SupportPage signedIn={me !== null} email={email} note={note} subs={subs} />;
+      const payId = (c.req.query("pay") ?? "").slice(0, 40);
+      const pay = me === null || payId === "" ? null : await payStartOf(kit, me, payId);
+      const body = (
+        <SupportPage
+          signedIn={me !== null}
+          email={email}
+          note={note}
+          subs={subs}
+          pay={pay}
+          payReady={kit.payments.ready}
+        />
+      );
       return screen(c, kit, "Support Needpedia", body);
     });
     router.post("/support", async (c) => {
@@ -3308,7 +3331,22 @@ export const room: Room = {
         },
       );
       const to = text(form, "kind") === "subscribe" ? "#subscribe" : "#tell-us";
-      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}${to}`, 303);
+      const pay = said.payId === "" ? "" : `&pay=${said.payId}`;
+      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said.said)}${pay}${to}`, 303);
+    });
+    // PayPal's button finished (LNP44): the person approved, so it's checked with PayPal.
+    router.post("/support/paid", async (c) => {
+      const me = whoIs(c)?.personId ?? null;
+      if (me === null) return c.redirect("/accounts/sign-in", 302);
+      const form = await c.req.parseBody();
+      const said = await subscriptionPaid(
+        kit,
+        me,
+        text(form, "id"),
+        text(form, "paypal_id").trim(),
+        giveCredits,
+      );
+      return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}#subscribe`, 303);
     });
     // Stopping a subscription (LNP43c), from the Support page or Settings.
     router.post("/support/stop", async (c) => {
@@ -3452,6 +3490,7 @@ export const room: Room = {
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const space = await spaceOf(kit, me);
       const files = await spaceFiles(kit.db, me);
+      const limitMb = await spaceLimitMb(kit.db, me);
       const link = (name: string) => `${space ?? ""}${name === "index.html" ? "" : name}`;
       const note = (c.req.query("note") ?? "").slice(0, 200);
       const body = (
@@ -3471,8 +3510,8 @@ export const room: Room = {
             </p>
           )}
           <p class="bcb-space-used">
-            Used {sizeText(used(files))} of {SPACE_MB} MB (
-            {Math.min(100, Math.round((used(files) / SPACE_BYTES) * 100))}
+            Used {sizeText(used(files))} of {limitMb} MB (
+            {Math.min(100, Math.round((used(files) / (limitMb * 1024 * 1024)) * 100))}
             %). {SPACE_MORE}
           </p>
           {files.length === 0 ? (

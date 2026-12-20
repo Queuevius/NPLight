@@ -2,6 +2,59 @@
 // reload doesn't show it again (Tony: "when I reloaded the page the message stayed"). The
 // Ask Yvonne button opens her drop-down chat in the top bar; with no drop-down it goes to /AI.
 // LNP43c: the Subscribe box says what the chosen amount gets, as it changes.
+// LNP44: PayPal's own button for a subscription waiting to be paid. PayPal's script loads only
+// here, only then; once the person approves, PayPal's subscription ID is sent back to us.
+type PayPalButtons = {
+  Buttons(o: Record<string, unknown>): { render(el: HTMLElement): Promise<void> };
+};
+(() => {
+  const box = document.querySelector<HTMLElement>("#paypal-subscribe");
+  const wait = document.querySelector<HTMLElement>(".support-pay-wait");
+  const sent = document.querySelector<HTMLFormElement>("#support-paid-form");
+  if (box === null || sent === null) return;
+  const say = (words: string) => {
+    if (wait !== null) wait.textContent = words;
+  };
+  const script = document.createElement("script");
+  script.src = box.dataset["script"] ?? "";
+  script.dataset["namespace"] = "paypalNeedpedia";
+  script.addEventListener("error", () =>
+    say("PayPal's button didn't load. Please reload the page."),
+  );
+  script.addEventListener("load", () => {
+    const pp = (window as unknown as { paypalNeedpedia?: PayPalButtons }).paypalNeedpedia;
+    if (pp === undefined) {
+      say("PayPal's button didn't load. Please reload the page.");
+      return;
+    }
+    pp.Buttons({
+      style: { shape: "pill", color: "gold", layout: "vertical", label: "subscribe" },
+      createSubscription: (
+        _d: unknown,
+        actions: { subscription: { create(o: unknown): unknown } },
+      ) =>
+        actions.subscription.create({
+          plan_id: box.dataset["plan"] ?? "",
+          quantity: box.dataset["quantity"] ?? "1",
+          custom_id: box.dataset["ours"] ?? "",
+        }),
+      onApprove: (data: { subscriptionID?: string }) => {
+        const field = sent.querySelector<HTMLInputElement>("input[name=paypal_id]");
+        if (field === null) return;
+        field.value = data.subscriptionID ?? "";
+        say("Thank you! Finishing up.");
+        sent.submit();
+      },
+      onCancel: () => say("Not started. Press the button again whenever you like."),
+      onError: () => say("PayPal had a problem. Please try again, or write to Info@Needpedia.org."),
+    })
+      .render(box)
+      .then(() => say(""))
+      .catch(() => say("PayPal's button didn't load. Please reload the page."));
+  });
+  document.head.appendChild(script);
+  box.scrollIntoView({ block: "center" });
+})();
 (() => {
   const here = new URL(window.location.href);
   if (here.searchParams.has("note")) {

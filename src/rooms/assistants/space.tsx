@@ -11,6 +11,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { spaceAddress } from "../../core/adapters/offers.ts";
 import { fediverseName, personByFediverseName } from "../accounts/offers.tsx";
+import { subscribedGb } from "./support.tsx";
 
 // How much room: each person, one file, how many files, and everyone together (so the disk
 // never fills up).
@@ -21,6 +22,12 @@ export const SPACE_FILES = 500;
 export const SPACE_ALL_BYTES = 5 * 1024 * 1024 * 1024;
 export const SPACE_CONTACT = "Info@Needpedia.org";
 export const SPACE_MORE = `Need more room? Contact Tony at ${SPACE_CONTACT}.`;
+
+// A person's space limit in MB: the usual 100 MB plus what their active server space
+// subscriptions add (LNP44). Everyone's spaces together get the same added.
+export async function spaceLimitMb(db: Database, personId: string): Promise<number> {
+  return SPACE_MB + (await subscribedGb(db, personId)) * 1024;
+}
 
 // The kinds of file a space holds, by the end of the name.
 export const SPACE_TYPES: Record<string, string> = {
@@ -87,18 +94,20 @@ export async function saveSpaceFile(
   if (old === undefined && files.length >= SPACE_FILES)
     return `the space holds ${SPACE_FILES} files at most`;
   const mine = used(files) - (old?.bytes ?? 0) + bytes.length;
-  if (mine > SPACE_BYTES) {
+  const limitMb = await spaceLimitMb(kit.db, personId);
+  if (mine > limitMb * 1024 * 1024) {
     await tellTony(
       kit,
       personId,
-      `A person's space is full (${SPACE_MB} MB); they may ask for more.`,
+      `A person's space is full (${limitMb} MB); they may ask for more.`,
     );
-    return `the space would be over ${SPACE_MB} MB`;
+    return `the space would be over ${limitMb} MB`;
   }
   const everyone = await kit.db.sql<{ n: string }[]>`
     select coalesce(sum(bytes), 0)::text as n from assistants_space_files`;
   const all = Number(everyone[0]?.n ?? "0") - (old?.bytes ?? 0) + bytes.length;
-  if (all > SPACE_ALL_BYTES) {
+  const bought = (await subscribedGb(kit.db, null)) * 1024 * 1024 * 1024;
+  if (all > SPACE_ALL_BYTES + bought) {
     await tellTony(kit, personId, "All people's spaces together are full (5 GB).");
     return "the server's spaces are full for now";
   }
@@ -501,7 +510,7 @@ export async function spaceHow(kit: Kit, personId: string): Promise<string> {
   return [
     "",
     "",
-    `Their own web space: ${space} (${sizeText(used(files))} of ${SPACE_MB} MB used).`,
+    `Their own web space: ${space} (${sizeText(used(files))} of ${await spaceLimitMb(kit.db, personId)} MB used).`,
     "- When they ask you to make a page, game, tool or file they can open or share, write the",
     "  whole file between a line [[file: NAME]] and a line [[/file]], NAME like index.html,",
     "  game.js or notes.txt (small letters, numbers and dashes, ending in .html, .css, .js,",

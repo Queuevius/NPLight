@@ -3,7 +3,9 @@
 // each one alerts Tony (a phone alert); a few an hour at most. LNP43: Patreon, the company marks,
 // and what a subscription is for; LNP43c: picking what and how much, listed in Settings, stopping
 // one, Yvonne adding them and knowing the open tasks. Also: Yvonne's answers show code
-// in a box with a Copy button, and running out of credits offers subscribing.
+// in a box with a Copy button, and running out of credits offers subscribing. LNP44: paying
+// through PayPal (a stand-in on the rig): the button box, checking the subscription, credits and
+// space it adds, and stopping it cancels at PayPal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -112,8 +114,11 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
         dollars: "3",
       }),
     );
-    assert.match(page, /Your subscription is listed below/);
+    assert.match(page, /Almost done: press the PayPal button below to start it/);
     assert.match(page, /\$3 a month<\/strong>/);
+    assert.match(page, /id="paypal-subscribe"[^>]*data-plan="P-STANDIN"/);
+    assert.match(page, /data-quantity="3"/);
+    assert.match(page, /Not paid yet/);
     assert.match(page, /your server space limit raised by 3 GB/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
@@ -124,8 +129,36 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     page = await open(base, ann, "/Settings");
     assert.match(page, /Your Subscriptions/);
     assert.match(page, /your server space limit raised by 3 GB/);
-    // Stopping one.
     const [one] = await db.sql<{ id: string }[]>`select id from assistants_subscriptions`;
+    assert.match(page, new RegExp(`href="/support\\?pay=${one?.id ?? ""}#subscribe"`));
+    // Paying: a PayPal subscription for another amount is refused; the right one counts.
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support/paid", {
+        id: one?.id ?? "",
+        paypal_id: `I-TEST-${one?.id ?? ""}-4`,
+      }),
+    );
+    assert.match(page, /doesn&#39;t match this one|doesn't match this one/);
+    page = await open(
+      base,
+      ann,
+      await send(base, ann, "/assistants/support/paid", {
+        id: one?.id ?? "",
+        paypal_id: `I-TEST-${one?.id ?? ""}-3`,
+      }),
+    );
+    assert.match(page, /Your subscription is active/);
+    assert.doesNotMatch(page, /id="paypal-subscribe"/);
+    assert.match(page, /support-chip-active/);
+    alerts = await db.sql<{ said: string }[]>`
+      select said from phone_alerts_events where kind = 'support' order by n`;
+    assert.match(alerts[2]?.said ?? "", /ann started paying: \$3 a month/);
+    // Their space limit went up 3 GB.
+    page = await open(base, ann, "/BCB/posts");
+    assert.match(page, /of 3172 MB/);
+    // Stopping one.
     page = await open(
       base,
       ann,
@@ -138,7 +171,10 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     assert.match(page, /No subscriptions right now/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
-    assert.match(alerts[2]?.said ?? "", /ann stopped a subscription: \$3 a month/);
+    assert.match(alerts[3]?.said ?? "", /ann stopped a subscription: \$3 a month/);
+    assert.match(alerts[3]?.said ?? "", /cancelled at PayPal too/);
+    page = await open(base, ann, "/BCB/posts");
+    assert.match(page, /of 100 MB/);
     // Bad amounts are refused.
     page = await open(
       base,
@@ -208,8 +244,26 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     );
     assert.match(answer, /\$2 a month, 10,000 more AI credits each month/);
     assert.doesNotMatch(answer, /\[\[subscribe/);
+    assert.match(answer, /Press Pay next to each there/);
     page = await open(base, bo, "/support");
     assert.match(page, /10,000 more AI credits each month/);
+    // Paying the AI credits one adds 10,000 credits, once for each month paid.
+    const [aiSub] = await db.sql<{ id: string }[]>`
+      select id from assistants_subscriptions where what = 'ai' and dollars = 2`;
+    const creditsNow = async () =>
+      Number(
+        (
+          await db.sql<{ credits: number }[]>`
+            select credits from assistants_credits where holder in
+              (select 'p' || person_id from assistants_subscriptions where id = ${aiSub?.id ?? ""})`
+        )[0]?.credits ?? 0,
+      );
+    const before = await creditsNow();
+    const paid = { id: aiSub?.id ?? "", paypal_id: `I-TEST-${aiSub?.id ?? ""}-2` };
+    page = await open(base, bo, await send(base, bo, "/assistants/support/paid", paid));
+    assert.match(page, /Your subscription is active/);
+    await send(base, bo, "/assistants/support/paid", paid);
+    assert.equal((await creditsNow()) - before, 10000);
 
     // Yvonne is told the open tasks when someone asks about tasks.
     const built = "../dist/rooms/assistants/support.js";
