@@ -250,18 +250,25 @@ test("one group's page: tabs, joining, admins, what's new and the helper", async
     assert.equal(to, `${groupAt}?note=Task%20was%20successfully%20updated.#task-${task}`);
     to = await send(base, bea, `/task-cards/${task}/status`, { status: "Completed Tasks" });
     assert.match(noteOf(to.split("#")[0] ?? ""), /Only the group's members/);
-    const aid =
-      /<option value="([0-9a-z]{26})">ada<\/option>/.exec(await open(base, cy, groupAt))?.[1] ?? "";
-    await send(base, cy, `/task-cards/${task}/assign`, { assignee: aid });
+    // LNP46d: given by typing the person's name (the box suggests the group's members).
+    assert.ok((await open(base, cy, groupAt)).includes('<option value="ada"></option>'), "names");
+    to = await send(base, cy, `/task-cards/${task}/assign`, { assignee_name: "nobody-here" });
+    assert.match(noteOf(to.split("#")[0] ?? ""), /Nobody here is named/);
+    await send(base, cy, `/task-cards/${task}/assign`, { assignee_name: "ada" });
     await send(base, bea, `/task-cards/${task}/assign`, { assignee: "" });
     page = await open(base, ada, groupAt);
     assert.ok(page.includes("ada is on it"), "given by its writer; others can't change it");
     assert.ok(page.includes(`action="/task-cards/${task}/finish"`), "ada can mark it done");
     // A passed checkback date tells everyone who runs the group: the owner and its admins
     // (LNP46c), once.
-    const cyId =
-      /<option value="([0-9a-z]{26})">cy<\/option>/.exec(await open(base, cy, groupAt))?.[1] ?? "";
     const db = openDatabase(rig.a.databaseUrl);
+    const idOf = async (name: string) =>
+      (
+        await db.sql<{ person_id: string }[]>`
+        select person_id from accounts_people where name = ${name}`
+      )[0]?.person_id ?? "";
+    const aid = await idOf("ada");
+    const cyId = await idOf("cy");
     // The built task cards file (journeys run where the site is built).
     const built = "../dist/rooms/task-cards/offers.js";
     const { tellCheckbacks } = (await import(built)) as {

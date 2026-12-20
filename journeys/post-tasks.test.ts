@@ -135,6 +135,42 @@ test("Idea and Subject posts have tasks people take on, and Yvonne writes them",
       select person_id from task_cards_tasks where title = 'Make a sign-up sheet'`;
     assert.equal(made.length, 1, "saved once, as Bea");
 
+    // LNP46d: Yvonne moves it along for those who may: Bea wrote it, so she can give it to Ada
+    // by name, set a checkback date and a map pin, then mark it Available again (Ada went quiet).
+    const signId =
+      (
+        await db.sql<{ id: string }[]>`
+        select id from task_cards_tasks where title = 'Make a sign-up sheet'`
+      )[0]?.id ?? "";
+    const yv = async (who: typeof bea, body: string) =>
+      send(base, who, "/assistants/send", { body, sidebar: "false", thread: "", post: number });
+    await yv(
+      bea,
+      `[[task-edit: ${signId}]]\nassign: ada\ncheckback: 2027-02-01\npin: 45.52, -122.68\n[[/task-edit]]`,
+    );
+    let row = (
+      await db.sql<{ assignee_id: string | null; status: string; lat: number | null }[]>`
+        select assignee_id, status, lat from task_cards_tasks where id = ${signId}`
+    )[0];
+    assert.ok(row?.assignee_id !== null && row?.status === "Under Progress", "given to Ada");
+    assert.equal(row?.lat, 45.52, "pinned");
+    await yv(bea, `[[task-edit: ${signId}]]\nstate: available\n[[/task-edit]]`);
+    row = (
+      await db.sql<{ assignee_id: string | null; status: string; lat: number | null }[]>`
+        select assignee_id, status, lat from task_cards_tasks where id = ${signId}`
+    )[0];
+    assert.ok(row?.assignee_id === null && row?.status === "Available Tasks", "open again");
+    // Cid volunteers through Yvonne and takes it on; he can't give it to someone else.
+    const cid2 = await join(base, "cid2");
+    await yv(cid2, `[[task-edit: ${signId}]]\nassign: me\n[[/task-edit]]`);
+    page = await open(base, ada, `/posts/${number}`);
+    assert.match(page, /cid2 is on it/);
+    const said = await yv(cid2, `[[task-edit: ${signId}]]\nassign: ada\n[[/task-edit]]`);
+    assert.match(await open(base, cid2, said.replace("#end", "")), /couldn(&#39;|')t change/);
+    await yv(cid2, `[[task-edit: ${signId}]]\nstate: complete\n[[/task-edit]]`);
+    page = await open(base, ada, `/posts/${number}`);
+    assert.match(page, /tkc tkc-done/);
+
     // Problems have no Tasks section.
     const problem = await send(base, ada, "/posts/new", {
       type: "problem",

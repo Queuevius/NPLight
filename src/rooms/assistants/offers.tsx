@@ -55,7 +55,7 @@ import {
   tourHow,
   tourStepFor,
 } from "../onboarding/offers.tsx";
-import { TASK_POST_TYPES, postTasksBrief, taskMarks } from "../task-cards/offers.tsx";
+import { TASK_HOW, TASK_POST_TYPES, postTasksBrief, taskMarks } from "../task-cards/offers.tsx";
 import {
   BCB,
   BCB_DEFAULT,
@@ -2885,7 +2885,7 @@ export const room: Room = {
         (teacher === null ? "" : teacherBrief(teacher)) +
         (await knowledgeFor(kit, c, kind.part, checked.text)) +
         (await postContext(kit, c, where.post)) +
-        (where.group === "" ? "" : await groupBrief(kit.db, actor, where.group)) +
+        (where.group === "" ? "" : (await groupBrief(kit.db, actor, where.group)) + TASK_HOW) +
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
         (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
         (uploads.length > 0 ? PICTURE_NOTE : "") +
@@ -3177,7 +3177,7 @@ export const room: Room = {
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
       // Tasks she added or changed on the post they're on (LNP45c), saved as them.
-      answer = await taskMarks(kit, actor, where.post, answer);
+      answer = await taskMarks(kit, actor, where.post, answer, where.group);
       // Take me there (LNP45b): only when no tour was made; one page a message.
       // LNP46: go-now, or a yes / take me there from them, moves them without the button.
       const go = GO_MARK.exec(answer);

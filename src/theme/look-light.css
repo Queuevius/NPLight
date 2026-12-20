@@ -3540,8 +3540,21 @@ form.inline {
 }
 
 .task-list > summary h3 {
+  flex: 1;
   margin: 0;
   font-size: var(--text-large);
+}
+
+/* LNP46d: the fold's triangle, pointing down when open. */
+.task-list > summary::before {
+  content: "\25B6";
+  margin-inline-end: var(--space-2);
+  font-size: 0.8em;
+  transition: transform 0.15s;
+}
+
+.task-list[open] > summary::before {
+  transform: rotate(90deg);
 }
 
 .task-count {
@@ -8032,8 +8045,43 @@ details.settings-card[open] > summary {
   border: 1px solid #9db3e6;
 }
 
-/* A task as a game card (LNP46c): the frame's color is its priority, hours in the top corner,
-   the picture or placeholder art, what it is, a row of stats, its buttons. */
+/* A task as a game card (LNP46c; LNP46d look: black and white with a little blue, Tony:
+   "a bit more futuristic ... black and white, a little blue also allowed"). The cards keep
+   their own colors in every skin: a dark card, white lines, blue for what's lit. */
+.tk-section {
+  --tkc-ink: #0b0e13;
+  --tkc-panel: #141922;
+  --tkc-line: #e9eef5;
+  --tkc-dim: #8b96a8;
+  --tkc-blue: #4aa8ff;
+}
+
+.tkc-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  border-radius: 0.4rem;
+  font-size: 0.9rem;
+}
+
+.tkc-bar[hidden] {
+  display: none;
+}
+
+.tkc-bar label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tkc-bar select {
+  inline-size: auto;
+}
+
 .tkc-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
@@ -8042,63 +8090,73 @@ details.settings-card[open] > summary {
 }
 
 .tkc {
-  --tkc-c: var(--color-info);
-  --tkc-soft: var(--color-info-soft);
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0.55rem;
-  border: 0.45rem solid var(--tkc-c);
-  border-radius: 0.9rem;
-  background: linear-gradient(160deg, var(--tkc-soft), var(--color-card) 55%);
+  gap: 0.45rem;
+  padding: 0.6rem;
+  border: 1px solid var(--tkc-line);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 1.1rem) 0,
+    100% 1.1rem,
+    100% 100%,
+    1.1rem 100%,
+    0 calc(100% - 1.1rem)
+  );
+  background:
+    linear-gradient(rgb(74 168 255 / 6%) 1px, transparent 1px) 0 0 / 100% 6px,
+    linear-gradient(165deg, #1b2230, var(--tkc-ink) 45%);
   box-shadow:
-    inset 0 0 0 1px var(--color-card),
-    0 3px 10px rgb(0 0 0 / 18%);
-  color: var(--color-text);
+    inset 0 0 0 3px var(--tkc-ink),
+    inset 0 0 0 4px rgb(233 238 245 / 35%);
+  color: var(--tkc-line);
+  font-family: var(--font-mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
   scroll-margin-block-start: 80px;
 }
 
-.tkc-pressing {
-  --tkc-c: var(--color-warning-text);
-  --tkc-soft: var(--color-warning-soft);
+.tkc[hidden] {
+  display: none;
 }
 
 .tkc-urgent {
-  --tkc-c: var(--color-danger);
-  --tkc-soft: var(--color-danger-soft);
+  box-shadow:
+    inset 0 0 0 3px var(--tkc-ink),
+    inset 0 0 0 4px var(--tkc-blue),
+    0 0 14px rgb(74 168 255 / 35%);
 }
 
 .tkc-done {
-  filter: grayscale(0.7);
-  opacity: 0.85;
+  filter: grayscale(1);
+  opacity: 0.7;
 }
 
 .tkc:target {
-  outline: 3px solid var(--color-focus);
+  outline: 2px solid var(--tkc-blue);
   outline-offset: 3px;
+}
+
+.tkc a {
+  color: inherit;
 }
 
 .tkc-top {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 0.3rem 0.5rem;
-  border: 1px solid var(--tkc-c);
-  border-radius: 0.5rem;
-  background: var(--color-card);
+  padding-block-end: 0.35rem;
+  border-block-end: 1px solid rgb(233 238 245 / 25%);
 }
 
 .tkc-name {
   flex: 1;
   min-inline-size: 0;
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.02em;
   line-height: 1.25;
+  text-transform: uppercase;
   overflow-wrap: anywhere;
-}
-
-.tkc-name a {
-  color: var(--color-heading);
 }
 
 .tkc-cost {
@@ -8106,17 +8164,18 @@ details.settings-card[open] > summary {
   display: grid;
   place-items: center;
   grid-auto-flow: column;
-  min-inline-size: 2.2rem;
-  block-size: 2.2rem;
-  padding-inline: 0.35rem;
-  border-radius: 1.1rem;
-  background: var(--tkc-c);
-  color: var(--color-card);
+  min-inline-size: 2.3rem;
+  block-size: 2.3rem;
+  padding-inline: 0.3rem;
+  border: 1px solid var(--tkc-blue);
+  border-radius: 50%;
+  box-shadow: 0 0 8px rgb(74 168 255 / 45%);
+  color: var(--tkc-blue);
   font-weight: 700;
 }
 
 .tkc-cost small {
-  font-size: 0.7em;
+  font-size: 0.65em;
   font-weight: 400;
 }
 
@@ -8125,40 +8184,46 @@ details.settings-card[open] > summary {
   display: block;
   aspect-ratio: 4 / 3;
   overflow: hidden;
-  border: 1px solid var(--tkc-c);
-  border-radius: 0.4rem;
-  background: var(--tkc-soft);
+  border: 1px solid rgb(233 238 245 / 45%);
+  background: var(--tkc-panel);
 }
 
 .tkc-art img {
   inline-size: 100%;
   block-size: 100%;
   object-fit: cover;
+  filter: grayscale(0.35) contrast(1.05);
 }
 
-/* The placeholder art for a task with no picture: soft rings in the frame's color and a
-   checklist mark in the middle. */
+/* The placeholder art for a task with no picture: a fine blue grid, a target ring and a
+   checklist mark, in the card's own colors. */
 .tkc-art-blank {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(circle at 50% 50%, transparent 30%, var(--tkc-soft) 31% 34%, transparent 35%),
-    radial-gradient(circle at 50% 50%, transparent 45%, var(--tkc-soft) 46% 48%, transparent 49%),
-    repeating-linear-gradient(135deg, var(--color-card) 0 10px, var(--tkc-soft) 10px 20px);
+    radial-gradient(
+      circle at 50% 50%,
+      transparent 36%,
+      rgb(74 168 255 / 55%) 36.5% 37.5%,
+      transparent 38%
+    ),
+    linear-gradient(rgb(74 168 255 / 14%) 1px, transparent 1px) 0 0 / 14px 14px,
+    linear-gradient(90deg, rgb(74 168 255 / 14%) 1px, transparent 1px) 0 0 / 14px 14px,
+    var(--tkc-panel);
 }
 
 .tkc-art-blank::after {
   content: "";
   position: absolute;
-  inset: 26% 30%;
-  opacity: 0.75;
+  inset: 30% 34%;
+  opacity: 0.9;
   background:
-    linear-gradient(var(--tkc-c) 0 0) 0 0 / 22% 18% no-repeat,
-    linear-gradient(var(--tkc-c) 0 0) 100% 5.4% / 66% 8% no-repeat,
-    linear-gradient(var(--tkc-c) 0 0) 0 50% / 22% 18% no-repeat,
-    linear-gradient(var(--tkc-c) 0 0) 100% 50% / 66% 8% no-repeat,
-    linear-gradient(var(--tkc-c) 0 0) 0 100% / 22% 18% no-repeat,
-    linear-gradient(var(--tkc-c) 0 0) 100% 94.6% / 66% 8% no-repeat;
+    linear-gradient(var(--tkc-line) 0 0) 0 0 / 22% 18% no-repeat,
+    linear-gradient(var(--tkc-line) 0 0) 100% 5.4% / 66% 8% no-repeat,
+    linear-gradient(var(--tkc-blue) 0 0) 0 50% / 22% 18% no-repeat,
+    linear-gradient(var(--tkc-line) 0 0) 100% 50% / 66% 8% no-repeat,
+    linear-gradient(var(--tkc-line) 0 0) 0 100% / 22% 18% no-repeat,
+    linear-gradient(var(--tkc-line) 0 0) 100% 94.6% / 66% 8% no-repeat;
 }
 
 .tkc-more {
@@ -8166,10 +8231,9 @@ details.settings-card[open] > summary {
   inset-block-end: 0.3rem;
   inset-inline-end: 0.3rem;
   padding: 0 0.4rem;
-  border-radius: 0.6rem;
-  background: var(--color-overlay);
-  color: var(--color-accent-text);
-  font-size: 0.8rem;
+  border: 1px solid var(--tkc-line);
+  background: var(--tkc-ink);
+  font-size: 0.75rem;
 }
 
 .tkc-type {
@@ -8177,32 +8241,64 @@ details.settings-card[open] > summary {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-1);
-  padding: 0.2rem 0.5rem;
-  border: 1px solid var(--tkc-c);
-  border-radius: 0.4rem;
-  background: var(--color-card);
-  font-size: 0.8rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tkc-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tkc-bars {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.tkc-bars i {
+  inline-size: 0.5rem;
+  block-size: 0.7rem;
+  border: 1px solid var(--tkc-dim);
+}
+
+.tkc-bars i.on {
+  border-color: var(--tkc-blue);
+  background: var(--tkc-blue);
+  box-shadow: 0 0 5px rgb(74 168 255 / 60%);
 }
 
 .tkc-state {
-  color: var(--tkc-c);
+  color: var(--tkc-blue);
+}
+
+.tkc-done .tkc-state {
+  color: var(--tkc-line);
 }
 
 .tkc-text {
   flex: 1;
-  padding: 0.4rem 0.55rem;
-  border-radius: 0.4rem;
-  background: var(--color-card);
-  font-size: 0.88rem;
+  padding: 0.4rem 0.5rem;
+  border-inline-start: 2px solid var(--tkc-blue);
+  background: var(--tkc-panel);
+  font-family: var(--font-body, inherit);
+  font-size: 0.86rem;
 }
 
 .tkc-text p {
   margin: 0 0 var(--space-1);
 }
 
+.tkc-text .meta,
 .tkc-where {
-  color: var(--color-muted);
+  color: var(--tkc-dim);
+}
+
+.tkc .skill-pill {
+  border-color: rgb(233 238 245 / 40%);
+  background: transparent;
+  color: var(--tkc-line);
 }
 
 .tkc-stats {
@@ -8210,30 +8306,30 @@ details.settings-card[open] > summary {
   grid-template-columns: repeat(3, 1fr);
   gap: 1px;
   margin: 0;
-  overflow: hidden;
-  border: 1px solid var(--tkc-c);
-  border-radius: 0.4rem;
-  background: var(--tkc-c);
+  border-block: 1px solid rgb(233 238 245 / 30%);
   text-align: center;
 }
 
 .tkc-stats div {
   min-inline-size: 0;
-  padding: 0.2rem;
-  background: var(--color-card);
+  padding: 0.25rem;
+}
+
+.tkc-stats div + div {
+  border-inline-start: 1px solid rgb(233 238 245 / 20%);
 }
 
 .tkc-stats dt {
-  color: var(--color-muted);
-  font-size: 0.65rem;
+  color: var(--tkc-dim);
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .tkc-stats dd {
   margin: 0;
   overflow: hidden;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -8241,6 +8337,92 @@ details.settings-card[open] > summary {
 
 .tkc .tk-buttons {
   margin: 0;
+  font-family: var(--font-body, inherit);
+}
+
+.tkc .tk-buttons .meta {
+  color: var(--tkc-dim);
+}
+
+/* Small cards: more at a time, only the name, picture, type line and stats. */
+.tk-section[data-size="small"] .tkc-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 100%), 1fr));
+  gap: var(--space-2);
+}
+
+.tk-section[data-size="small"] .tkc-text,
+.tk-section[data-size="small"] .tkc .tk-buttons,
+.tk-section[data-size="list"] .tkc-art,
+.tk-section[data-size="list"] .tkc-text,
+.tk-section[data-size="list"] .tkc .tk-buttons {
+  display: none;
+}
+
+.tk-section[data-size="small"] .tkc-name {
+  font-size: 0.8rem;
+}
+
+/* List: one row each, name and stats side by side. */
+.tk-section[data-size="list"] .tkc-grid {
+  grid-template-columns: 1fr;
+  gap: var(--space-1);
+}
+
+.tk-section[data-size="list"] .tkc {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  clip-path: none;
+  padding: 0.35rem 0.6rem;
+}
+
+.tk-section[data-size="list"] .tkc-top {
+  padding: 0;
+  border: 0;
+}
+
+.tk-section[data-size="list"] .tkc-stats {
+  border: 0;
+}
+
+@media (max-width: 600px) {
+  .tk-section[data-size="list"] .tkc {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A task's pictures on its own page: click one to see it big (LNP46d). */
+.tk-pic img {
+  cursor: zoom-in;
+}
+
+.tk-zoom {
+  display: none;
+}
+
+.tk-zoom:target {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 85%);
+  cursor: zoom-out;
+}
+
+.tk-zoom img {
+  max-inline-size: 100%;
+  max-block-size: 85vh;
+  object-fit: contain;
+}
+
+.tk-zoom-close {
+  position: absolute;
+  inset-block-start: var(--space-3);
+  inset-inline-end: var(--space-4);
+  color: #fff;
+  font-weight: 700;
 }
 
 .tk-buttons {

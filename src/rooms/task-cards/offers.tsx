@@ -6,10 +6,10 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Hidden, Icon } from "../../theme/offers.tsx";
+import { Hidden, Icon, STAMP } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
 import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
-import { nameOf, screen } from "../accounts/offers.tsx";
+import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
 import { adminIdsOf, groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { SectionTitle, ago } from "../sections/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
@@ -265,14 +265,19 @@ function Details(props: View & { withMap?: boolean; postRuns?: boolean }) {
           )}
           {isWriter ? (
             <form class="task-row" method="post" action={`${base}/assign`}>
-              <select name="assignee" aria-label="Assign">
-                <option value="">Unassign</option>
+              <input
+                name="assignee_name"
+                list={`tk-page-people-${t.id}`}
+                value={t.assignee_id === null ? "" : name(t.assignee_id)}
+                placeholder="Type a member's name (empty: nobody)"
+                aria-label="Assign"
+                maxlength={200}
+              />
+              <datalist id={`tk-page-people-${t.id}`}>
                 {props.members.map((m) => (
-                  <option value={m} selected={t.assignee_id === m}>
-                    {name(m)}
-                  </option>
+                  <option value={name(m)}></option>
                 ))}
-              </select>
+              </datalist>
               <button class="button button-plain small" type="submit">
                 Assign
               </button>
@@ -280,13 +285,21 @@ function Details(props: View & { withMap?: boolean; postRuns?: boolean }) {
           ) : null}
         </section>
         {props.pictures.length === 0 ? null : (
-          <section>
+          <section id="pictures">
             <h3 class="detail-heading">Attachments</h3>
             <div class="pictures">
               {props.pictures.map((p, i) => (
-                <img src={`/task-cards/picture/${p}`} alt={`${t.title} Image ${i + 1}`} />
+                <a class="tk-pic" href={`#pic-${p}`} title="See it big">
+                  <img src={`/task-cards/picture/${p}`} alt={`${t.title} Image ${i + 1}`} />
+                </a>
               ))}
             </div>
+            {props.pictures.map((p, i) => (
+              <a class="tk-zoom" id={`pic-${p}`} href="#pictures" title="Close">
+                <img src={`/task-cards/picture/${p}`} alt={`${t.title} Image ${i + 1}, big`} />
+                <span class="tk-zoom-close">Close</span>
+              </a>
+            ))}
           </section>
         )}
         <section>
@@ -410,6 +423,8 @@ export async function groupTasks(
     skills: string[];
     assigneeId: string | null;
     at: Date;
+    checkBack: Date | null;
+    place: string;
   }[]
 > {
   const rows = await db.sql<Task[]>`
@@ -425,6 +440,8 @@ export async function groupTasks(
     skills: t.skills,
     assigneeId: t.assignee_id,
     at: t.created_at,
+    checkBack: t.check_back_date,
+    place: placeWords(t),
   }));
 }
 
@@ -541,6 +558,7 @@ export async function tasksSection(_c: Context, kit: Kit, actor: Actor, group: G
           <p class="meta">No tasks yet. Tasks are small things people can do for this group.</p>
         ) : (
           <>
+            <TaskBar />
             {list("Available Tasks", "Available", true)}
             {list("Under Progress", "Under Progress", true)}
             {list("Completed Tasks", "Completed", false)}
@@ -715,22 +733,71 @@ function TaskButtons(props: {
       <a class="button button-plain small" href={base}>
         Open
       </a>
-      {g !== undefined && props.runs && !done ? (
+      {props.runs && !done ? (
         <form class="tk-give" method="post" action={`${base}/assign`}>
-          <select name="assignee" aria-label="Give it to">
-            <option value="">Nobody</option>
-            {g.members.map((m) => (
-              <option value={m} selected={t.assignee_id === m}>
-                {g.names.get(m) ?? "?"}
-              </option>
-            ))}
-          </select>
+          <input
+            name="assignee_name"
+            list={g === undefined ? undefined : `tk-people-${t.id}`}
+            value={t.assignee_id === null ? "" : (g?.names.get(t.assignee_id) ?? "")}
+            placeholder="Type a name"
+            aria-label="Give it to"
+            maxlength={200}
+          />
+          {g === undefined ? null : (
+            <datalist id={`tk-people-${t.id}`}>
+              {g.members.map((m) => (
+                <option value={g.names.get(m) ?? ""}></option>
+              ))}
+            </datalist>
+          )}
           <button class="button button-plain small" type="submit">
             Give it to them
           </button>
         </form>
       ) : null}
     </div>
+  );
+}
+
+// The bar over a Tasks section (LNP46d): sort, show only one priority or cards with pictures,
+// and the card size. It works in the browser (task-cards.js), so it shows only once that runs.
+function TaskBar() {
+  return (
+    <form class="tkc-bar" hidden>
+      <label>
+        Sort
+        <select name="sort">
+          <option value="newest">Newest</option>
+          <option value="oldest">Oldest</option>
+          <option value="checkback">Checkback soonest</option>
+          <option value="urgent">Most urgent</option>
+          <option value="fewest">Fewest hours</option>
+          <option value="most">Most hours</option>
+          <option value="talked">Most comments</option>
+        </select>
+      </label>
+      <label>
+        Show
+        <select name="only">
+          <option value="">All priorities</option>
+          {PRIORITIES.map((p) => (
+            <option value={p}>{p} only</option>
+          ))}
+        </select>
+      </label>
+      <label class="tk-check">
+        <input type="checkbox" name="pictures" /> With pictures
+      </label>
+      <label>
+        Size
+        <select name="size">
+          <option value="big">Big cards</option>
+          <option value="small">Small cards</option>
+          <option value="list">List</option>
+        </select>
+      </label>
+      <script src={`/browser/task-cards.js?v=${STAMP}`} defer></script>
+    </form>
   );
 }
 
@@ -753,6 +820,13 @@ function TaskCard(props: { v: View; runs: boolean; inGroup?: boolean }) {
       class={`tkc tkc-${state.kind} tkc-${t.priority.toLowerCase()}`}
       id={`task-${t.id}`}
       aria-label={`Task: ${t.title}`}
+      data-at={String(t.created_at.getTime())}
+      data-checkback={t.check_back_date === null ? "0" : String(t.check_back_date.getTime())}
+      data-hours={hoursText(t.hours)}
+      data-priority={t.priority}
+      data-urgency={String(Math.max(0, (PRIORITIES as readonly string[]).indexOf(t.priority)))}
+      data-comments={String(comments)}
+      data-pic={picture === undefined ? "no" : "yes"}
     >
       <header class="tkc-top">
         <h4 class="tkc-name">
@@ -763,7 +837,7 @@ function TaskCard(props: { v: View; runs: boolean; inGroup?: boolean }) {
           <small>h</small>
         </span>
       </header>
-      <a class="tkc-art" href={page}>
+      <a class="tkc-art" href={picture === undefined ? page : `${page}#pic-${picture}`}>
         {picture === undefined ? (
           <span class="tkc-art-blank" role="img" aria-label="No picture yet"></span>
         ) : (
@@ -774,7 +848,14 @@ function TaskCard(props: { v: View; runs: boolean; inGroup?: boolean }) {
         ) : null}
       </a>
       <div class="tkc-type">
-        <span>{t.priority} task</span>
+        <span class="tkc-level" title={`${t.priority} priority`}>
+          <span class="tkc-bars" aria-hidden="true">
+            {PRIORITIES.map((_p, i) => (
+              <i class={i <= (PRIORITIES as readonly string[]).indexOf(t.priority) ? "on" : ""}></i>
+            ))}
+          </span>
+          {t.priority}
+        </span>
         <span class="tkc-state">{state.words}</span>
       </div>
       <div class="tkc-text">
@@ -999,6 +1080,7 @@ export async function postTasksSection(
           </p>
         ) : (
           <>
+            <TaskBar />
             {list("Available Tasks", "Available", true)}
             {list("Under Progress", "Under Progress", true)}
             {list("Completed Tasks", "Completed", false)}
@@ -1034,7 +1116,9 @@ export async function postTasksBrief(db: Database, postId: string): Promise<stri
       const place = placeWords(t);
       return (
         `\n- ${t.id}: ${t.title} (${stateOf(t, names).words}; about ${hoursText(t.hours)} hours` +
-        `${t.priority === "Casual" ? "" : `; ${t.priority}`}${place === "" ? "" : `; ${place}`})` +
+        `${t.priority === "Casual" ? "" : `; ${t.priority}`}${place === "" ? "" : `; ${place}`}` +
+        `${t.check_back_date === null ? "" : `; checkback ${t.check_back_date.toISOString().slice(0, 10)}`}` +
+        `${t.lat === null || t.long === null ? "" : `; pin ${t.lat}, ${t.long}`})` +
         `${t.description === "" ? "" : `: ${shortText(t.description, 200)}`}`
       );
     })
@@ -1099,6 +1183,33 @@ async function addPostTask(
   return id;
 }
 
+// Gives a task to someone (LNP46d), by their ID or their name as typed; empty gives it to
+// nobody. On a group, only to its members. Says what went wrong, or null when done. Giving it to
+// someone moves an Available task to Under Progress.
+async function giveTask(
+  db: Database,
+  t: Task,
+  who: string,
+  byName: string,
+): Promise<string | null> {
+  let id = who;
+  if (id === "" && byName.trim() !== "") {
+    const found = await personNamed(db, byName.trim());
+    if (found === null) return `Nobody here is named "${byName.trim().slice(0, 60)}".`;
+    id = found.personId;
+  }
+  if (id !== "" && t.group_id !== null && !(await memberIdsOf(db, t.group_id)).includes(id))
+    return "Only the group's members can be given its tasks.";
+  if (id !== "" && t.group_id === null && (await nameOf(db, id)) === null)
+    return "That person wasn't found.";
+  await db.sql`
+    update task_cards_tasks set assignee_id = ${id === "" ? null : id},
+      status = case when ${id !== ""} and status = 'Available Tasks' then 'Under Progress'
+                    else status end
+    where id = ${t.id}`;
+  return null;
+}
+
 // Moves a post task: taken (by this person, when nobody has it), open (let go by whoever has
 // it, or opened again by those who run it), done (by whoever has it, or those who run it).
 // False when this person may not.
@@ -1127,6 +1238,94 @@ async function setState(
   return true;
 }
 
+// Saves a new group task (LNP46d, for Yvonne); its ID.
+async function addGroupTask(
+  kit: Kit,
+  groupId: string,
+  personId: string,
+  f: Fields,
+  at: ReturnType<typeof postPlace>,
+): Promise<string> {
+  const id = newId();
+  await kit.db.sql`
+    insert into task_cards_tasks
+      (id, group_id, person_id, title, description, skills, priority, hours, check_back_date,
+        city, region, country, postal_code, lat, long)
+    values (${id}, ${groupId}, ${personId}, ${f.title}, ${f.description}, ${f.skills},
+      ${f.priority}, ${f.hours}, ${f.checkBack}, ${at.city}, ${at.region}, ${at.country},
+      ${at.postal}, ${at.lat}, ${at.long})
+  `;
+  return id;
+}
+
+// One [[task-edit: ID]] block from Yvonne (LNP45c; LNP46d adds group tasks, Under Progress,
+// giving it to someone by name, and a map pin): changes what the person asking may change.
+// Tony: "make sure Yvonne can make task cards, and if possible also edit, mark 'under progress',
+// mark 'complete', mark 'available' (again, if someone cancels or ghosts us). see and assign
+// checkback dates, and handle the other elements of the cards including location".
+async function editByAssistant(
+  kit: Kit,
+  asked: Actor,
+  actor: Actor,
+  t: Task,
+  said: Record<string, string>,
+): Promise<string> {
+  const me = actor.personId ?? "";
+  // The person's own say on the task, through her: its writer, the post's writer, or someone
+  // who runs the group (as on the page).
+  const runs =
+    t.group_id === null
+      ? await runsPostTask(kit.db, actor, t)
+      : t.person_id === me || (await runsGroup(kit.db, asked, t.group_id));
+  const member = t.group_id === null || (await memberIdsOf(kit.db, t.group_id)).includes(me);
+  const raw = (said["state"] ?? "").toLowerCase().trim();
+  const state =
+    raw === "available" || raw === "open" || raw === "cancel"
+      ? "open"
+      : raw === "taken" || raw === "volunteer"
+        ? "taken"
+        : raw === "done" || raw === "complete" || raw === "completed"
+          ? "done"
+          : raw === "under progress" || raw === "in progress"
+            ? "progress"
+            : "";
+  const fields = Object.keys(said).filter((k) => k !== "state" && k !== "assign");
+  const no = (why: string) => `(I couldn't change the task "${t.title}": ${why})`;
+  if (fields.length > 0) {
+    if (!runs) return no("only its writer and those who run its post or group can change it.");
+    const form = taskForm(said, t);
+    const f = await readFields(kit, form);
+    if (typeof f === "string") return no(f);
+    const at = postPlace(form);
+    await kit.db.sql`
+      update task_cards_tasks set title = ${f.title}, description = ${f.description},
+        skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
+        check_back_date = ${f.checkBack}, city = ${at.city}, region = '', country = '',
+        postal_code = '', lat = ${at.lat}, long = ${at.long}
+      where id = ${t.id}`;
+  }
+  if (said["assign"] !== undefined) {
+    const who = said["assign"].trim();
+    const self = who.toLowerCase() === "me";
+    if (self && !member) return no("only the group's members can take its tasks on.");
+    if (!self && !runs) return no("only its writer and those who run it can give it to someone.");
+    const why = await giveTask(kit.db, t, self ? me : "", self ? "" : who);
+    if (why !== null) return no(why);
+  }
+  if (state !== "") {
+    const now = (await taskById(kit.db, t.id)) ?? t;
+    if (state === "progress") {
+      if (!runs && now.assignee_id !== me) return no("only whoever is on it or its runners can.");
+      await kit.db.sql`update task_cards_tasks set status = 'Under Progress' where id = ${t.id}`;
+    } else {
+      if (state === "taken" && !member) return no("only the group's members can take it on.");
+      if (!(await setState(kit.db, now, state, me, runs)))
+        return no("only its writer, those who run it or whoever is on it can.");
+    }
+  }
+  return `I updated the task "${t.title}".`;
+}
+
 // Yvonne's task blocks in an answer (LNP45c): each is saved as the person (when they may) and
 // turned into one plain line saying what happened. A task she added gets a Take me there line.
 const TASK_BLOCK = /\[\[task(?:-edit:\s*([0-9a-z]{26}))?\]\]([\s\S]*?)\[\[\/task(?:-edit)?\]\]/g;
@@ -1135,6 +1334,7 @@ export async function taskMarks(
   asked: Actor,
   postNumber: string,
   answer: string,
+  groupId = "",
 ): Promise<string> {
   if (!answer.includes("[[task")) return answer;
   const actor: Actor = { ...asked, throughAssistant: true };
@@ -1148,7 +1348,26 @@ export async function taskMarks(
     }
     let note: string;
     if (actor.personId === null) note = "(I can save tasks only for people who are signed in.)";
-    else if (m[1] === undefined) {
+    else if (m[1] === undefined && postNumber === "" && groupId !== "") {
+      // LNP46d: a new task on the group page she's beside.
+      const f = await readFields(kit, taskForm(said, null));
+      if (typeof f === "string") note = `(I couldn't add that task: ${f})`;
+      else if (
+        (await groupNames(kit.db, [groupId])).size === 0 ||
+        !allowed(actor, "task-cards.create")
+      )
+        note = "(I couldn't add that task here.)";
+      else {
+        added = await addGroupTask(
+          kit,
+          groupId,
+          actor.personId,
+          f,
+          postPlace(taskForm(said, null)),
+        );
+        note = `I added the task "${f.title}".`;
+      }
+    } else if (m[1] === undefined) {
       const post = postNumber === "" ? null : await postById(kit.db, postNumber);
       const f =
         post === null || !TASK_POST_TYPES.includes(post.type)
@@ -1161,43 +1380,8 @@ export async function taskMarks(
       }
     } else {
       const t = await taskById(kit.db, m[1]);
-      if (t === null || t.post_id === null) note = "(I couldn't find that task.)";
-      else {
-        const runs = await runsPostTask(kit.db, actor, t);
-        const state = (said["state"] ?? "").toLowerCase();
-        const changes = Object.keys(said).some((k) => k !== "state");
-        let ok = true;
-        if (changes) {
-          if (!runs) ok = false;
-          else {
-            const form = taskForm(said, t);
-            const f = await readFields(kit, form);
-            if (typeof f === "string") ok = false;
-            else {
-              const at = postPlace(form);
-              await kit.db.sql`
-                update task_cards_tasks set title = ${f.title}, description = ${f.description},
-                  skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
-                  check_back_date = ${f.checkBack}, city = ${at.city}, lat = ${at.lat},
-                  long = ${at.long}
-                where id = ${t.id}`;
-            }
-          }
-        }
-        if (ok && ["open", "taken", "done"].includes(state)) {
-          const now = (await taskById(kit.db, t.id)) ?? t;
-          ok = await setState(
-            kit.db,
-            now,
-            state as "open" | "taken" | "done",
-            actor.personId,
-            runs,
-          );
-        }
-        note = ok
-          ? `I updated the task "${t.title}".`
-          : `(I couldn't change the task "${t.title}": only its writer, the post's writer or whoever is on it can.)`;
-      }
+      if (t === null) note = "(I couldn't find that task.)";
+      else note = await editByAssistant(kit, asked, actor, t, said);
     }
     out = out.replace(m[0], note);
   }
@@ -1207,6 +1391,18 @@ export async function taskMarks(
 }
 
 // A form like the task boxes send, from Yvonne's lines, on top of a task's present values.
+// A map pin from Yvonne (LNP46d): 'pin: 45.52, -122.68' sets it, 'pin: none' takes it off,
+// nothing keeps what the task had.
+function pinOf(
+  said: string | undefined,
+  had: { lat: number | null | undefined; long: number | null | undefined } | null,
+): { pin: string; lat: string; long: string } {
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(said ?? "");
+  if (m !== null) return { pin: "yes", lat: m[1] ?? "", long: m[2] ?? "" };
+  if (said !== undefined || had === null) return { pin: "", lat: "", long: "" };
+  return { pin: "yes", lat: String(had.lat), long: String(had.long) };
+}
+
 function taskForm(said: Record<string, string>, t: Task | null): Record<string, unknown> {
   const has = (k: string) => said[k] !== undefined;
   const pinned = t !== null && t.lat !== null && t.long !== null;
@@ -1223,24 +1419,27 @@ function taskForm(said: Record<string, string>, t: Task | null): Record<string, 
       (t === null || t.check_back_date === null
         ? ""
         : t.check_back_date.toISOString().slice(0, 10)),
-    pin: pinned && !has("place") ? "yes" : "",
-    lat: pinned ? String(t?.lat) : "",
-    long: pinned ? String(t?.long) : "",
+    ...pinOf(said["pin"], pinned && !has("place") ? { lat: t?.lat, long: t?.long } : null),
   };
 }
 
 // How Yvonne writes and changes a post's tasks.
-const TASK_HOW = [
-  "\nTo add a task to this post, once they said yes to what you showed them, write a block:",
+export const TASK_HOW = [
+  "\nTasks: to add one here, once they said yes to what you showed them, write a block:",
   "[[task]] on its own line, then lines like 'title: Call the library', 'what: more about it',",
-  "and only if they gave them 'place: words', 'hours: 2', 'pressing: Casual, Pressing or Urgent',",
-  "'skills: a, b', 'checkback: 2027-01-31', then [[/task]]. The checkback date is the date",
-  "set for a task to let organizers know when to check back with people if they don't hear",
-  "anything: if it passes and the task isn't done, the post's or group's writer gets a",
-  "notification linking to the task. To change one, the same with",
-  "[[task-edit: ID]] and only the lines that change, plus 'state: open', 'state: taken' (they",
-  "take it on) or 'state: done' if asked. Only the task's writer or the post's writer can change",
-  "it; anyone signed in can add one or take one on.",
+  "and only if they gave them 'place: words', 'pin: LAT, LONG' (a map pin, for tasks tied to a",
+  "spot, only with numbers they gave or you are sure of), 'hours: 2', 'pressing: Casual,",
+  "Pressing or Urgent', 'skills: a, b', 'checkback: 2027-01-31', then [[/task]]. The checkback",
+  "date is when organizers should check back with whoever took it on if they hear nothing: if",
+  "it passes and the task isn't done, the post's writer or the group's runners get a",
+  "notification. To change a task (here or any task whose ID you see), the same with",
+  "[[task-edit: ID]] and only the lines that change, plus when asked 'state: available' (open",
+  "again, nobody on it: someone cancelled or went quiet), 'state: under progress', 'state:",
+  "complete', 'assign: me' (they volunteer and take it on) or 'assign: NAME' (give it to that",
+  "person, their name as it shows here; empty gives it to nobody). Only the task's writer and",
+  "those who run its post or group change it or give it to others; anyone signed in adds one",
+  "or takes one on (on a group, its members). When someone wants to volunteer, offer the open",
+  "tasks that fit them and take them on with assign: me once they say yes.",
 ].join(" ");
 
 // The place from a post task's form: the words in Where, and the map pin only when Also pin
@@ -1503,20 +1702,20 @@ export const room: Room = {
     });
 
     // Gives the task to one of the group's members, or to nobody. Only its writer may.
+    // Gives the task to someone, picked or typed by name (LNP46d): on a group, its writer and
+    // the group's runners, to a member; on a post, the task's or post's writer, to anyone.
     router.post("/:id/assign", async (c) => {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (t.group_id === null || !(await mayRun(kit.db, actor, t, "task-cards.assign")))
-        return c.redirect(await homeOf(t, undefined, t.id), 303);
-      const who = text(await c.req.parseBody(), "assignee");
-      const members = t.group_id === null ? [] : await memberIdsOf(kit.db, t.group_id);
-      if (who !== "" && !members.includes(who))
-        return c.redirect(await homeOf(t, undefined, t.id), 303);
-      await kit.db.sql`
-        update task_cards_tasks set assignee_id = ${who === "" ? null : who} where id = ${t.id}
-      `;
-      return c.redirect(await homeOf(t, "Task was successfully updated.", t.id), 303);
+      const may =
+        t.group_id === null
+          ? await runsPostTask(kit.db, actor, t)
+          : await mayRun(kit.db, actor, t, "task-cards.assign");
+      if (!may) return c.redirect(await homeOf(t, undefined, t.id), 303);
+      const form = await c.req.parseBody();
+      const no = await giveTask(kit.db, t, text(form, "assignee"), text(form, "assignee_name"));
+      return c.redirect(await homeOf(t, no ?? "Task was successfully updated.", t.id), 303);
     });
 
     router.post("/:id/comment", async (c) => {

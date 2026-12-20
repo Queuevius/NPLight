@@ -269,7 +269,10 @@ export async function groupBrief(db: Database, actor: Actor, groupId: string): P
     const who = t.assigneeId === null ? "nobody yet" : await name(t.assigneeId);
     const skills = t.skills.length === 0 ? "" : `, skills: ${t.skills.join(", ")}`;
     lines.push(
-      `- "${t.title}" (${t.status}, ${t.priority}, ${t.hours} hours${skills}; assigned to ${who}; added ${day(t.at)}; address /task-cards/${t.id})`,
+      `- "${t.title}" (ID ${t.id}; ${t.status}, ${t.priority}, ${t.hours} hours${skills}; ` +
+        `assigned to ${who}; added ${day(t.at)}` +
+        `${t.checkBack === null ? "" : `; checkback ${t.checkBack.toISOString().slice(0, 10)}`}` +
+        `${t.place === "" ? "" : `; place ${t.place}`}; address /task-cards/${t.id})`,
     );
   }
   const talk = await latestTopics(db, group.id, 15);
