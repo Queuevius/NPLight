@@ -76,6 +76,7 @@ import {
   type Entry,
 } from "../sections/offers.tsx";
 import { TOKEN_KINDS, TOKEN_NAMES, newToken, tokensOf, type Token } from "../tokens/offers.tsx";
+import { TASK_POST_TYPES, postTasksSection } from "../task-cards/offers.tsx";
 
 export const MAX_TITLE = 200;
 
@@ -4542,6 +4543,10 @@ export const room: Room = {
       const pages = Math.max(1, Math.min(100, Number(c.req.query("comments") ?? "1") || 1));
       const comments = await commentsOf(kit.db, post.id, pages * COMMENT_PAGE, actor);
       const sections = await sectionsOf(kit.db, post.id);
+      // Tasks on Idea and Subject posts (LNP45c).
+      const tasks = TASK_POST_TYPES.includes(post.type)
+        ? await postTasksSection(kit, actor, { id: post.id, ownerId: post.ownerId })
+        : null;
       const allEntries = [...comments.entries, ...[...sections.values()].flat()];
       const versions = await versionsOf(kit.db, post.id);
       const tokens = await tokensOf(kit.db, post.id);
@@ -4964,6 +4969,7 @@ export const room: Room = {
               kind="objective"
               entries={sections.get("objective") ?? []}
             />
+            {tasks}
             <details class="section" id="resources" open={resources.length > 0}>
               <summary>
                 <SectionTitle title="Resources:" />

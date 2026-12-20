@@ -8,7 +8,7 @@ import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
-import { MapScripts } from "../posts/offers.tsx";
+import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { groupNames, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { ago } from "../sections/offers.tsx";
@@ -22,7 +22,9 @@ const MAX_PICTURES = 10;
 
 type Task = {
   id: string;
-  group_id: string;
+  // A task belongs to a group or (LNP45c) to an Idea or Subject post.
+  group_id: string | null;
+  post_id: string | null;
   person_id: string;
   title: string;
   description: string;
@@ -182,8 +184,9 @@ type View = {
 };
 
 // What a task shows inside its pop-up and on its own page (with its map, when it has a place).
-function Details(props: View & { withMap?: boolean }) {
+function Details(props: View & { withMap?: boolean; postRuns?: boolean }) {
   const t = props.t;
+  const onPost = props.postRuns !== undefined;
   const name = (id: string) => props.names.get(id) ?? "?";
   const base = `/task-cards/${t.id}`;
   const canStatus = props.me !== null;
@@ -275,7 +278,20 @@ function Details(props: View & { withMap?: boolean }) {
             </div>
           </section>
         )}
-        {canStatus ? (
+        {onPost ? (
+          <section>
+            <h3 class="detail-heading">Who's on it</h3>
+            <p>
+              {t.assignee_id === null
+                ? t.status === "Completed Tasks"
+                  ? "Done."
+                  : "Nobody yet."
+                : `${name(t.assignee_id)}${t.status === "Completed Tasks" ? " did it." : " is on it."}`}
+            </p>
+            <TaskButtons t={t} me={props.me} runs={props.postRuns === true} />
+          </section>
+        ) : null}
+        {canStatus && !onPost ? (
           <section>
             <h3 class="detail-heading">Status</h3>
             <form class="task-row" method="post" action={`${base}/status`}>
@@ -296,7 +312,7 @@ function Details(props: View & { withMap?: boolean }) {
             </form>
           </section>
         ) : null}
-        <section>
+        <section hidden={onPost}>
           <h3 class="detail-heading">Assigned To</h3>
           {t.assignee_id === null ? (
             <span>Not assigned.</span>
@@ -394,7 +410,7 @@ async function namesFor(db: Database, ids: Iterable<string>): Promise<Map<string
 
 async function viewOf(db: Database, t: Task, me: string | null, runs = false): Promise<View> {
   const comments = await commentsOf(db, t.id);
-  const members = await memberIdsOf(db, t.group_id);
+  const members = t.group_id === null ? [] : await memberIdsOf(db, t.group_id);
   const ids = [t.person_id, ...members, ...comments.map((c) => c.person_id)];
   if (t.assignee_id !== null) ids.push(t.assignee_id);
   const names = await namesFor(db, ids);
@@ -451,23 +467,37 @@ export async function openTaskCounts(db: Database, ids: string[]): Promise<Map<s
 export async function openTasks(
   db: Database,
   most: number,
-): Promise<{ id: string; title: string; group: string; priority: string; hours: string }[]> {
+): Promise<
+  { id: string; title: string; group: string; post: string; priority: string; hours: string }[]
+> {
   const rows = await db.sql<
-    { id: string; title: string; group_id: string; priority: string; hours: string }[]
+    {
+      id: string;
+      title: string;
+      group_id: string | null;
+      post_id: string | null;
+      priority: string;
+      hours: string;
+    }[]
   >`
-    select id, title, group_id, priority, hours::text as hours from task_cards_tasks
+    select id, title, group_id, post_id, priority, hours::text as hours from task_cards_tasks
     where status = 'Available Tasks' and assignee_id is null
     order by case priority when 'Urgent' then 0 when 'Pressing' then 1 else 2 end, created_at desc
     limit ${most}
   `;
   const names = await groupNames(
     db,
-    rows.map((r) => r.group_id),
+    rows.flatMap((r) => (r.group_id === null ? [] : [r.group_id])),
   );
+  const posts = new Map<string, string>();
+  for (const r of rows)
+    if (r.post_id !== null && !posts.has(r.post_id))
+      posts.set(r.post_id, (await postById(db, r.post_id))?.title ?? "");
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
-    group: names.get(r.group_id) ?? "",
+    group: r.group_id === null ? "" : (names.get(r.group_id) ?? ""),
+    post: r.post_id === null ? "" : (posts.get(r.post_id) ?? ""),
     priority: r.priority,
     hours: r.hours,
   }));
@@ -819,6 +849,7 @@ async function mayRun(
   action = "task-cards.edit-own",
 ): Promise<boolean> {
   if (allowed(actor, action, { ownerId: t.person_id, members: [] })) return true;
+  if (t.group_id === null) return action === "task-cards.edit-own" && runsPostTask(db, actor, t);
   return !actor.throughAssistant && (await runsGroup(db, actor, t.group_id));
 }
 
@@ -840,6 +871,507 @@ function placeFields(form: Record<string, unknown>) {
     postal: place("postal_code"),
     lat: both ? lat : null,
     long: both ? long : null,
+  };
+}
+
+// ---- Tasks on Idea and Subject posts (LNP45c) ----
+// Tony: "Idea and Subject posts really should have a section to list tasks and Yvonne should be
+// able to see, edit and write them." A fresh look (Tony: "The old task cards looked like shit too
+// so feel free to redesign 'em"): each task is one line that opens; the basics up front, the rest
+// under Advanced features ("there's a lotta stuff that's for advanced features most people won't
+// want or need. And will get intimicated by"). The place is words, a pin on the map, or both
+// ("We wanna incorporate the mapping feature and give them the option to use text").
+
+// The post types that have a Tasks section.
+export const TASK_POST_TYPES = ["idea", "subject"];
+
+// What a post task's state says in plain words.
+function stateOf(t: Task, names: Map<string, string>): { words: string; kind: string } {
+  if (t.status === "Completed Tasks") return { words: "Done", kind: "done" };
+  if (t.assignee_id !== null)
+    return { words: `${names.get(t.assignee_id) ?? "Someone"} is on it`, kind: "taken" };
+  return { words: "Open: needs someone", kind: "open" };
+}
+
+// The place of a post task in words, empty when it has none.
+function placeWords(t: Task): string {
+  return [t.city, t.region, t.country, t.postal_code].filter((x) => x !== "").join(", ");
+}
+
+// Who may change or remove a post task: its writer, and the post's writer.
+async function runsPostTask(db: Database, actor: Actor, t: Task): Promise<boolean> {
+  if (actor.personId === null) return false;
+  if (allowed(actor, "task-cards.edit-own", { ownerId: t.person_id, members: [] })) return true;
+  if (t.post_id === null) return false;
+  return (await postById(db, t.post_id))?.ownerId === actor.personId;
+}
+
+// The buttons on a post task for this person: take it on, let go, mark done, open again.
+function TaskButtons(props: { t: Task; me: string | null; runs: boolean }) {
+  const t = props.t;
+  const base = `/task-cards/${t.id}`;
+  const mine = props.me !== null && t.assignee_id === props.me;
+  const done = t.status === "Completed Tasks";
+  const button = (to: string, label: string, kind = "button-plain") => (
+    <form method="post" action={`${base}/${to}`}>
+      <button class={`button ${kind} small`} type="submit">
+        {label}
+      </button>
+    </form>
+  );
+  if (props.me === null)
+    return (
+      <p class="meta">
+        <a href="/accounts/sign-in">Sign in</a> to take this task on.
+      </p>
+    );
+  return (
+    <div class="tk-buttons">
+      {!done && t.assignee_id === null ? button("take", "I'll do this", "button-main") : null}
+      {!done && (mine || props.runs) ? button("finish", "Mark done", "button-main") : null}
+      {!done && mine ? button("let-go", "Let it go") : null}
+      {done && (mine || props.runs) ? button("reopen", "Open it again") : null}
+      {props.runs ? (
+        <a class="button button-plain small" href={`${base}/edit`}>
+          Edit
+        </a>
+      ) : null}
+      <a class="button button-plain small" href={base}>
+        Its page and comments
+      </a>
+    </div>
+  );
+}
+
+// One task on a post: a line with its state, which opens to show the rest.
+function TaskLine(props: { v: View; runs: boolean }) {
+  const t = props.v.t;
+  const state = stateOf(t, props.v.names);
+  const place = placeWords(t);
+  const pinned = t.lat !== null && t.long !== null;
+  return (
+    <details class={`tk tk-${state.kind}`} id={`task-${t.id}`}>
+      <summary>
+        <span class="tk-dot" aria-hidden="true"></span>
+        <span class="tk-title">{t.title}</span>
+        <span class="tk-state">{state.words}</span>
+        {t.priority === "Casual" ? null : (
+          <span class={priorityClass(t.priority)}>{t.priority}</span>
+        )}
+      </summary>
+      <div class="tk-body">
+        {t.description === "" ? null : t.description.split(/\n\s*\n/).map((part) => <p>{part}</p>)}
+        {place === "" && !pinned ? null : (
+          <p class="tk-where">
+            <Icon name="bi-pin-map" /> {place === "" ? "Pinned on the map" : place}
+            {pinned ? (
+              <>
+                {" "}
+                <a href={`/task-cards/${t.id}`}>See it on the map</a>
+              </>
+            ) : null}
+          </p>
+        )}
+        <p class="meta">
+          About {hoursText(t.hours)} hours
+          {t.check_back_date === null ? "" : `, by ${longDate(t.check_back_date, true)}`}. Added by{" "}
+          {props.v.names.get(t.person_id) ?? "?"}
+          {props.v.comments.length === 0
+            ? ""
+            : `, ${props.v.comments.length} comment${props.v.comments.length === 1 ? "" : "s"}`}
+          .
+        </p>
+        {t.skills.length === 0 ? null : (
+          <div class="skills-preview">
+            {t.skills.map((s) => (
+              <span class="skill-pill">{s}</span>
+            ))}
+          </div>
+        )}
+        <TaskButtons t={t} me={props.v.me} runs={props.runs} />
+      </div>
+    </details>
+  );
+}
+
+// The boxes for a post task, new or being changed: the basics, then Advanced features folded.
+function PostTaskForm(props: { action: string; t?: Task; problem?: string }) {
+  const t = props.t;
+  const pinned = t !== undefined && t.lat !== null && t.long !== null;
+  const advanced =
+    t !== undefined &&
+    (t.skills.length > 0 ||
+      t.priority !== "Casual" ||
+      Number(t.hours) !== 1 ||
+      t.check_back_date !== null ||
+      placeWords(t) !== "" ||
+      pinned);
+  return (
+    <form class="tk-form" method="post" action={props.action} enctype="multipart/form-data">
+      {props.problem === undefined ? null : <p class="notice">{props.problem}</p>}
+      <div class="field">
+        <label for="tk-title">What's the task?</label>
+        <input
+          id="tk-title"
+          name="title"
+          required
+          maxlength={200}
+          value={t?.title ?? ""}
+          placeholder="Like: Ask the library about a meeting room"
+        />
+      </div>
+      <div class="field">
+        <label for="tk-what">More about it (optional)</label>
+        <textarea id="tk-what" name="description" rows={3} placeholder="What needs doing, and why">
+          {t?.description ?? ""}
+        </textarea>
+      </div>
+      <details class="tk-advanced" open={advanced}>
+        <summary>Advanced features</summary>
+        <div class="field">
+          <label for="tk-place">Where (optional)</label>
+          <input
+            id="tk-place"
+            name="place"
+            maxlength={100}
+            value={t === undefined ? "" : placeWords(t)}
+            placeholder="A city, an address, or Online"
+          />
+        </div>
+        <div class="tk-pin" data-mode={pinned ? "map" : "text"}>
+          <label class="tk-check">
+            <input
+              type="checkbox"
+              name="pin"
+              value="yes"
+              checked={pinned}
+              onchange="this.closest('.tk-pin').dataset.mode=this.checked?'map':'text'"
+            />{" "}
+            Also pin it on the map (press the map where it is)
+          </label>
+          <div class="tk-map">
+            <Hidden name="lat" value={pinned ? String(t?.lat) : ""} />
+            <Hidden name="long" value={pinned ? String(t?.long) : ""} />
+            <div
+              class="map-box map-box-task"
+              data-map="pick"
+              data-lookup={MAPS.lookup}
+              data-tiles={MAPS.tiles}
+              data-credit={MAPS.credit}
+            ></div>
+          </div>
+        </div>
+        <div class="task-two">
+          <div class="field">
+            <label for="tk-hours">About how many hours</label>
+            <input
+              id="tk-hours"
+              name="hours"
+              type="number"
+              step="0.1"
+              min="0.1"
+              max="999.99"
+              value={t === undefined ? "1.0" : hoursText(t.hours)}
+            />
+          </div>
+          <div class="field">
+            <label for="tk-priority">How pressing</label>
+            <select id="tk-priority" name="priority">
+              {PRIORITIES.map((p) => (
+                <option value={p} selected={p === (t?.priority ?? "Casual")}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="tk-skills">Skills that help (separated by commas)</label>
+          <input
+            id="tk-skills"
+            name="skills"
+            value={t?.skills.join(", ") ?? ""}
+            placeholder="Writing, Phone calls, Spanish"
+          />
+        </div>
+        <div class="field">
+          <label for="tk-date">Done by (optional)</label>
+          <input
+            id="tk-date"
+            name="check_back_date"
+            type="date"
+            value={
+              t === undefined || t.check_back_date === null
+                ? ""
+                : t.check_back_date.toISOString().slice(0, 10)
+            }
+          />
+        </div>
+        <div class="field">
+          <label for="tk-pictures">Pictures (optional)</label>
+          <input
+            id="tk-pictures"
+            name="images"
+            type="file"
+            multiple
+            accept="image/jpeg, image/png"
+          />
+        </div>
+      </details>
+      <button class="button button-main" type="submit">
+        {t === undefined ? "Add task" : "Save task"}
+      </button>
+      <MapScripts />
+    </form>
+  );
+}
+
+// The Tasks section of an Idea or Subject post: open ones first, then done ones, and a folded
+// box to add one. It starts open when the post has tasks.
+export async function postTasksSection(
+  kit: Kit,
+  actor: Actor,
+  post: { id: string; ownerId: string },
+) {
+  const tasks = await kit.db.sql<Task[]>`
+    select * from task_cards_tasks where post_id = ${post.id}
+    order by (status = 'Completed Tasks'), created_at, id
+  `;
+  const views: View[] = [];
+  for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId));
+  const runs = (t: Task) =>
+    actor.personId !== null && (actor.personId === t.person_id || actor.personId === post.ownerId);
+  const open = tasks.filter((t) => t.status !== "Completed Tasks").length;
+  const canAdd = actor.personId !== null && allowed(actor, "task-cards.create");
+  return (
+    <details class="section tk-section" id="tasks" open={tasks.length > 0}>
+      <summary>
+        <h3 class="section-title">
+          Tasks: <span class="task-count">{open}</span>
+        </h3>
+      </summary>
+      <div class="section-body">
+        {tasks.length === 0 ? (
+          <p class="meta">
+            No tasks yet. Tasks are small things people can do to move this forward.
+          </p>
+        ) : (
+          views.map((v) => <TaskLine v={v} runs={runs(v.t)} />)
+        )}
+        {canAdd ? (
+          <details class="tk-add">
+            <summary class="button button-plain small">Add a task</summary>
+            <PostTaskForm action={`/task-cards/post/${post.id}/new`} />
+          </details>
+        ) : actor.personId === null ? (
+          <p class="meta">
+            <a href="/accounts/sign-in">Sign in</a> to add a task.
+          </p>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+// A post's tasks for Yvonne, with their ids, so she can talk about them, change them and take
+// people to them.
+export async function postTasksBrief(db: Database, postId: string): Promise<string> {
+  const rows = await db.sql<Task[]>`
+    select * from task_cards_tasks where post_id = ${postId} order by created_at, id limit 40
+  `;
+  const names = await namesFor(
+    db,
+    rows.flatMap((t) => (t.assignee_id === null ? [] : [t.assignee_id])),
+  );
+  const list = rows
+    .map((t) => {
+      const place = placeWords(t);
+      return (
+        `\n- ${t.id}: ${t.title} (${stateOf(t, names).words}; about ${hoursText(t.hours)} hours` +
+        `${t.priority === "Casual" ? "" : `; ${t.priority}`}${place === "" ? "" : `; ${place}`})` +
+        `${t.description === "" ? "" : `: ${shortText(t.description, 200)}`}`
+      );
+    })
+    .join("");
+  return (
+    `\n\nThis post's tasks (its Tasks section; each one's own page is /task-cards/ID):` +
+    (list === "" ? " none yet." : list) +
+    TASK_HOW
+  );
+}
+
+// Saves a new post task; its ID.
+async function addPostTask(
+  kit: Kit,
+  postId: string,
+  personId: string,
+  f: Fields,
+  at: ReturnType<typeof postPlace>,
+): Promise<string> {
+  const id = newId();
+  await kit.db.sql`
+    insert into task_cards_tasks
+      (id, post_id, person_id, title, description, skills, priority, hours, check_back_date,
+        city, region, country, postal_code, lat, long)
+    values (${id}, ${postId}, ${personId}, ${f.title}, ${f.description}, ${f.skills},
+      ${f.priority}, ${f.hours}, ${f.checkBack}, ${at.city}, ${at.region}, ${at.country},
+      ${at.postal}, ${at.lat}, ${at.long})
+  `;
+  return id;
+}
+
+// Moves a post task: taken (by this person, when nobody has it), open (let go by whoever has
+// it, or opened again by those who run it), done (by whoever has it, or those who run it).
+// False when this person may not.
+async function setState(
+  db: Database,
+  t: Task,
+  to: "open" | "taken" | "done",
+  me: string,
+  runs: boolean,
+): Promise<boolean> {
+  const mine = t.assignee_id === me;
+  if (to === "taken") {
+    if (t.assignee_id !== null || t.status === "Completed Tasks") return false;
+    await db.sql`
+      update task_cards_tasks set assignee_id = ${me}, status = 'Under Progress' where id = ${t.id}`;
+    return true;
+  }
+  if (to === "done") {
+    if (!mine && !runs) return false;
+    await db.sql`update task_cards_tasks set status = 'Completed Tasks' where id = ${t.id}`;
+    return true;
+  }
+  if (!mine && !runs) return false;
+  await db.sql`
+    update task_cards_tasks set assignee_id = null, status = 'Available Tasks' where id = ${t.id}`;
+  return true;
+}
+
+// Yvonne's task blocks in an answer (LNP45c): each is saved as the person (when they may) and
+// turned into one plain line saying what happened. A task she added gets a Take me there line.
+const TASK_BLOCK = /\[\[task(?:-edit:\s*([0-9a-z]{26}))?\]\]([\s\S]*?)\[\[\/task(?:-edit)?\]\]/g;
+export async function taskMarks(
+  kit: Kit,
+  asked: Actor,
+  postNumber: string,
+  answer: string,
+): Promise<string> {
+  if (!answer.includes("[[task")) return answer;
+  const actor: Actor = { ...asked, throughAssistant: true };
+  let out = answer;
+  let added: string | null = null;
+  for (const m of [...answer.matchAll(TASK_BLOCK)]) {
+    const said: Record<string, string> = {};
+    for (const line of (m[2] ?? "").split("\n")) {
+      const at = line.indexOf(":");
+      if (at > 0) said[line.slice(0, at).trim().toLowerCase()] = line.slice(at + 1).trim();
+    }
+    let note: string;
+    if (actor.personId === null) note = "(I can save tasks only for people who are signed in.)";
+    else if (m[1] === undefined) {
+      const post = postNumber === "" ? null : await postById(kit.db, postNumber);
+      const f =
+        post === null || !TASK_POST_TYPES.includes(post.type)
+          ? "Tasks go on Idea and Subject posts."
+          : await readFields(kit, taskForm(said, null));
+      if (typeof f === "string" || post === null) note = `(I couldn't add that task: ${String(f)})`;
+      else {
+        added = await addPostTask(kit, post.id, actor.personId, f, postPlace(taskForm(said, null)));
+        note = `I added the task "${f.title}".`;
+      }
+    } else {
+      const t = await taskById(kit.db, m[1]);
+      if (t === null || t.post_id === null) note = "(I couldn't find that task.)";
+      else {
+        const runs = await runsPostTask(kit.db, actor, t);
+        const state = (said["state"] ?? "").toLowerCase();
+        const changes = Object.keys(said).some((k) => k !== "state");
+        let ok = true;
+        if (changes) {
+          if (!runs) ok = false;
+          else {
+            const form = taskForm(said, t);
+            const f = await readFields(kit, form);
+            if (typeof f === "string") ok = false;
+            else {
+              const at = postPlace(form);
+              await kit.db.sql`
+                update task_cards_tasks set title = ${f.title}, description = ${f.description},
+                  skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
+                  check_back_date = ${f.checkBack}, city = ${at.city}, lat = ${at.lat},
+                  long = ${at.long}
+                where id = ${t.id}`;
+            }
+          }
+        }
+        if (ok && ["open", "taken", "done"].includes(state)) {
+          const now = (await taskById(kit.db, t.id)) ?? t;
+          ok = await setState(
+            kit.db,
+            now,
+            state as "open" | "taken" | "done",
+            actor.personId,
+            runs,
+          );
+        }
+        note = ok
+          ? `I updated the task "${t.title}".`
+          : `(I couldn't change the task "${t.title}": only its writer, the post's writer or whoever is on it can.)`;
+      }
+    }
+    out = out.replace(m[0], note);
+  }
+  if (added !== null && !out.includes("[[go:"))
+    out += `\n[[go: /task-cards/${added} | Here's the task. You can change it or take it on here.]]`;
+  return out;
+}
+
+// A form like the task boxes send, from Yvonne's lines, on top of a task's present values.
+function taskForm(said: Record<string, string>, t: Task | null): Record<string, unknown> {
+  const has = (k: string) => said[k] !== undefined;
+  const pinned = t !== null && t.lat !== null && t.long !== null;
+  return {
+    title: said["title"] ?? t?.title ?? "",
+    description: said["what"] ?? t?.description ?? "",
+    place: said["place"] ?? (t === null ? "" : placeWords(t)),
+    hours: said["hours"] ?? (t === null ? "1" : hoursText(t.hours)),
+    priority: said["pressing"] ?? t?.priority ?? "Casual",
+    skills: said["skills"] ?? t?.skills.join(", ") ?? "",
+    check_back_date:
+      said["done by"] ??
+      (t === null || t.check_back_date === null
+        ? ""
+        : t.check_back_date.toISOString().slice(0, 10)),
+    pin: pinned && !has("place") ? "yes" : "",
+    lat: pinned ? String(t?.lat) : "",
+    long: pinned ? String(t?.long) : "",
+  };
+}
+
+// How Yvonne writes and changes a post's tasks.
+const TASK_HOW = [
+  "\nTo add a task to this post, once they said yes to what you showed them, write a block:",
+  "[[task]] on its own line, then lines like 'title: Call the library', 'what: more about it',",
+  "and only if they gave them 'place: words', 'hours: 2', 'pressing: Casual, Pressing or Urgent',",
+  "'skills: a, b', 'done by: 2027-01-31', then [[/task]]. To change one, the same with",
+  "[[task-edit: ID]] and only the lines that change, plus 'state: open', 'state: taken' (they",
+  "take it on) or 'state: done' if asked. Only the task's writer or the post's writer can change",
+  "it; anyone signed in can add one or take one on.",
+].join(" ");
+
+// The place from a post task's form: the words in Where, and the map pin only when Also pin
+// it on the map is ticked.
+function postPlace(form: Record<string, unknown>) {
+  const pinned = text(form, "pin") === "yes";
+  const at = placeFields(form);
+  return {
+    city: text(form, "place").slice(0, 100),
+    region: "",
+    country: "",
+    postal: "",
+    lat: pinned ? at.lat : null,
+    long: pinned ? at.long : null,
   };
 }
 
@@ -870,6 +1402,50 @@ export const room: Room = {
       `/groups/${groupId}${note === undefined ? "" : `?note=${encodeURIComponent(note)}`}${
         taskId === undefined ? "#tasks" : `#task-${taskId}`
       }`;
+    // Back to where a task lives: its group's page, or its post (LNP45c).
+    const homeOf = async (t: Task, note?: string, taskId?: string) =>
+      t.group_id !== null
+        ? toGroup(t.group_id, note, taskId)
+        : `${await postAddress(kit.db, t.post_id ?? "")}${
+            note === undefined ? "" : `?note=${encodeURIComponent(note)}`
+          }${taskId === undefined ? "#tasks" : `#task-${taskId}`}`;
+
+    // A new task on an Idea or Subject post (LNP45c): anyone signed in may add one.
+    router.post("/post/:postId/new", async (c) => {
+      const post = await postById(kit.db, c.req.param("postId"));
+      if (post === null || !TASK_POST_TYPES.includes(post.type)) return c.notFound();
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null || !allowed(actor, "task-cards.create"))
+        return c.redirect("/accounts/sign-in", 303);
+      const form = await c.req.parseBody({ all: true });
+      const back = await postAddress(kit.db, post.id);
+      const f = await readFields(kit, form);
+      if (typeof f === "string")
+        return c.redirect(`${back}?note=${encodeURIComponent(f)}#tasks`, 303);
+      const id = await addPostTask(kit, post.id, actor.personId, f, postPlace(form));
+      await addPictures(id, form);
+      return c.redirect(`${back}#task-${id}`, 303);
+    });
+
+    // Taking a post task on, letting it go, marking it done, opening it again (LNP45c).
+    const turn = (to: string, how: (t: Task, actor: Actor, me: string) => Promise<boolean>) =>
+      router.post(`/:id/${to}`, async (c) => {
+        const t = await taskById(kit.db, c.req.param("id"));
+        if (t === null || t.post_id === null) return c.notFound();
+        const actor = await actorOf(kit.db, c);
+        if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
+        const ok = await how(t, actor, actor.personId);
+        const no = "Only the task's writer, the post's writer or whoever is on it can do that.";
+        return c.redirect(await homeOf(t, ok ? undefined : no, t.id), 303);
+      });
+    turn("take", async (t, _a, me) => setState(kit.db, t, "taken", me, false));
+    turn("let-go", async (t, _a, me) => setState(kit.db, t, "open", me, false));
+    turn("finish", async (t, a, me) =>
+      setState(kit.db, t, "done", me, await runsPostTask(kit.db, a, t)),
+    );
+    turn("reopen", async (t, a, me) =>
+      setState(kit.db, t, "open", me, await runsPostTask(kit.db, a, t)),
+    );
 
     router.post("/new/:groupId", async (c) => {
       const groupId = c.req.param("groupId");
@@ -917,14 +1493,16 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      const v = await viewOf(kit.db, t, actor.personId, await runsGroup(kit.db, actor, t.group_id));
+      const runs = t.group_id === null ? false : await runsGroup(kit.db, actor, t.group_id);
+      const v = await viewOf(kit.db, t, actor.personId, runs);
+      const postRuns = t.group_id === null ? await runsPostTask(kit.db, actor, t) : undefined;
       const body = (
         <div class="task-page">
           <div class="task-page-top">
-            <a class="button button-plain small" href={`/groups/${t.group_id}`}>
-              Back to Group
+            <a class="button button-plain small" href={await homeOf(t)}>
+              {t.group_id === null ? "Back to the post" : "Back to Group"}
             </a>
-            {actor.personId === t.person_id ? (
+            {actor.personId === t.person_id && t.group_id !== null ? (
               <a class="button button-plain small" href={`/task-cards/${t.id}/edit`}>
                 <Icon name="pen" /> Edit
               </a>
@@ -932,7 +1510,11 @@ export const room: Room = {
           </div>
           <h1>{t.title}</h1>
           <div class="card">
-            <Details {...v} withMap />
+            {postRuns === undefined ? (
+              <Details {...v} withMap />
+            ) : (
+              <Details {...v} withMap postRuns={postRuns} />
+            )}
           </div>
         </div>
       );
@@ -947,7 +1529,11 @@ export const room: Room = {
       const body = (
         <div class="card task-edit-page">
           <h1 class="center">Edit</h1>
-          <EditForm t={t} />
+          {t.group_id === null ? (
+            <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} />
+          ) : (
+            <EditForm t={t} />
+          )}
           <form
             method="post"
             action={`/task-cards/${t.id}/delete`}
@@ -969,11 +1555,21 @@ export const room: Room = {
       if (!(await mayRun(kit.db, actor, t))) return c.redirect(`/task-cards/${t.id}`, 303);
       const form = await c.req.parseBody({ all: true });
       const f = await readFields(kit, form);
-      if (typeof f === "string") return screen(c, kit, "Edit", <EditForm t={t} problem={f} />);
+      if (typeof f === "string")
+        return screen(
+          c,
+          kit,
+          "Edit",
+          t.group_id === null ? (
+            <PostTaskForm action={`/task-cards/${t.id}/edit`} t={t} problem={f} />
+          ) : (
+            <EditForm t={t} problem={f} />
+          ),
+        );
       const status = (STATUSES as readonly string[]).includes(text(form, "status"))
         ? text(form, "status")
         : t.status;
-      const at = placeFields(form);
+      const at = t.group_id === null ? postPlace(form) : placeFields(form);
       await kit.db.sql`
         update task_cards_tasks set title = ${f.title}, description = ${f.description},
           skills = ${f.skills}, priority = ${f.priority}, hours = ${f.hours},
@@ -983,7 +1579,7 @@ export const room: Room = {
         where id = ${t.id}
       `;
       await addPictures(t.id, form);
-      return c.redirect(toGroup(t.group_id, "Task was successfully updated.", t.id), 303);
+      return c.redirect(await homeOf(t, "Task was successfully updated.", t.id), 303);
     });
 
     router.post("/:id/delete", async (c) => {
@@ -996,7 +1592,7 @@ export const room: Room = {
       `)
         await kit.files.remove(p.file_key);
       await kit.db.sql`delete from task_cards_tasks where id = ${t.id}`;
-      return c.redirect(toGroup(t.group_id, "Task was successfully destroyed."), 303);
+      return c.redirect(await homeOf(t, "Task was successfully destroyed."), 303);
     });
 
     // Moves a task between Available, Under Progress and Completed. The old site let anyone
@@ -1006,19 +1602,19 @@ export const room: Room = {
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null) return c.redirect("/accounts/sign-in", 303);
-      const members = await memberIdsOf(kit.db, t.group_id);
+      const members = t.group_id === null ? [] : await memberIdsOf(kit.db, t.group_id);
       const status = text(await c.req.parseBody(), "status");
       if (
         (STATUSES as readonly string[]).includes(status) &&
-        (members.includes(actor.personId) || actor.personId === t.person_id)
+        (members.includes(actor.personId) ||
+          actor.personId === t.person_id ||
+          actor.personId === t.assignee_id ||
+          (t.group_id === null && (await runsPostTask(kit.db, actor, t))))
       ) {
         await kit.db.sql`update task_cards_tasks set status = ${status} where id = ${t.id}`;
-        return c.redirect(toGroup(t.group_id, "Task was successfully updated.", t.id), 303);
+        return c.redirect(await homeOf(t, "Task was successfully updated.", t.id), 303);
       }
-      return c.redirect(
-        toGroup(t.group_id, "Only the group's members can move its tasks.", t.id),
-        303,
-      );
+      return c.redirect(await homeOf(t, "Only the group's members can move its tasks.", t.id), 303);
     });
 
     // Gives the task to one of the group's members, or to nobody. Only its writer may.
@@ -1026,16 +1622,16 @@ export const room: Room = {
       const t = await taskById(kit.db, c.req.param("id"));
       if (t === null) return c.notFound();
       const actor = await actorOf(kit.db, c);
-      if (!(await mayRun(kit.db, actor, t, "task-cards.assign")))
-        return c.redirect(toGroup(t.group_id, undefined, t.id), 303);
+      if (t.group_id === null || !(await mayRun(kit.db, actor, t, "task-cards.assign")))
+        return c.redirect(await homeOf(t, undefined, t.id), 303);
       const who = text(await c.req.parseBody(), "assignee");
-      const members = await memberIdsOf(kit.db, t.group_id);
+      const members = t.group_id === null ? [] : await memberIdsOf(kit.db, t.group_id);
       if (who !== "" && !members.includes(who))
-        return c.redirect(toGroup(t.group_id, undefined, t.id), 303);
+        return c.redirect(await homeOf(t, undefined, t.id), 303);
       await kit.db.sql`
         update task_cards_tasks set assignee_id = ${who === "" ? null : who} where id = ${t.id}
       `;
-      return c.redirect(toGroup(t.group_id, "Task was successfully updated.", t.id), 303);
+      return c.redirect(await homeOf(t, "Task was successfully updated.", t.id), 303);
     });
 
     router.post("/:id/comment", async (c) => {
@@ -1051,7 +1647,7 @@ export const room: Room = {
           values (${newId()}, ${t.id}, ${actor.personId}, ${checked.text})
         `;
       }
-      return c.redirect(toGroup(t.group_id, undefined, t.id), 303);
+      return c.redirect(await homeOf(t, undefined, t.id), 303);
     });
 
     router.post("/:id/comment/:commentId/delete", async (c) => {
@@ -1065,7 +1661,7 @@ export const room: Room = {
           where id = ${commentId} and task_id = ${t.id} and person_id = ${actor.personId}
         `;
       }
-      return c.redirect(toGroup(t.group_id, undefined, t.id), 303);
+      return c.redirect(await homeOf(t, undefined, t.id), 303);
     });
 
     router.get("/picture/:id", async (c) => {

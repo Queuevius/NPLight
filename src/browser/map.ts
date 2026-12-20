@@ -81,6 +81,12 @@ function fillPlace(form: HTMLFormElement, lookup: string, y: number, x: number):
       set("region", a["state"] ?? a["region"] ?? a["county"]);
       set("country", a["country"]);
       set("postal_code", a["postcode"]);
+      // A post task's one Where box (LNP45c): the place's name, unless they typed one.
+      const place = form.querySelector<HTMLInputElement>('input[name="place"]');
+      if (place !== null && place.value.trim() === "")
+        place.value = [a["city"] ?? a["town"] ?? a["village"], a["state"], a["country"]]
+          .filter((x) => x !== undefined && x !== "")
+          .join(", ");
     })
     .catch(() => undefined);
 }

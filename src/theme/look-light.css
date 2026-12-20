@@ -8070,3 +8070,129 @@ details.settings-card[open] > summary {
   color: #1a4fd0;
   border: 1px solid #9db3e6;
 }
+
+/* Tasks on Idea and Subject posts (LNP45c): one line each that opens, a coloured dot for its
+   state, the basics up front and Advanced features folded. */
+.tk {
+  border: 1px solid var(--color-line);
+  border-inline-start: 4px solid var(--color-info);
+  border-radius: var(--round);
+  background: var(--color-card);
+  margin-block-end: var(--space-2);
+}
+
+.tk-taken {
+  border-inline-start-color: var(--color-warning-text);
+}
+
+.tk-done {
+  border-inline-start-color: var(--color-success);
+  opacity: 0.8;
+}
+
+.tk > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tk > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tk-dot {
+  inline-size: 0.7em;
+  block-size: 0.7em;
+  border-radius: 50%;
+  background: var(--color-info);
+  flex: none;
+}
+
+.tk-taken .tk-dot {
+  background: var(--color-warning-text);
+}
+
+.tk-done .tk-dot {
+  background: var(--color-success);
+}
+
+.tk-title {
+  font-weight: 600;
+  flex: 1 1 12em;
+}
+
+.tk-done .tk-title {
+  text-decoration: line-through;
+}
+
+.tk-state {
+  color: var(--color-muted);
+  font-size: 0.9rem;
+}
+
+.tk-body {
+  padding: 0 var(--space-3) var(--space-3);
+}
+
+.tk-body p {
+  margin-block: 0 var(--space-2);
+}
+
+.tk-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+}
+
+.tk-buttons form {
+  margin: 0;
+}
+
+.tk-add {
+  margin-block-start: var(--space-3);
+}
+
+.tk-add > summary {
+  display: inline-block;
+  list-style: none;
+}
+
+.tk-add > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tk-form {
+  margin-block-start: var(--space-3);
+}
+
+.tk-advanced {
+  border: 1px dashed var(--color-line);
+  border-radius: var(--round);
+  padding: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+}
+
+.tk-advanced > summary {
+  cursor: pointer;
+  color: var(--color-muted);
+}
+
+.tk-advanced[open] > summary {
+  margin-block-end: var(--space-2);
+}
+
+.tk-check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block-end: var(--space-2);
+}
+
+.tk-pin:not([data-mode="map"]) .tk-map {
+  display: none;
+}

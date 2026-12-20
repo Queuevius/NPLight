@@ -512,7 +512,8 @@ export async function supportHow(db: Database, said: string): Promise<string> {
         tasks
           .map(
             (t) =>
-              `\n- ${t.title}${t.group === "" ? "" : ` (group: ${t.group})`}, ${t.priority}, about ` +
+              `\n- ${t.title}${t.group === "" ? "" : ` (group: ${t.group})`}` +
+              `${t.post === "" ? "" : ` (on the post: ${t.post})`}, ${t.priority}, about ` +
               `${t.hours} hours: needpedia.org/task-cards/${t.id}`,
           )
           .join("");

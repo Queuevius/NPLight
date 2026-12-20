@@ -55,6 +55,7 @@ import {
   tourHow,
   tourStepFor,
 } from "../onboarding/offers.tsx";
+import { TASK_POST_TYPES, postTasksBrief, taskMarks } from "../task-cards/offers.tsx";
 import {
   BCB,
   BCB_DEFAULT,
@@ -2330,7 +2331,8 @@ async function postContext(kit: Kit, c: Context, number: string): Promise<string
   const words = textOf(post.body).slice(0, POST_WORDS);
   return (
     `\n\nThe person is looking at the Needpedia post titled "${post.title}" ` +
-    `(address /posts/${post.number}). Its text:\n${words}`
+    `(address /posts/${post.number}). Its text:\n${words}` +
+    (TASK_POST_TYPES.includes(post.type) ? await postTasksBrief(kit.db, post.id) : "")
   );
 }
 
@@ -3121,6 +3123,8 @@ export const room: Room = {
         });
         answer = `${made.rest || `Your tour "${made.title}" is ready.`}\n[[start-tour:${tourId}]]`;
       }
+      // Tasks she added or changed on the post they're on (LNP45c), saved as them.
+      answer = await taskMarks(kit, actor, where.post, answer);
       // Take me there (LNP45b): only when no tour was made; one page a message.
       const go = GO_MARK.exec(answer);
       if (go !== null && again === null && made === null) {
