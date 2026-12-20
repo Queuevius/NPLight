@@ -34,8 +34,8 @@
       what === "ai"
         ? `You get ${credits.toLocaleString("en-US")} more AI credits each month.`
         : what === "donate"
-          ? `You give $${dollars} a month to support Needpedia. Thank you!`
-          : `You get ${gb} GB more server space each month.`;
+          ? `You give $${dollars} a month to support Needpedia. This helps us budget future expenses and is tremendously helpful. Thank you!`
+          : `You get your server space limit raised by ${gb} GB.`;
   };
   form.addEventListener("input", show);
   form.addEventListener("change", show);

@@ -10,7 +10,7 @@
 import type { Kit } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
-import { Button, Icon, STAMP } from "../../theme/offers.tsx";
+import { Icon, STAMP } from "../../theme/offers.tsx";
 import { DONATE_LINKS } from "../../core/adapters/offers.ts";
 import { openTasks } from "../task-cards/offers.tsx";
 
@@ -39,7 +39,10 @@ export const SUB_WORDS: Record<SubWhat, string> = {
 
 // What a subscription adds, in words: "3 GB more server space each month".
 export function subGets(what: SubWhat, dollars: number): string {
-  if (what === "space") return `${dollars * PER_DOLLAR.spaceGb} GB more server space each month`;
+  // A space limit, not disk bought for each person: we add disk in blocks as subscriptions grow
+  // (Tony, LNP43c: "for now there's a few jumps even if I buy server space elsewhere").
+  if (what === "space")
+    return `your server space limit raised by ${dollars * PER_DOLLAR.spaceGb} GB`;
   if (what === "ai")
     return `${(dollars * PER_DOLLAR.aiCredits).toLocaleString("en-US")} more AI credits each month`;
   return "a monthly donation to Needpedia";
@@ -202,7 +205,7 @@ export async function actOnSubscribe(
 export async function supportHow(db: Database, said: string): Promise<string> {
   const lines = [
     "\n\nSupporting Needpedia (needpedia.org/support). Subscriptions are whole dollars a month,",
-    `added one at a time: server space (${PER_DOLLAR.spaceGb} GB more a month for each dollar),`,
+    `added one at a time: server space (their space limit up ${PER_DOLLAR.spaceGb} GB for each dollar),`,
     `AI credits (${PER_DOLLAR.aiCredits.toLocaleString("en-US")} more a month for each dollar), or`,
     "simply a monthly donation. Every subscription also gets full access to our videos and other",
     "content on Patreon. You can put subscriptions together for a signed-in person: once they say",
@@ -286,7 +289,7 @@ const STATUS_WORDS: Record<string, string> = { asked: "Starting soon", active: "
 
 // A person's subscriptions with a Stop button each; on the Support page and in Settings.
 export function SubscriptionList(props: { subs: Subscription[]; back: string }) {
-  if (props.subs.length === 0) return <p class="support-small">You have no subscriptions yet.</p>;
+  if (props.subs.length === 0) return <p class="support-small">No subscriptions right now.</p>;
   const total = props.subs.reduce((n, s) => n + s.dollars, 0);
   return (
     <div class="support-subs">
@@ -342,26 +345,37 @@ export function SupportPage(props: {
     <div class="support-page">
       <div class="support-hero">
         <img class="support-logo" src="/site-pages/picture/support-logo" alt="" />
-        <div class="support-hero-words">
-          <p class="support-kicker">A free, open-source nonprofit</p>
-          <h1>Support Needpedia</h1>
-          <p class="support-lead">
-            People have good ideas for all kinds of things, but alone they usually won&#39;t manage
-            to make their ideas a reality. With an archive for all the best ideas on Earth, packed
-            full of support tools, we can make it incredibly easy to help each other, organize, and
-            find solutions to the problems we&#39;re facing.
-          </p>
-          <p class="support-sub">
-            So far Needpedia has been paid for mostly out of its founder&#39;s own pocket. Every bit
-            helps keep it fast, free and independent. We&#39;re very grateful for any support you
-            can give.
-          </p>
-        </div>
+        <h1>Support Needpedia</h1>
+        <p class="support-lead">
+          Good ideas are everywhere, but people often lack the connections, resources, and support
+          to bring them to life. Needpedia aims to change that by creating a shared archive of ideas
+          and a collection of tools that make it easy for anyone to find the best ideas on Earth and
+          help make them a reality.
+        </p>
+        <p class="support-sub">
+          Every bit helps keep it fast, free and independent. We&#39;re very grateful for any
+          support you can give.
+        </p>
       </div>
       {props.note === "" ? null : <p class="notice support-note">{props.note}</p>}
 
       <div class="support-ways">
-        <Tile id="subscribe" icon="heart" title="Subscribe to Needpedia">
+        <Tile
+          id="subscribe"
+          icon="bulb-globe"
+          title="Subscribe to Needpedia"
+          action={
+            props.signedIn ? (
+              <button type="submit" class="button button-main" form="support-sub-form">
+                Subscribe
+              </button>
+            ) : (
+              <a class="button button-main" href="/accounts/sign-in">
+                Sign in to subscribe
+              </a>
+            )
+          }
+        >
           <p>
             We provide users as much as we can, but with our limited resources they can run out
             pretty quickly. If you or your community needs more resources, feel free to subscribe
@@ -370,7 +384,8 @@ export function SupportPage(props: {
           </p>
           <ul class="support-rates">
             <li>
-              <strong>Server space:</strong> {PER_DOLLAR.spaceGb} GB more each month for every $1
+              <strong>Server space:</strong> your space limit goes up {PER_DOLLAR.spaceGb} GB for
+              every $1 a month
             </li>
             <li>
               <strong>AI credits:</strong> {PER_DOLLAR.aiCredits.toLocaleString("en-US")} more each
@@ -381,30 +396,32 @@ export function SupportPage(props: {
             </li>
           </ul>
           {props.signedIn ? (
-            <form class="support-sub-form" method="post" action="/assistants/support">
+            <form
+              class="support-sub-form"
+              id="support-sub-form"
+              method="post"
+              action="/assistants/support"
+            >
               <input type="hidden" name="kind" value="subscribe" />
               <div class="support-pills" role="radiogroup" aria-label="Subscribe for">
                 <Pill name="what" value="space" label="Server space" checked />
                 <Pill name="what" value="ai" label="AI credits" />
                 <Pill name="what" value="donate" label="Monthly donation" />
               </div>
-              <div class="support-amount">
-                <label class="support-dollars">
-                  <span>$</span>
-                  <input
-                    type="number"
-                    name="dollars"
-                    value="5"
-                    min="1"
-                    max={String(MOST_DOLLARS)}
-                    step="1"
-                    inputmode="numeric"
-                    aria-label="Dollars a month"
-                  />
-                  <span>a month</span>
-                </label>
-                <Button label="Subscribe" />
-              </div>
+              <label class="support-dollars">
+                <span>$</span>
+                <input
+                  type="number"
+                  name="dollars"
+                  value="5"
+                  min="1"
+                  max={String(MOST_DOLLARS)}
+                  step="1"
+                  inputmode="numeric"
+                  aria-label="Dollars a month"
+                />
+                <span>a month</span>
+              </label>
               <p
                 class="support-small support-gets"
                 data-space={String(PER_DOLLAR.spaceGb)}
@@ -414,22 +431,13 @@ export function SupportPage(props: {
                 You get {subGets("space", 5)}.
               </p>
             </form>
-          ) : (
-            <p>
-              <a class="button button-main" href="/accounts/sign-in">
-                Sign in to subscribe
-              </a>
-            </p>
-          )}
-          {props.signedIn ? (
+          ) : null}
+          {props.subs.length === 0 ? null : (
             <div class="support-yours">
               <h3>Your subscriptions</h3>
               <SubscriptionList subs={props.subs} back="/support#subscribe" />
-              <p class="support-small">
-                Want a few at once? Ask Yvonne, our AI helper, to put them together for you.
-              </p>
             </div>
-          ) : null}
+          )}
         </Tile>
 
         <Tile
@@ -467,9 +475,7 @@ export function SupportPage(props: {
           id="patreon"
           icon="fa-patreon"
           title="Join us on Patreon"
-          action={
-            <GoButton href={DONATE_LINKS.patreon} label="Support us on Patreon" icon="fa-patreon" />
-          }
+          action={<GoButton href={DONATE_LINKS.patreon} label="Support us on Patreon" />}
         >
           <p>
             See our videos and other content on Patreon, and help us raise funding while you&#39;re
@@ -488,13 +494,15 @@ export function SupportPage(props: {
           }
         >
           <p>
-            That&#39;s what Needpedia&#39;s Idea posts are designed to do. If no one has yet, just
-            make an Idea post for it and start sharing it with people. Our AI can help you with that
-            too. Transforming dreams into reality can be challenging, but with an archive for all
-            the best ideas on Earth, it can start becoming easier.
+            Our Idea posts are made for it. Instead of all the money going to Needpedia and hoping
+            it makes its way to the various projects you like, the funding is decentralized and can
+            go to anyone you want. This is why we&#39;ve also created a variety of tools for
+            building trust, such as the <a href="/impacts">Impact section</a> and the Layer System.
+            If no one has yet, just make an Idea post for it and start sharing it with people. Our
+            AI can help you with that too.
           </p>
-          <p class="support-small">
-            Just be careful about potential scams, and we welcome any ideas you have for improving
+          <p>
+            Just be careful about potential scams. We also welcome any ideas you have for improving
             our platform further.
           </p>
         </Tile>
@@ -510,44 +518,46 @@ export function SupportPage(props: {
           }
         >
           <p>
-            We post tasks we need help with in various group accounts on our site. Feel free to
-            simply let our AI know you want to find one that works for you.
+            We make it extremely easy to help us by listing what specific tasks we need help with
+            online, right here on our own site. Each group account is dedicated to different things
+            but our AI can see all of them. So really it&#39;s as easy as letting us know you wanna
+            help and mentioning a thing or two about how, or what skills you have. Many hands make
+            light work, so our goal is to create a community of people who can simply sign up to
+            help with the individual tasks or roles they&#39;d like to help with, and if any gaps
+            remain the community has countless options for handling that too.
           </p>
         </Tile>
 
-        <section class="support-card support-tell" id="tell-us">
-          <span class="support-card-icon">
-            <Icon name="comment-dots" />
-          </span>
-          <div class="support-card-body">
-            <h2>Questions or ideas? Let us know</h2>
-            <p class="support-small">
-              It reaches us right away. You can also write to{" "}
-              <a href={`mailto:${CONTACT}`}>{CONTACT}</a>.
-            </p>
-            <form class="support-form" method="post" action="/assistants/support">
-              <div class="support-pills" role="radiogroup" aria-label="Message about">
-                <Pill name="kind" value="question" label="A question" checked />
-                <Pill name="kind" value="idea" label="An idea for Needpedia" />
-                <Pill name="kind" value="partner" label="Working together" />
-                <Pill name="kind" value="other" label="Something else" />
-              </div>
-              <div class="support-form-row">
-                <label class="field">
-                  <span>
-                    Your email{props.signedIn ? " (we have it; change it if you like)" : ""}
-                  </span>
-                  <input type="email" name="email" value={props.email} autocomplete="email" />
-                </label>
-              </div>
-              <label class="field">
-                <span>Your message</span>
-                <textarea name="said" rows={4} maxlength={2000}></textarea>
-              </label>
-              <Button label="Let us know" />
-            </form>
-          </div>
-        </section>
+        <Tile
+          id="tell-us"
+          icon="comment-dots"
+          title="Questions or ideas?"
+          action={
+            <button type="submit" class="button button-main" form="support-tell-form">
+              Let us know
+            </button>
+          }
+        >
+          <p>
+            Write to <a href={`mailto:${CONTACT}`}>{CONTACT}</a>, or send us a message here.
+          </p>
+          <form
+            class="support-form"
+            id="support-tell-form"
+            method="post"
+            action="/assistants/support"
+          >
+            <input type="hidden" name="kind" value="question" />
+            <label class="field">
+              <span>Your email</span>
+              <input type="email" name="email" value={props.email} autocomplete="email" />
+            </label>
+            <label class="field">
+              <span>Your message</span>
+              <textarea name="said" rows={4} maxlength={2000}></textarea>
+            </label>
+          </form>
+        </Tile>
       </div>
       <script src={`/browser/support-page.js?v=${STAMP}`} defer></script>
     </div>

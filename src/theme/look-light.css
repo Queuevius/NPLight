@@ -7649,50 +7649,38 @@ details.settings-card[open] > summary {
 
 .support-hero {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border-radius: 1rem;
-  background: linear-gradient(135deg, #eef4ff, #ffffff 70%);
-  border: 1px solid #d6e2f5;
-  color: #14213d;
+  text-align: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
+  border-radius: 0.9rem;
+  background: var(--color-card);
+  border: 1px solid var(--color-card-line);
+  box-shadow: var(--shadow-card);
 }
 
 .support-logo {
-  inline-size: 9rem;
+  inline-size: 8rem;
   block-size: auto;
-  flex: none;
-}
-
-.support-hero-words {
-  min-inline-size: 0;
 }
 
 .support-hero h1 {
-  margin: 0.1rem 0 var(--space-2);
-  font-size: clamp(1.8rem, 5vw, 2.6rem);
-  color: #14213d;
-}
-
-.support-kicker {
   margin: 0;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #1a4fd0;
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
 }
 
 .support-lead {
-  margin: 0 0 var(--space-2);
+  max-inline-size: 40rem;
+  margin: 0;
   font-size: 1.1rem;
   line-height: 1.6;
-  color: #14213d;
 }
 
 .support-sub {
+  max-inline-size: 36rem;
   margin: 0;
-  color: #44506a;
+  color: var(--color-muted);
 }
 
 .support-note {
@@ -7738,6 +7726,14 @@ details.settings-card[open] > summary {
 .support-card-act {
   display: flex;
   justify-content: flex-end;
+}
+
+/* Every tile's button the same width, so they line up (LNP43c). */
+.support-card-act > .button {
+  inline-size: 17.5rem;
+  justify-content: center;
+  text-align: center;
+  white-space: normal;
 }
 
 .support-card p {
@@ -7800,13 +7796,6 @@ details.settings-card[open] > summary {
   border-radius: 0.7rem;
   background: var(--color-page);
   border: 1px solid var(--color-line);
-}
-
-.support-amount {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .support-dollars {
@@ -8001,19 +7990,13 @@ details.settings-card[open] > summary {
   border-radius: 0.5rem;
 }
 
-.support-form .button {
-  align-self: flex-start;
-}
-
 @media (max-width: 40rem) {
   .support-page {
     padding-inline: var(--space-1);
   }
 
   .support-hero {
-    flex-direction: column;
-    text-align: center;
-    padding: var(--space-2);
+    padding: var(--space-3) var(--space-2);
   }
 
   .support-logo {
@@ -8034,15 +8017,9 @@ details.settings-card[open] > summary {
     grid-column: 1 / -1;
   }
 
-  .support-card-act > *,
-  .support-form .button {
+  .support-card-act > .button {
     flex: 1;
-    align-self: stretch;
-    white-space: normal;
-  }
-
-  .support-amount .button {
-    flex: 1;
+    inline-size: auto;
   }
 }
 

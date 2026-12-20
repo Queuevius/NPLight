@@ -102,7 +102,7 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     });
     page = await open(base, ann, "/support");
     assert.match(page, /value="ann@example\.org"/);
-    assert.match(page, /You have no subscriptions yet/);
+    assert.doesNotMatch(page, /Your subscriptions/, "nothing to show until they subscribe");
     page = await open(
       base,
       ann,
@@ -114,16 +114,16 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     );
     assert.match(page, /Your subscription is listed below/);
     assert.match(page, /\$3 a month<\/strong>/);
-    assert.match(page, /3 GB more server space each month/);
+    assert.match(page, /your server space limit raised by 3 GB/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
     assert.match(
       alerts[1]?.said ?? "",
-      /ann \(ann@example\.org\) subscribed: \$3 a month, 3 GB more server space each month/,
+      /ann \(ann@example\.org\) subscribed: \$3 a month, your server space limit raised by 3 GB/,
     );
     page = await open(base, ann, "/Settings");
     assert.match(page, /Your Subscriptions/);
-    assert.match(page, /3 GB more server space each month/);
+    assert.match(page, /your server space limit raised by 3 GB/);
     // Stopping one.
     const [one] = await db.sql<{ id: string }[]>`select id from assistants_subscriptions`;
     page = await open(
@@ -135,7 +135,7 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       }),
     );
     assert.match(page, /Your subscription is stopped/);
-    assert.match(page, /You have no subscriptions yet/);
+    assert.match(page, /No subscriptions right now/);
     alerts = await db.sql<{ said: string }[]>`
       select said from phone_alerts_events where kind = 'support' order by n`;
     assert.match(alerts[2]?.said ?? "", /ann stopped a subscription: \$3 a month/);
@@ -202,7 +202,10 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       }),
     );
     const answer = page.slice(page.lastIndexOf("chat-assistant"));
-    assert.match(answer, /Subscriptions added: \$1 a month, 1 GB more server space each month/);
+    assert.match(
+      answer,
+      /Subscriptions added: \$1 a month, your server space limit raised by 1 GB/,
+    );
     assert.match(answer, /\$2 a month, 10,000 more AI credits each month/);
     assert.doesNotMatch(answer, /\[\[subscribe/);
     page = await open(base, bo, "/support");

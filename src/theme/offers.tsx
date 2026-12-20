@@ -656,6 +656,11 @@ export function Icon(props: { name: string; label?: string; size?: "small" | "bi
         fill="currentColor"
         fill-rule={icon.evenodd === true ? "evenodd" : undefined}
       />
+      {icon.inner === undefined ? null : (
+        <g transform={icon.inner.at}>
+          <path d={icon.inner.d.join(" ")} fill="currentColor" />
+        </g>
+      )}
     </svg>
   );
 }
