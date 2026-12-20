@@ -26,7 +26,7 @@ const SETTINGS: [string, string][] = [
 
 const PARTS: [string, string][] = [
   ["body", "the whole page"],
-  ["header", "the bar of icons along the top"],
+  ["body > header", "the bar of icons along the top"],
   ["main", "the main box on most pages"],
   ["footer", "the links at the bottom"],
   [".card", "boxes on a page"],

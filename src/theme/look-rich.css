@@ -10,7 +10,7 @@ main {
 }
 
 /* An accent line under the header. */
-header {
+body > header {
   border-block-end: 2px solid var(--color-accent);
 }
 

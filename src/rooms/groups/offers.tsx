@@ -159,6 +159,14 @@ export async function adminIdsOf(db: Database, groupId: string): Promise<string[
   return rows.map((r) => r.person_id);
 }
 
+// The person who owns a group, or null (LNP45d: told when a task's checkback date passes).
+export async function groupOwnerId(db: Database, groupId: string): Promise<string | null> {
+  const rows = await db.sql<{ owner_id: string }[]>`
+    select owner_id from groups_groups where id = ${groupId}
+  `;
+  return rows[0]?.owner_id ?? null;
+}
+
 // True when this person runs the group: its owner or one of its admins.
 export async function runsGroup(db: Database, actor: Actor, groupId: string): Promise<boolean> {
   if (actor.personId === null || !isId(groupId)) return false;

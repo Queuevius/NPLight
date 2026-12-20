@@ -22,7 +22,7 @@
   --shadow-menu: none;
 }
 
-header {
+body > header {
   border-block-end: 1px solid #0a0a0a;
 }
 

@@ -30,7 +30,7 @@ body {
   background-size: 24px 24px;
 }
 
-header {
+body > header {
   border-block-end: 1px solid var(--color-card-line);
 }
 

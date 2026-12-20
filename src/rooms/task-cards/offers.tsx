@@ -10,8 +10,9 @@ import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
 import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { groupNames, memberIdsOf, runsGroup } from "../groups/offers.tsx";
-import { ago } from "../sections/offers.tsx";
+import { groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
+import { SectionTitle, ago } from "../sections/offers.tsx";
+import { notifyPerson } from "../notifications/offers.tsx";
 
 export type GroupInfo = { id: string; name: string; ownerId: string };
 
@@ -467,8 +468,18 @@ export async function openTaskCounts(db: Database, ids: string[]): Promise<Map<s
 export async function openTasks(
   db: Database,
   most: number,
+  // Which kinds to look up (LNP45d, to save tokens): Available unless they asked for others.
+  kinds: string[] = ["Available Tasks"],
 ): Promise<
-  { id: string; title: string; group: string; post: string; priority: string; hours: string }[]
+  {
+    id: string;
+    title: string;
+    group: string;
+    post: string;
+    priority: string;
+    hours: string;
+    status: string;
+  }[]
 > {
   const rows = await db.sql<
     {
@@ -478,10 +489,13 @@ export async function openTasks(
       post_id: string | null;
       priority: string;
       hours: string;
+      status: string;
     }[]
   >`
-    select id, title, group_id, post_id, priority, hours::text as hours from task_cards_tasks
-    where status = 'Available Tasks' and assignee_id is null
+    select id, title, group_id, post_id, priority, hours::text as hours, status
+    from task_cards_tasks
+    where status in ${db.sql(kinds)}
+      and (status <> 'Available Tasks' or assignee_id is null)
     order by case priority when 'Urgent' then 0 when 'Pressing' then 1 else 2 end, created_at desc
     limit ${most}
   `;
@@ -498,6 +512,7 @@ export async function openTasks(
     title: r.title,
     group: r.group_id === null ? "" : (names.get(r.group_id) ?? ""),
     post: r.post_id === null ? "" : (posts.get(r.post_id) ?? ""),
+    status: r.status,
     priority: r.priority,
     hours: r.hours,
   }));
@@ -974,8 +989,8 @@ function TaskLine(props: { v: View; runs: boolean }) {
         )}
         <p class="meta">
           About {hoursText(t.hours)} hours
-          {t.check_back_date === null ? "" : `, by ${longDate(t.check_back_date, true)}`}. Added by{" "}
-          {props.v.names.get(t.person_id) ?? "?"}
+          {t.check_back_date === null ? "" : `, checkback ${longDate(t.check_back_date, true)}`}.
+          Added by {props.v.names.get(t.person_id) ?? "?"}
           {props.v.comments.length === 0
             ? ""
             : `, ${props.v.comments.length} comment${props.v.comments.length === 1 ? "" : "s"}`}
@@ -1003,7 +1018,6 @@ function PostTaskForm(props: { action: string; t?: Task; problem?: string }) {
     (t.skills.length > 0 ||
       t.priority !== "Casual" ||
       Number(t.hours) !== 1 ||
-      t.check_back_date !== null ||
       placeWords(t) !== "" ||
       pinned);
   return (
@@ -1025,6 +1039,27 @@ function PostTaskForm(props: { action: string; t?: Task; problem?: string }) {
         <textarea id="tk-what" name="description" rows={3} placeholder="What needs doing, and why">
           {t?.description ?? ""}
         </textarea>
+      </div>
+      <div class="field">
+        <label for="tk-date">Checkback Date</label>
+        <input
+          id="tk-date"
+          name="check_back_date"
+          type="date"
+          value={
+            t === undefined || t.check_back_date === null
+              ? ""
+              : t.check_back_date.toISOString().slice(0, 10)
+          }
+        />
+        <small class="meta">
+          When to check back with whoever took it on, if nobody has heard anything by then. The
+          post's writer gets a notification if it passes and the task isn't done.
+        </small>
+      </div>
+      <div class="field">
+        <label for="tk-pictures">Pictures (optional)</label>
+        <input id="tk-pictures" name="images" type="file" multiple accept="image/jpeg, image/png" />
       </div>
       <details class="tk-advanced" open={advanced}>
         <summary>Advanced features</summary>
@@ -1094,29 +1129,6 @@ function PostTaskForm(props: { action: string; t?: Task; problem?: string }) {
             placeholder="Writing, Phone calls, Spanish"
           />
         </div>
-        <div class="field">
-          <label for="tk-date">Done by (optional)</label>
-          <input
-            id="tk-date"
-            name="check_back_date"
-            type="date"
-            value={
-              t === undefined || t.check_back_date === null
-                ? ""
-                : t.check_back_date.toISOString().slice(0, 10)
-            }
-          />
-        </div>
-        <div class="field">
-          <label for="tk-pictures">Pictures (optional)</label>
-          <input
-            id="tk-pictures"
-            name="images"
-            type="file"
-            multiple
-            accept="image/jpeg, image/png"
-          />
-        </div>
       </details>
       <button class="button button-main" type="submit">
         {t === undefined ? "Add task" : "Save task"}
@@ -1141,14 +1153,27 @@ export async function postTasksSection(
   for (const t of tasks) views.push(await viewOf(kit.db, t, actor.personId));
   const runs = (t: Task) =>
     actor.personId !== null && (actor.personId === t.person_id || actor.personId === post.ownerId);
-  const open = tasks.filter((t) => t.status !== "Completed Tasks").length;
+  const list = (status: string, title: string, open: boolean) => {
+    const these = views.filter((v) => v.t.status === status);
+    return (
+      <details class="task-list tk-kind" open={open && these.length > 0}>
+        <summary>
+          <h3>{title}</h3>
+          <span class="task-count">{these.length}</span>
+        </summary>
+        {these.length === 0 ? (
+          <p class="meta">None.</p>
+        ) : (
+          these.map((v) => <TaskLine v={v} runs={runs(v.t)} />)
+        )}
+      </details>
+    );
+  };
   const canAdd = actor.personId !== null && allowed(actor, "task-cards.create");
   return (
     <details class="section tk-section" id="tasks" open={tasks.length > 0}>
       <summary>
-        <h3 class="section-title">
-          Tasks: <span class="task-count">{open}</span>
-        </h3>
+        <SectionTitle title="Tasks:" />
       </summary>
       <div class="section-body">
         {tasks.length === 0 ? (
@@ -1156,7 +1181,11 @@ export async function postTasksSection(
             No tasks yet. Tasks are small things people can do to move this forward.
           </p>
         ) : (
-          views.map((v) => <TaskLine v={v} runs={runs(v.t)} />)
+          <>
+            {list("Available Tasks", "Available", true)}
+            {list("Under Progress", "Under Progress", true)}
+            {list("Completed Tasks", "Completed", false)}
+          </>
         )}
         {canAdd ? (
           <details class="tk-add">
@@ -1198,6 +1227,38 @@ export async function postTasksBrief(db: Database, postId: string): Promise<stri
     (list === "" ? " none yet." : list) +
     TASK_HOW
   );
+}
+
+// Checkback dates (LNP45d). Tony: "Anyone who made a post or group should get notifications
+// when these dates are expired without the task getting done, that link to the task card." Once
+// for each date: changing the date starts it again.
+export async function tellCheckbacks(db: Database): Promise<number> {
+  const due = await db.sql<Task[]>`
+    select * from task_cards_tasks
+    where check_back_date < current_date and status <> 'Completed Tasks'
+      and checkback_told is distinct from check_back_date
+    limit 200
+  `;
+  for (const t of due) {
+    const owner =
+      t.post_id !== null
+        ? ((await postById(db, t.post_id))?.ownerId ?? null)
+        : t.group_id === null
+          ? null
+          : await groupOwnerId(db, t.group_id);
+    if (owner !== null)
+      await notifyPerson(
+        db,
+        owner,
+        `The checkback date for the task "${t.title}" has passed and it isn't done yet. ` +
+          "Time to check in with whoever took it on.",
+        `/task-cards/${t.id}`,
+        "task-checkback",
+      );
+    await db.sql`
+      update task_cards_tasks set checkback_told = check_back_date where id = ${t.id}`;
+  }
+  return due.length;
 }
 
 // Saves a new post task; its ID.
@@ -1339,6 +1400,7 @@ function taskForm(said: Record<string, string>, t: Task | null): Record<string, 
     priority: said["pressing"] ?? t?.priority ?? "Casual",
     skills: said["skills"] ?? t?.skills.join(", ") ?? "",
     check_back_date:
+      said["checkback"] ??
       said["done by"] ??
       (t === null || t.check_back_date === null
         ? ""
@@ -1354,7 +1416,10 @@ const TASK_HOW = [
   "\nTo add a task to this post, once they said yes to what you showed them, write a block:",
   "[[task]] on its own line, then lines like 'title: Call the library', 'what: more about it',",
   "and only if they gave them 'place: words', 'hours: 2', 'pressing: Casual, Pressing or Urgent',",
-  "'skills: a, b', 'done by: 2027-01-31', then [[/task]]. To change one, the same with",
+  "'skills: a, b', 'checkback: 2027-01-31', then [[/task]]. The checkback date is the date",
+  "set for a task to let organizers know when to check back with people if they don't hear",
+  "anything: if it passes and the task isn't done, the post's or group's writer gets a",
+  "notification linking to the task. To change one, the same with",
   "[[task-edit: ID]] and only the lines that change, plus 'state: open', 'state: taken' (they",
   "take it on) or 'state: done' if asked. Only the task's writer or the post's writer can change",
   "it; anyone signed in can add one or take one on.",
@@ -1378,6 +1443,9 @@ function postPlace(form: Record<string, unknown>) {
 export const room: Room = {
   key: "task-cards",
   mount(router, kit) {
+    kit.every(60 * 60 * 1000, async () => {
+      await tellCheckbacks(kit.db);
+    });
     const addPictures = async (taskId: string, form: Record<string, unknown>) => {
       const raw = form["images"];
       const files = (Array.isArray(raw) ? raw : [raw]).filter(

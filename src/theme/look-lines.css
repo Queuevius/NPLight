@@ -15,7 +15,7 @@ main:not(.bare),
   border: 2px solid var(--color-card-line);
 }
 
-header {
+body > header {
   border-block-end: 2px solid var(--color-card-line);
 }
 

@@ -85,6 +85,10 @@ test("Idea and Subject posts have tasks people take on, and Yvonne writes them",
     page = await open(base, ada, `/posts/${number}`);
     assert.match(page, /Ask the library about a room/);
     assert.match(page, /Open: needs someone/);
+    assert.match(page, /<h3>Available<\/h3>/, "a tab for each kind");
+    assert.match(page, /<h3>Under Progress<\/h3>/);
+    assert.match(page, /<h3>Completed<\/h3>/);
+    assert.match(page, /Checkback Date/);
     assert.match(page, /Portland/);
 
     // Ada takes it on, then Bea (its writer) can't take it; Ada marks it done.

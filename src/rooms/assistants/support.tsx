@@ -503,18 +503,33 @@ export async function supportHow(db: Database, said: string): Promise<string> {
   ];
   if (!/\b(tasks?|volunteer\w*|help\s+out|gigs?|donate\s+time|pitch\s+in)\b/i.test(said))
     return lines.join(" ");
-  const tasks = await openTasks(db, 8);
+  // Only the kinds they asked about (LNP45d, to save tokens): Available unless they ask for
+  // taken or finished ones.
+  const kinds = ["Available Tasks"];
+  if (/\b(under\s+progress|in\s+progress|being\s+(done|worked)|taken|underway)\b/i.test(said))
+    kinds.push("Under Progress");
+  if (/\b(completed?|finished|done)\b/i.test(said)) kinds.push("Completed Tasks");
+  if (kinds.length > 1 && !/\b(available|open)\b/i.test(said)) kinds.shift();
+  const tasks = await openTasks(db, 8, kinds);
+  const kindWords = kinds.map((k) => k.replace(" Tasks", "").toLowerCase()).join(" and ");
+  const fresh =
+    ` This list is looked up fresh for this very message, across every group and post, most` +
+    ` pressing then newest first, so it includes anything posted since the chat began. It shows` +
+    ` ${kindWords} tasks; if they want other kinds (under progress or completed), they can ask.`;
   const list =
     tasks.length === 0
-      ? " No groups have open tasks posted right now; suggest they check back, or ask a group" +
-        " they care about what it needs."
-      : " Open tasks posted right now (offer the ones that fit them, with links):" +
+      ? ` No ${kindWords} tasks are posted right now; suggest they check back, or ask a group` +
+        " they care about what it needs." +
+        fresh
+      : ` ${kindWords[0]?.toUpperCase() ?? ""}${kindWords.slice(1)} tasks posted right now` +
+        " (offer the ones that fit them, and take them to one with a Take me there line):" +
+        fresh +
         tasks
           .map(
             (t) =>
               `\n- ${t.title}${t.group === "" ? "" : ` (group: ${t.group})`}` +
               `${t.post === "" ? "" : ` (on the post: ${t.post})`}, ${t.priority}, about ` +
-              `${t.hours} hours: needpedia.org/task-cards/${t.id}`,
+              `${t.hours} hours${kinds.length > 1 ? `, ${t.status}` : ""}: /task-cards/${t.id}`,
           )
           .join("");
   return lines.join(" ") + list;

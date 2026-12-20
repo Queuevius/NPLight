@@ -369,6 +369,11 @@ export const NOTICE_ROWS: Row[] = [
   { kind: "group-answered", group: "Groups", label: "Your request to join a group is answered" },
   { kind: "group-declined", group: "Groups", label: "Someone turns down your group's invitation" },
   { kind: "mod-aid", group: "Groups", label: "Your group's mod aid has an update for you" },
+  {
+    kind: "task-checkback",
+    group: "Groups",
+    label: "A task's checkback date passes and it isn't done (your posts and groups)",
+  },
   { kind: "gig-accepted", group: "Time Bank", label: "Someone accepts your gig" },
   { kind: "gig-awarded", group: "Time Bank", label: "Someone awards you time credit" },
   {
