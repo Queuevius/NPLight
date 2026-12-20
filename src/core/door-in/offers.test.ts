@@ -3,7 +3,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase, migrate, type Database } from "../db/offers.ts";
-import { clean, createDoorIn, findBanned, fold, MAX_TEXT, MAX_WORD, SOURCES } from "./offers.ts";
+import {
+  clean,
+  createDoorIn,
+  findBanned,
+  fold,
+  MAX_POST_TEXT,
+  MAX_TEXT,
+  MAX_WORD,
+  SOURCES,
+} from "./offers.ts";
 
 // The database tests only run when a test database is given in the setting.
 const dbUrl = process.env["NP_TEST_DATABASE_URL"];
@@ -83,6 +92,9 @@ test("takeIn asks in order: source, empty, too-long, banned, ok", { skip }, asyn
       word: "bad",
     });
     assert.deepEqual(await door.takeIn("  hello  ", "site"), { ok: true, text: "hello" });
+    // Posts take a much longer limit (LNP44c).
+    const long = "x".repeat(MAX_TEXT + 1);
+    assert.deepEqual(await door.takeIn(long, "site", MAX_POST_TEXT), { ok: true, text: long });
   } finally {
     await door.db.close();
   }

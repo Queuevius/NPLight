@@ -10,6 +10,7 @@ import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
 import { MAPS } from "../../core/adapters/offers.ts";
+import { MAX_POST_TEXT } from "../../core/door-in/offers.ts";
 import {
   BlockedWord,
   Button,
@@ -1341,7 +1342,7 @@ async function checkText(
   const html = toPostHtml(body);
   if (withoutTokens(html) === "" && !html.includes("<img") && !/\[\[/.test(html))
     return { ok: false, problem: "The post is empty." };
-  const b = await kit.doorIn.takeIn(html, "site");
+  const b = await kit.doorIn.takeIn(html, "site", MAX_POST_TEXT);
   if (!b.ok) {
     if (b.why === "empty") return { ok: false, problem: "The post is empty." };
     if (b.why === "too-long") return { ok: false, problem: "The post is too long." };

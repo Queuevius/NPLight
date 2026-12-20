@@ -17,6 +17,9 @@ export const SOURCES = [
 export type Source = (typeof SOURCES)[number];
 
 export const MAX_TEXT = 100000;
+// Posts can be much longer (LNP44c). Tony: "Posts aren't supposed to have tiny limits like that."
+// Old posts with long articles and pictures inside ran past the usual limit and couldn't be edited.
+export const MAX_POST_TEXT = 5000000;
 export const MAX_WORD = 100;
 
 export type Refusal = "empty" | "too-long" | "banned-word" | "unknown-source";
@@ -93,7 +96,8 @@ export function findBanned(text: string, words: string[]): string | undefined {
 
 // The door itself: it reads the banned word list and checks each text.
 export type DoorIn = {
-  takeIn(text: string, source: string): Promise<Result>;
+  // most: the longest text taken in; MAX_TEXT when left out.
+  takeIn(text: string, source: string, most?: number): Promise<Result>;
   ban(word: string): Promise<boolean>;
   unban(word: string): Promise<boolean>;
   banned(): Promise<string[]>;
@@ -111,11 +115,11 @@ export function createDoorIn(db: Database): DoorIn {
     return cached;
   };
   return {
-    async takeIn(text: string, source: string): Promise<Result> {
+    async takeIn(text: string, source: string, most: number = MAX_TEXT): Promise<Result> {
       if (!knownSource(source)) return { ok: false, why: "unknown-source" };
       const cleaned = clean(text);
       if (cleaned.length === 0) return { ok: false, why: "empty" };
-      if (cleaned.length > MAX_TEXT) return { ok: false, why: "too-long" };
+      if (cleaned.length > most) return { ok: false, why: "too-long" };
       const word = findBanned(cleaned, await list());
       if (word !== undefined) return { ok: false, why: "banned-word", word };
       return { ok: true, text: cleaned };
