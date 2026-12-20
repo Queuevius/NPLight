@@ -25,6 +25,14 @@ import {
 import { shortId, type PostItem, type ReplyNews } from "../../core/federation/offers.ts";
 import { farPostTools } from "../fediverse/offers.tsx";
 import {
+  ShareOutBox,
+  SharedOutLine,
+  pickedPlatforms,
+  shareOut,
+  sharedOutOf,
+} from "./share-out.tsx";
+import type { Place } from "../../core/adapters/offers.ts";
+import {
   fediverseName,
   personFromAfar,
   needsCheck,
@@ -908,6 +916,8 @@ type FormValues = {
   // A new Geomaxing post: the place picked on the map, as typed numbers ("" for none yet).
   lat?: string | undefined;
   long?: string | undefined;
+  // Social media platforms ticked under Also post to (LNP47).
+  alsoTo?: string[] | undefined;
 };
 
 // Post text made ready for the editor: each token shows as its round letter.
@@ -1026,6 +1036,8 @@ function PostForm(props: {
   subjects?: { id: string; title: string }[] | undefined;
   problems?: { id: string; title: string }[] | undefined;
   pictures?: { id: string }[] | undefined;
+  // Where the post may also go on social media (LNP47); none for most people.
+  places?: Place[] | undefined;
 }) {
   const parent = props.parent ?? null;
   const type = props.type ?? "subject";
@@ -1225,6 +1237,9 @@ function PostForm(props: {
             show={isNew ? "subject" : undefined}
             when={isNew ? "curated" : undefined}
           />
+        ) : null}
+        {isNew && type !== "layer" ? (
+          <ShareOutBox places={props.places ?? []} picked={v.alsoTo} />
         ) : null}
         <div class="form-buttons">
           <button class="button button-main" type="submit">
@@ -3625,6 +3640,7 @@ export const room: Room = {
           blocked={blocked}
           subjects={choices.subjects}
           problems={choices.problems}
+          places={allowed(actor, "posts.share-out") ? kit.social.places : []}
         />,
       );
     };
@@ -3690,6 +3706,7 @@ export const room: Room = {
         wallOf: type === "social" ? text(form, "uuid").trim().slice(0, 60) : undefined,
         lat: type === "geomaxing" ? text(form, "lat").trim().slice(0, 40) : undefined,
         long: type === "geomaxing" ? text(form, "long").trim().slice(0, 40) : undefined,
+        alsoTo: allowed(actor, "posts.share-out") ? pickedPlatforms(form, kit.social.places) : [],
       };
       const again = (problem: string, blocked?: string) =>
         newPage(c, type, type === "layer" ? parent : null, values, problem, blocked);
@@ -3764,6 +3781,14 @@ export const room: Room = {
         `;
       const pictureProblem = type === "layer" ? null : await keepPictures(id, form);
       await kit.events.emit("posts.created", by(actor), ref, { title: checked.title, type });
+      // Also post to (LNP47): after the page answers, never for private posts or layers.
+      const goesOut = values.alsoTo ?? [];
+      if (goesOut.length > 0 && !(values.isPrivate ?? false) && type !== "layer") {
+        const post = { id, number, title: checked.title, body: checked.body };
+        void shareOut(kit, post, pickedPlatforms({ also_to: goesOut }, kit.social.places)).catch(
+          (e: unknown) => console.log(`Also post to stopped: ${String(e).slice(0, 200)}`),
+        );
+      }
       if (parent !== null && parentId !== null) {
         const kind = type === "layer" ? "posts.layer-added" : "posts.child-added";
         await kit.events.emit(kind, by(actor), makeRef(parent.home, parent.id), {
@@ -4578,6 +4603,11 @@ export const room: Room = {
       const tags = await tagsOf(kit.db, post.id);
       const resources = await resourceTagsOf(kit.db, post.id);
       const pictures = await picturesOf(kit.db, post.id);
+      // Where the post also went on social media, for its writer (LNP47).
+      const sharedOut =
+        actor.personId === post.ownerId && allowed(actor, "posts.share-out")
+          ? await sharedOutOf(kit.db, post.id)
+          : [];
       const blocked = c.req.query("blocked");
       const note = c.req.query("note");
       // A translation shown in place of the words, for this visit only.
@@ -4724,6 +4754,7 @@ export const room: Room = {
                   <Body body={shownBody} tokens={tokens} />
                 )}
               </div>
+              <SharedOutLine rows={sharedOut} />
               <TranslatePicker postId={post.number} saved={saved} current={lang} />
               <div class="older-pictures">
                 {pictures.map((p, i) => (
@@ -4917,6 +4948,7 @@ export const room: Room = {
                 )}
               </div>
             </div>
+            <SharedOutLine rows={sharedOut} />
             <TranslatePicker postId={post.number} saved={saved} current={lang} />
             {main.curated ? (
               <p>

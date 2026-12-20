@@ -8492,3 +8492,22 @@ details.settings-card[open] > summary {
 .tk-pin:not([data-mode="map"]) .tk-map {
   display: none;
 }
+
+/* Also post to, on the new post form, and where a post went, on its page (LNP47). */
+.share-out {
+  border: none;
+  margin: 0.75rem 0;
+  padding: 0;
+}
+.share-out-place {
+  margin-right: 1.25rem;
+  white-space: nowrap;
+}
+.share-out-when,
+.share-out-help {
+  color: #667;
+  font-size: 0.85em;
+}
+.share-out-failed {
+  color: #a11;
+}

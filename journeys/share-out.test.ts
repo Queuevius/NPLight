@@ -1,0 +1,145 @@
+// Uses Also post to the way Tony would (LNP47): the master admin ticks Mastodon and Facebook on
+// a new post; Mastodon goes out right away, Facebook waits for the night program, and the
+// post's page says so. A long post goes to Mastodon as a short thread. Other people never see
+// the ticks, and a private post never goes out.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
+import { setLevel } from "../src/core/permissions/offers.ts";
+
+type Person = { jar: Map<string, string> };
+
+function cookie(p: Person): string {
+  return [...p.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+function keep(p: Person, r: Response): void {
+  for (const line of r.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    const at = (pair ?? "").indexOf("=");
+    if (at > 0) p.jar.set((pair ?? "").slice(0, at), (pair ?? "").slice(at + 1));
+  }
+}
+
+async function send(base: string, p: Person, path: string, form: [string, string][]) {
+  const r = await fetch(base + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie(p) },
+    body: new URLSearchParams(form).toString(),
+  });
+  keep(p, r);
+  return r.headers.get("location") ?? "";
+}
+
+async function open(base: string, p: Person, path: string): Promise<string> {
+  const r = await fetch(base + path, { headers: { cookie: cookie(p) } });
+  return r.text();
+}
+
+async function join(base: string, name: string): Promise<Person> {
+  const p: Person = { jar: new Map() };
+  await send(base, p, "/accounts/sign-up", [
+    ["name", name],
+    ["email", `${name}@example.org`],
+    ["password", `A-long-password-for-${name}1`],
+  ]);
+  return p;
+}
+
+// The post's page, asked again until the platforms have answered (they run after the page).
+async function settled(base: string, p: Person, path: string): Promise<string> {
+  let page = "";
+  for (let i = 0; i < 40; i++) {
+    page = await open(base, p, path);
+    if (!page.includes("Also posted to") || !/share-out-sent/.test(page)) {
+      await new Promise((r) => setTimeout(r, 100));
+      continue;
+    }
+    return page;
+  }
+  return page;
+}
+
+test("Also post to sends, waits for tonight, and keeps private posts home", async () => {
+  const rig = await startRig();
+  const base = rig.a.url;
+  const db = openDatabase(rig.a.databaseUrl);
+  try {
+    const ada = await join(base, "ada");
+    const ben = await join(base, "ben");
+    const [row] = await db.sql<{ person_id: string }[]>`
+      select person_id from accounts_people where name = 'ada'
+    `;
+    assert.ok(await setLevel(db, row?.person_id ?? "", "master_admin"));
+    const form = await open(base, ada, "/posts/new");
+    assert.match(form, /Also post to:/);
+    assert.match(form, /value="mastodon"/);
+    assert.match(form, /Facebook<span class="share-out-when"> \(tonight\)/);
+    assert.doesNotMatch(await open(base, ben, "/posts/new"), /Also post to:/);
+
+    const to = await send(base, ada, "/posts/new", [
+      ["type", "subject"],
+      ["title", "Community gardens"],
+      ["body", "<p>Let us grow food together.</p>"],
+      ["also_to", "mastodon"],
+      ["also_to", "facebook"],
+      ["also_to", "x"],
+    ]);
+    assert.match(to, /^\/posts\/\w+$/);
+    const page = await settled(base, ada, to);
+    assert.match(page, /Also posted to:/);
+    assert.match(
+      page,
+      /share-out-sent[^>]*>\s*<a href="https:\/\/stand-in\.example\/mastodon\/\d+"/,
+    );
+    assert.match(page, /Facebook \(waiting for tonight\)/);
+    assert.doesNotMatch(await open(base, ben, to), /Also posted to/);
+    const rows = await db.sql<{ platform: string; state: string; pieces: string }[]>`
+      select platform, state, pieces from posts_shared_out order by platform
+    `;
+    assert.deepEqual(
+      rows.map((r) => `${r.platform} ${r.state}`),
+      ["facebook waiting", "mastodon sent"],
+    );
+    const pieces = JSON.parse(rows[1]?.pieces ?? "[]") as string[];
+    assert.equal(pieces.length, 1);
+    assert.match(
+      pieces[0] ?? "",
+      /^Community gardens\n\nLet us grow food together\.\n\n\S+\/posts\/\w+$/,
+    );
+
+    // A long post: a short thread on Mastodon, each piece within 500 letters, marked 1/N.
+    const long = Array.from({ length: 120 }, (_, i) => `word${i}`).join(" ");
+    const longTo = await send(base, ada, "/posts/new", [
+      ["type", "subject"],
+      ["title", "A longer one"],
+      ["body", `<p>${long}</p>`],
+      ["also_to", "mastodon"],
+    ]);
+    await settled(base, ada, longTo);
+    const [longRow] = await db.sql<{ pieces: string }[]>`
+      select pieces from posts_shared_out where platform = 'mastodon' order by made_at desc limit 1
+    `;
+    const thread = JSON.parse(longRow?.pieces ?? "[]") as string[];
+    assert.ok(thread.length >= 2, `thread of ${thread.length}`);
+    assert.ok(thread.every((t) => t.length <= 500));
+    assert.match(thread[0] ?? "", /\(1\/\d\)\n\n\S+\/posts\/\w+$/);
+
+    // A private Subject never goes out, even with ticks.
+    await send(base, ada, "/posts/new", [
+      ["type", "subject"],
+      ["title", "Housemates only"],
+      ["body", "<p>Private plans.</p>"],
+      ["private", "yes"],
+      ["also_to", "mastodon"],
+    ]);
+    await new Promise((r) => setTimeout(r, 300));
+    const all = await db.sql`select 1 from posts_shared_out`;
+    assert.equal(all.length, 3);
+  } finally {
+    await db.close();
+    await rig.stop();
+  }
+});

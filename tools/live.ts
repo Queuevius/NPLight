@@ -161,6 +161,8 @@ for (const c of COPIES) {
       NP_MAIL_KEY: c.name === "a" ? mailKey : "",
       NP_TEXT_KEY: c.name === "a" ? textKey : "",
       NP_PAY_KEY: c.name === "a" ? payKey : "",
+      // Social media keys (LNP47): the file social-keys in the data folder. Only copy A posts.
+      NP_SOCIAL_KEYS: c.name === "a" ? (fileSetting("social-keys") ?? "") : "",
       NP_FORWARD_HOSTS: forward,
     },
     stdio: ["ignore", "inherit", "inherit"],

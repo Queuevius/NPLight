@@ -79,3 +79,18 @@ Needpedia, in any language, should accept the same fields and behave the same wa
   in the top bar, signed in or not.
 - Search: Geomaxing is a Post Type choice, and All Wiki Posts includes Geomaxing posts.
 - Where the map library and pictures come from is in the adapters (MAPS).
+
+## Also post to (social media)
+
+- On a new post (not a Layer), whoever may (posts.share-out: the master admin, for now) sees
+  Also post to: a tick for each place in the server's social-keys file. Field: also_to, sent
+  once a tick. Unknown platforms (and X) are ignored.
+- Mastodon and Bluesky are posted from the server right after the page answers. Facebook,
+  Instagram and LinkedIn are kept as waiting, for a night program on the owner's computer.
+- A post that fits a platform goes whole, then a blank line and the link to the post. Too long:
+  on Mastodon and Bluesky a thread of up to 4, marked (1/3), the link in the first; elsewhere a
+  short version the quick AI writes (or the text cut to fit when there is no AI).
+- Private posts never go out. The post's page shows its writer "Also posted to:" with each
+  place: a link once sent, "waiting for tonight", or why it did not go.
+- social-keys, one place a line: "mastodon SERVER TOKEN", "bluesky HANDLE APP-PASSWORD",
+  "night facebook" (also instagram, linkedin). Lines starting with # are skipped.

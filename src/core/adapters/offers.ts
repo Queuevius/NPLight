@@ -1042,3 +1042,15 @@ export const DONATE_LINKS = {
   taxfree: "https://powr.io/checkout_screen?unique_label=c180d20e_1753127961",
   patreon: "https://www.patreon.com/cw/Needpedia",
 } as const;
+
+// Posting a post on social media too (LNP47); the details are in social.ts.
+export {
+  LIMITS,
+  PLATFORM_NAMES,
+  PLATFORMS,
+  piecesFor,
+  postAddress,
+  shortPiece,
+  type Place,
+  type Platform,
+} from "./social.ts";

@@ -17,6 +17,8 @@ export type Settings = {
   textKey: string;
   // PayPal's app keys for monthly payments (see paymentsFor in the adapters); empty for none.
   payKey: string;
+  // Where posts also go on social media (see socialFor in the adapters); empty for nowhere.
+  socialKeys: string;
   // The AI model asked through OpenRouter; empty for the usual one.
   aiModel: string;
   testRig: boolean;
@@ -50,6 +52,7 @@ export function readSettings(env: Record<string, string | undefined>): Settings 
     mailKey: (env["NP_MAIL_KEY"] ?? "").trim(),
     textKey: (env["NP_TEXT_KEY"] ?? "").trim(),
     payKey: (env["NP_PAY_KEY"] ?? "").trim(),
+    socialKeys: (env["NP_SOCIAL_KEYS"] ?? "").trim(),
     aiModel: env["NP_AI_MODEL"] ?? "",
     testRig: env["NP_TEST_RIG"] === "1",
     chatbotUrl: env["NP_CHATBOT_URL"] ?? "",

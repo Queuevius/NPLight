@@ -29,6 +29,8 @@ export const TABLE: Readonly<Record<string, Rule>> = Object.freeze({
   "posts.lock": row("admin", "anyone", false),
   "posts.admin-edit": row("admin", "anyone", false),
   "posts.switch-off": row("master_admin", "anyone", false),
+  // Also post to social media (LNP47): Tony's own setup first, then what users get.
+  "posts.share-out": row("master_admin", "anyone", false),
   "versions.read": row("person", "anyone", true),
   "versions.restore": row("person", "anyone", true),
   "versions.ask-delete": row("person", "anyone", false),

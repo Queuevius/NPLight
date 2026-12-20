@@ -16,6 +16,7 @@ import type { AiService, Email, FileStore, OwnAi, PageReader, Texts } from "../a
 import type { Fediverse } from "../federation/offers.ts";
 import type { Servers } from "../adapters/servers.ts";
 import type { Payments } from "../adapters/payments.ts";
+import type { Social } from "../adapters/social.ts";
 
 // The things only core can make. Plain functions (whoIs, allowed, out) rooms import from
 // those pieces' offers files instead.
@@ -54,6 +55,9 @@ export type Kit = {
   // Monthly payments through PayPal (LNP44); not ready on a copy without PayPal keys. A stand-in
   // on the rig.
   payments: Payments;
+  // Posting a post on social media too (LNP47): Mastodon and Bluesky from here, others waiting
+  // for a night program. A stand-in on the rig.
+  social: Social;
   // How busy this copy is right now: people on the site and how hard the machine works.
   activity: Activity;
 };
