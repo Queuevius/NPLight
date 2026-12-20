@@ -4942,8 +4942,53 @@ a.side-item.active {
 
 .tour-head {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
   gap: var(--space-2);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tour-head::-webkit-details-marker {
+  display: none;
+}
+
+.tour-head > b {
+  flex: 1;
+}
+
+.tour-toggle {
+  color: var(--color-link);
+  font-size: 0.9rem;
+}
+
+.tour-fold[open] .tour-show,
+.tour-fold:not([open]) .tour-hide {
+  display: none;
+}
+
+/* Open, the fold fills the panel; folded, the panel is just its title bar. */
+.tour-fold[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  flex: 1;
+  min-block-size: 0;
+}
+
+.tour-panel:has(.tour-fold:not([open])) {
+  inset-block-end: auto;
+  block-size: auto;
+}
+
+body:has(.tour-fold:not([open])) main {
+  margin-inline-end: 0;
+  padding-block-end: 4rem;
+}
+
+.tour-progress {
+  inline-size: 100%;
+  block-size: 0.4rem;
+  accent-color: var(--color-info);
 }
 
 .tour-buttons {
@@ -4999,6 +5044,10 @@ body:has(.tour-panel) main {
     inline-size: auto;
     block-size: 45vh;
     border-radius: 0;
+  }
+
+  .tour-panel:has(.tour-fold:not([open])) {
+    inset-block-end: 0;
   }
 }
 

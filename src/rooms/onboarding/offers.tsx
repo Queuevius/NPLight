@@ -259,39 +259,57 @@ export function tourContext(step: OnTour | null): string {
 export function TourPanel(props: { step: OnTour; here: string }) {
   const s = props.step;
   const away = props.here !== s.address.split("?")[0];
+  // LNP46: the panel folds down to its title bar (Hide / Show), shows how far along the tour
+  // is, and a one-page trip (Yvonne's Take me there) has just Close, no step count.
+  const one = s.total === 1;
   return (
     <aside class="tour-panel" aria-label="Tour">
-      <div class="tour-head">
-        <b>{s.title}</b>
-        <span class="meta">
-          Step {s.n} of {s.total}
-        </span>
-      </div>
-      <div class="tour-buttons">
-        {s.n > 1 ? (
-          <form method="post" action="/onboarding/tour/back">
-            <button class="button button-plain" type="submit">
-              Back
+      <details class="tour-fold" open>
+        <summary class="tour-head">
+          <b>{s.title}</b>
+          {one ? null : (
+            <span class="meta">
+              Step {s.n} of {s.total}
+            </span>
+          )}
+          <span class="tour-toggle">
+            <span class="tour-hide">Hide</span>
+            <span class="tour-show">Show</span>
+          </span>
+        </summary>
+        {one ? null : (
+          <progress class="tour-progress" value={s.n} max={s.total}>
+            Step {s.n} of {s.total}
+          </progress>
+        )}
+        <div class="tour-buttons">
+          {s.n > 1 ? (
+            <form method="post" action="/onboarding/tour/back">
+              <button class="button button-plain" type="submit">
+                Back
+              </button>
+            </form>
+          ) : null}
+          {away ? (
+            <a class="button button-main" href={s.address}>
+              Go to this step
+            </a>
+          ) : null}
+          <form method="post" action="/onboarding/tour/next">
+            <button class="button button-main" type="submit">
+              {s.n < s.total ? "Next" : one ? "Close" : "Finish"}
             </button>
           </form>
-        ) : null}
-        {away ? (
-          <a class="button button-main" href={s.address}>
-            Go to this step
-          </a>
-        ) : null}
-        <form method="post" action="/onboarding/tour/next">
-          <button class="button button-main" type="submit">
-            {s.n < s.total ? "Next" : s.total === 1 ? "Close" : "Finish"}
-          </button>
-        </form>
-        <form method="post" action="/onboarding/tour/end">
-          <button class="as-link text-danger" type="submit">
-            End tour
-          </button>
-        </form>
-      </div>
-      <iframe class="tour-chat" src="/assistants/chat?sidebar=false#end" title="AI helper" />
+          {one ? null : (
+            <form method="post" action="/onboarding/tour/end">
+              <button class="as-link text-danger" type="submit">
+                End tour
+              </button>
+            </form>
+          )}
+        </div>
+        <iframe class="tour-chat" src="/assistants/chat?sidebar=false#end" title="AI helper" />
+      </details>
     </aside>
   );
 }
