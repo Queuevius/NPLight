@@ -200,6 +200,100 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
       3,
     );
 
+    // Each note also emails Needpedia's inbox (LNP44b).
+    const mails = (await (await fetch(`${base}/test-rig/emails`)).json()) as {
+      to: string;
+      subject: string;
+    }[];
+    assert.ok(
+      mails.some(
+        (m) => m.to === "Info@Needpedia.org" && /would like to work together/.test(m.subject),
+      ),
+    );
+
+    // Paying once (LNP44b): AI credits added once, server space raised for a month.
+    const cy: Person = { jar: new Map() };
+    await send(base, cy, "/accounts/sign-up", {
+      name: "cy",
+      email: "cy@example.org",
+      password: pw,
+      password_confirmation: pw,
+    });
+    page = await open(
+      base,
+      cy,
+      await send(base, cy, "/assistants/support", {
+        kind: "subscribe",
+        what: "ai",
+        dollars: "3",
+        often: "once",
+      }),
+    );
+    assert.match(page, /Almost done: press the PayPal button below to pay/);
+    assert.match(page, /data-once="yes"/);
+    assert.match(page, /\$3 once<\/strong>/);
+    const [onceAi] = await db.sql<{ id: string; person_id: string }[]>`
+      select id, person_id from assistants_subscriptions where often = 'once' and what = 'ai'`;
+    const cyCredits = async () =>
+      Number(
+        (
+          await db.sql<{ credits: number }[]>`
+            select credits from assistants_credits where holder = ${`p${onceAi?.person_id ?? ""}`}`
+        )[0]?.credits ?? 0,
+      );
+    await open(base, cy, "/AI");
+    const cyBefore = await cyCredits();
+    const order = (id: string, d: number) => `TEST${id.toUpperCase()}D${String(d)}`;
+    page = await open(
+      base,
+      cy,
+      await send(base, cy, "/assistants/support/paid", {
+        id: onceAi?.id ?? "",
+        order_id: order(onceAi?.id ?? "", 9),
+      }),
+    );
+    assert.match(page, /doesn&#39;t match this one|doesn't match this one/);
+    page = await open(
+      base,
+      cy,
+      await send(base, cy, "/assistants/support/paid", {
+        id: onceAi?.id ?? "",
+        order_id: order(onceAi?.id ?? "", 3),
+      }),
+    );
+    assert.match(page, /15,000 AI credits were added/);
+    assert.equal((await cyCredits()) - cyBefore, 15000);
+    page = await open(
+      base,
+      cy,
+      await send(base, cy, "/assistants/support", {
+        kind: "subscribe",
+        what: "space",
+        dollars: "2",
+        often: "once",
+      }),
+    );
+    const [onceSpace] = await db.sql<{ id: string }[]>`
+      select id from assistants_subscriptions where often = 'once' and what = 'space'`;
+    page = await open(
+      base,
+      cy,
+      await send(base, cy, "/assistants/support/paid", {
+        id: onceSpace?.id ?? "",
+        order_id: order(onceSpace?.id ?? "", 2),
+      }),
+    );
+    assert.match(page, /Your server space is raised for the next month/);
+    assert.match(page, /Paid, until/);
+    page = await open(base, cy, "/BCB/posts");
+    assert.match(page, /of 2148 MB/);
+    alerts = await db.sql<{ said: string }[]>`
+      select said from phone_alerts_events where kind = 'support' order by n desc limit 1`;
+    assert.match(
+      alerts[0]?.said ?? "",
+      /cy paid once: \$2, your server space limit raised by 2 GB for a month/,
+    );
+
     // Yvonne's code comes in a box with Copy (on the rig her answer repeats the message).
     page = await open(
       base,

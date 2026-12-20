@@ -21,12 +21,22 @@ export type PaySub = {
 export interface Payments {
   // False when this copy has no PayPal keys: subscriptions are then only asked for.
   ready: boolean;
-  // The address of PayPal's button script, for the browser (empty when not ready).
+  // The address of PayPal's button script, for the browser (empty when not ready): one for
+  // monthly subscriptions, one for paying once (LNP44b).
   buttonScript: string;
+  onceScript: string;
   // Makes the $1 a month plan people buy a quantity of; its ID, or null when it failed.
   makePlan(): Promise<string | null>;
   check(id: string): Promise<PaySub | null>;
   cancel(id: string, reason: string): Promise<boolean>;
+  // Takes a one-time payment the person approved on PayPal's button: our ID and the whole
+  // dollars paid, or null when it wasn't taken.
+  capture(orderId: string): Promise<{ ours: string; dollars: number } | null>;
+}
+
+// PayPal's order IDs: capital letters and numbers.
+export function orderIdOk(id: string): boolean {
+  return /^[A-Z0-9]{6,40}$/.test(id);
 }
 
 const LIVE_API = "https://api-m.paypal.com";
@@ -48,9 +58,11 @@ function notConfigured(): Payments {
   return {
     ready: false,
     buttonScript: "",
+    onceScript: "",
     makePlan: () => Promise.resolve(null),
     check: () => Promise.resolve(null),
     cancel: () => Promise.resolve(false),
+    capture: () => Promise.resolve(null),
   };
 }
 
@@ -99,6 +111,36 @@ function realPayments(key: string): Payments {
     buttonScript:
       `${BUTTON_SCRIPT}?client-id=${encodeURIComponent(clientId)}` +
       "&vault=true&intent=subscription&currency=USD",
+    onceScript:
+      `${BUTTON_SCRIPT}?client-id=${encodeURIComponent(clientId)}` + "&intent=capture&currency=USD",
+    async capture(orderId: string): Promise<{ ours: string; dollars: number } | null> {
+      if (!orderIdOk(orderId)) return null;
+      try {
+        const res = await call("POST", `/v2/checkout/orders/${orderId}/capture`, {});
+        if (!res.ok) return null;
+        type Unit = {
+          custom_id?: string;
+          payments?: {
+            captures?: {
+              status?: string;
+              custom_id?: string;
+              amount?: { value?: string; currency_code?: string };
+            }[];
+          };
+        };
+        const o = (await res.json()) as { status?: string; purchase_units?: Unit[] };
+        const unit = o.purchase_units?.[0];
+        const got = unit?.payments?.captures?.[0];
+        if (o.status !== "COMPLETED" || got === undefined || got.status !== "COMPLETED")
+          return null;
+        if (got.amount?.currency_code !== "USD") return null;
+        const dollars = Number(got.amount.value ?? "0");
+        if (!Number.isInteger(dollars)) return null;
+        return { ours: got.custom_id ?? unit?.custom_id ?? "", dollars };
+      } catch {
+        return null;
+      }
+    },
     async makePlan(): Promise<string | null> {
       try {
         const product = await call("POST", "/v1/catalogs/products", {
@@ -182,6 +224,13 @@ export function standInPayments(): Payments {
   return {
     ready: true,
     buttonScript: "/stand-in-paypal.js",
+    onceScript: "/stand-in-paypal.js",
+    capture(orderId: string): Promise<{ ours: string; dollars: number } | null> {
+      // A stand-in order ID: TEST, our ID in capitals, D, then the dollars.
+      const m = /^TEST([A-Z0-9]{26})D(\d{1,3})$/.exec(orderId);
+      if (m === null) return Promise.resolve(null);
+      return Promise.resolve({ ours: (m[1] ?? "").toLowerCase(), dollars: Number(m[2]) });
+    },
     makePlan: () => Promise.resolve("P-STANDIN"),
     check(id: string): Promise<PaySub | null> {
       const m = /^I-TEST-([a-z0-9]{26})-(\d{1,3})(-WAIT|-GONE)?$/.exec(id);

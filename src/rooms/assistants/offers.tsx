@@ -165,6 +165,7 @@ import {
   SupportPage,
   actOnSubscribe,
   checkPayments,
+  oncePaid,
   payStartOf,
   stopSubscription,
   subscriptionPaid,
@@ -3328,6 +3329,7 @@ export const room: Room = {
           said: text(form, "said"),
           what: text(form, "what"),
           dollars: text(form, "dollars"),
+          often: text(form, "often"),
         },
       );
       const to = text(form, "kind") === "subscribe" ? "#subscribe" : "#tell-us";
@@ -3339,13 +3341,17 @@ export const room: Room = {
       const me = whoIs(c)?.personId ?? null;
       if (me === null) return c.redirect("/accounts/sign-in", 302);
       const form = await c.req.parseBody();
-      const said = await subscriptionPaid(
-        kit,
-        me,
-        text(form, "id"),
-        text(form, "paypal_id").trim(),
-        giveCredits,
-      );
+      const order = text(form, "order_id").trim();
+      const said =
+        order !== ""
+          ? await oncePaid(kit, me, text(form, "id"), order, giveCredits)
+          : await subscriptionPaid(
+              kit,
+              me,
+              text(form, "id"),
+              text(form, "paypal_id").trim(),
+              giveCredits,
+            );
       return c.redirect(`${SUPPORT_ADDRESS}?note=${encodeURIComponent(said)}#subscribe`, 303);
     });
     // Stopping a subscription (LNP43c), from the Support page or Settings.

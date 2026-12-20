@@ -42,15 +42,30 @@ export const SUB_WORDS: Record<SubWhat, string> = {
   donate: "Monthly donation",
 };
 
+// Monthly, or paid once (LNP44b).
+export type Often = "monthly" | "once";
+// Server space paid once stays raised this long.
+const ONCE_DAYS = 30;
+
 // What a subscription adds, in words: "3 GB more server space each month".
-export function subGets(what: SubWhat, dollars: number): string {
+export function subGets(what: SubWhat, dollars: number, often: Often = "monthly"): string {
   // A space limit, not disk bought for each person: we add disk in blocks as subscriptions grow
   // (Tony, LNP43c: "for now there's a few jumps even if I buy server space elsewhere").
+  const once = often === "once";
   if (what === "space")
-    return `your server space limit raised by ${dollars * PER_DOLLAR.spaceGb} GB`;
+    return `your server space limit raised by ${dollars * PER_DOLLAR.spaceGb} GB${once ? " for a month" : ""}`;
   if (what === "ai")
-    return `${(dollars * PER_DOLLAR.aiCredits).toLocaleString("en-US")} more AI credits each month`;
-  return "a monthly donation to Needpedia";
+    return `${(dollars * PER_DOLLAR.aiCredits).toLocaleString("en-US")} more AI credits${once ? "" : " each month"}`;
+  return once ? "a one-time donation to Needpedia" : "a monthly donation to Needpedia";
+}
+
+// "$5 a month" or "$5 once".
+export function priceWords(dollars: number, often: Often): string {
+  return `$${dollars} ${often === "once" ? "once" : "a month"}`;
+}
+
+function whatWords(what: SubWhat, often: Often): string {
+  return what === "donate" && often === "once" ? "Donation" : SUB_WORDS[what];
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -71,12 +86,14 @@ export type Subscription = {
   dollars: number;
   status: "asked" | "active" | "stopped";
   at: Date;
+  often: Often;
+  ends_at: Date | null;
 };
 
 // A person's subscriptions that aren't stopped, newest first.
 export async function subscriptionsOf(db: Database, personId: string): Promise<Subscription[]> {
   return db.sql<Subscription[]>`
-    select id, what, dollars, status, at from assistants_subscriptions
+    select id, what, dollars, status, at, often, ends_at from assistants_subscriptions
     where person_id = ${personId} and status <> 'stopped' order by at desc limit ${MOST_SUBS}`;
 }
 
@@ -107,18 +124,26 @@ export async function planOf(kit: Kit): Promise<string> {
 }
 
 // One subscription waiting for its PayPal button, for the Support page.
-export type PayStart = { id: string; what: SubWhat; dollars: number; plan: string; script: string };
+export type PayStart = {
+  id: string;
+  what: SubWhat;
+  dollars: number;
+  often: Often;
+  plan: string;
+  script: string;
+};
 
 export async function payStartOf(kit: Kit, personId: string, id: string): Promise<PayStart | null> {
   if (!isId(id) || !kit.payments.ready) return null;
-  const rows = await kit.db.sql<{ what: SubWhat; dollars: number }[]>`
-    select what, dollars from assistants_subscriptions
+  const rows = await kit.db.sql<{ what: SubWhat; dollars: number; often: Often }[]>`
+    select what, dollars, often from assistants_subscriptions
     where id = ${id} and person_id = ${personId} and status = 'asked'`;
   const r = rows[0];
   if (r === undefined) return null;
+  if (r.often === "once") return { ...r, id, plan: "", script: kit.payments.onceScript };
   const plan = await planOf(kit);
   if (plan === "") return null;
-  return { id, what: r.what, dollars: r.dollars, plan, script: kit.payments.buttonScript };
+  return { ...r, id, plan, script: kit.payments.buttonScript };
 }
 
 // Adds AI credits to a person (given by the assistants room, which keeps the credits).
@@ -134,11 +159,67 @@ type PayRow = {
   paid_at: Date | null;
 };
 
+// Tony hears of each one: an alert (his phone, the Activity page and the pop-ups on his
+// computer) and an email to Needpedia's inbox (LNP44b, Tony: "Let us know didn't create a pop
+// up or sound, or email").
 async function alertTony(kit: Kit, personId: string | null, said: string): Promise<void> {
   await kit.events.emit("assistants.support", { personId, throughAssistant: false }, null, {
     said,
     link: "/phone-alerts/activity",
   });
+  try {
+    await kit.email.send({
+      to: CONTACT,
+      subject: said.replace(/\s+/g, " ").slice(0, 120),
+      text: `${said}\n\nAll of them: ${kit.home}/phone-alerts/activity`,
+    });
+  } catch {
+    // An email that can't go out still leaves the alert.
+  }
+}
+
+// Paying once (LNP44b): PayPal's button finished and the person approved order orderId. It's
+// taken here, and only counts when it's for this one, the full amount, in dollars.
+export async function oncePaid(
+  kit: Kit,
+  personId: string,
+  id: string,
+  orderId: string,
+  give: GiveCredits,
+): Promise<string> {
+  if (!isId(id)) return "That payment wasn't found.";
+  const rows = await kit.db.sql<{ what: SubWhat; dollars: number }[]>`
+    select what, dollars from assistants_subscriptions
+    where id = ${id} and person_id = ${personId} and often = 'once' and status = 'asked'
+      and paypal_id is null`;
+  const row = rows[0];
+  if (row === undefined) return "That payment wasn't found, or it's already paid.";
+  const got = await kit.payments.capture(orderId);
+  if (got === null) return "PayPal didn't take the payment. Nothing was charged; please try again.";
+  if (got.ours !== id || got.dollars !== row.dollars)
+    return "That payment doesn't match this one. Please write to us.";
+  const space = row.what === "space";
+  const saved = await kit.db.sql`
+    update assistants_subscriptions
+    set paypal_id = ${orderId}, paid_at = now(), paid_months = 1, checked_at = now(),
+      status = ${space ? "active" : "stopped"},
+      stopped_at = ${space ? null : new Date()},
+      ends_at = ${space ? new Date(Date.now() + ONCE_DAYS * 86400000) : null}
+    where id = ${id} and paypal_id is null
+      and not exists (select 1 from assistants_subscriptions where paypal_id = ${orderId})
+    returning id`;
+  if (saved.length === 0) return "That payment is already used.";
+  if (row.what === "ai") await give(personId, row.dollars * PER_DOLLAR.aiCredits);
+  const name = (await nameOf(kit.db, personId)) ?? "Someone";
+  await alertTony(
+    kit,
+    personId,
+    `Support: ${name} paid once: $${row.dollars}, ${subGets(row.what, row.dollars, "once")}.`,
+  );
+  if (row.what === "ai")
+    return `Thank you! ${(row.dollars * PER_DOLLAR.aiCredits).toLocaleString("en-US")} AI credits were added.`;
+  if (space) return "Thank you! Your server space is raised for the next month.";
+  return "Thank you so much for your donation!";
 }
 
 // Brings one subscription up to date with what PayPal says: Active once it's running, credits
@@ -195,7 +276,7 @@ export async function subscriptionPaid(
   if (!isId(id)) return "That subscription wasn't found.";
   const rows = await kit.db.sql<PayRow[]>`
     select id, person_id, what, dollars, status, paypal_id, paid_at from assistants_subscriptions
-    where id = ${id} and person_id = ${personId} and status <> 'stopped'`;
+    where id = ${id} and person_id = ${personId} and status <> 'stopped' and often = 'monthly'`;
   const row = rows[0];
   if (row === undefined) return "That subscription wasn't found.";
   if (row.paypal_id === null) {
@@ -218,10 +299,14 @@ export async function subscriptionPaid(
 // Asks PayPal about subscriptions that have a PayPal ID: waiting ones every run, running ones
 // every few hours (a payment a month is enough to notice within hours).
 export async function checkPayments(kit: Kit, give: GiveCredits): Promise<void> {
+  // Server space paid once runs out after its month.
+  await kit.db.sql`
+    update assistants_subscriptions set status = 'stopped', stopped_at = now()
+    where often = 'once' and status = 'active' and ends_at < now()`;
   if (!kit.payments.ready) return;
   const rows = await kit.db.sql<PayRow[]>`
     select id, person_id, what, dollars, status, paypal_id, paid_at from assistants_subscriptions
-    where paypal_id is not null and status <> 'stopped'
+    where paypal_id is not null and status <> 'stopped' and often = 'monthly'
       and (checked_at is null
         or checked_at < now() - (case when status = 'asked' then interval '10 minutes'
           else interval '3 hours' end))
@@ -230,13 +315,22 @@ export async function checkPayments(kit: Kit, give: GiveCredits): Promise<void> 
 }
 
 // Saves what they asked and alerts Tony. The words back to them, or a problem.
+type Form = {
+  kind: string;
+  email: string;
+  said: string;
+  what?: string;
+  dollars?: string;
+  often?: string;
+};
+
 export async function supportAsked(
   kit: Kit,
   holder: string,
   personId: string | null,
   name: string,
   accountEmail: string,
-  form: { kind: string; email: string; said: string; what?: string; dollars?: string },
+  form: Form,
 ): Promise<{ said: string; payId: string }> {
   const r = await asked(kit, holder, personId, name, accountEmail, form);
   return typeof r === "string" ? { said: r, payId: "" } : r;
@@ -248,11 +342,11 @@ async function asked(
   personId: string | null,
   name: string,
   accountEmail: string,
-  form: { kind: string; email: string; said: string; what?: string; dollars?: string },
+  form: Form,
 ): Promise<string | { said: string; payId: string }> {
   const kind = form.kind in KIND_WORDS ? form.kind : "other";
   const email = (form.email.trim() || accountEmail).slice(0, 254);
-  let sub: { what: SubWhat; dollars: number } | null = null;
+  let sub: { what: SubWhat; dollars: number; often: Often } | null = null;
   if (kind === "subscribe") {
     if (personId === null) return "Please sign in first to subscribe.";
     const what = form.what === "ai" || form.what === "donate" ? form.what : "space";
@@ -261,7 +355,7 @@ async function asked(
       return `Please pick a whole number of dollars, from 1 to ${MOST_DOLLARS}.`;
     if ((await subscriptionsOf(kit.db, personId)).length >= MOST_SUBS)
       return `You have ${MOST_SUBS} subscriptions already. Write to ${CONTACT} for more.`;
-    sub = { what, dollars };
+    sub = { what, dollars, often: form.often === "once" ? "once" : "monthly" };
   } else {
     if (personId === null && !emailOk(email)) return "Please add your email so we can write back.";
     if (form.said.trim() === "") return "Please write a few words for us.";
@@ -273,25 +367,33 @@ async function asked(
   if ((recent[0]?.mine ?? 0) >= EACH_HOUR || (recent[0]?.all ?? 0) >= ALL_HOUR)
     return `We already have your note. Thank you! Anything more: ${CONTACT}.`;
   const said = form.said.trim().slice(0, 2000);
-  const plan = sub === null ? "" : `$${sub.dollars} a month, ${subGets(sub.what, sub.dollars)}`;
+  const plan =
+    sub === null
+      ? ""
+      : `${priceWords(sub.dollars, sub.often)}, ${subGets(sub.what, sub.dollars, sub.often)}`;
   await kit.db.sql`
     insert into assistants_support (id, holder, kind, email, said)
     values (${newId()}, ${holder}, ${kind}, ${email}, ${plan === "" ? said : `[${plan}] ${said}`.trim()})`;
   const subId = newId();
   if (sub !== null && personId !== null)
     await kit.db.sql`
-      insert into assistants_subscriptions (id, person_id, what, dollars)
-      values (${subId}, ${personId}, ${sub.what}, ${sub.dollars})`;
+      insert into assistants_subscriptions (id, person_id, what, dollars, often)
+      values (${subId}, ${personId}, ${sub.what}, ${sub.dollars}, ${sub.often})`;
   const who = personId === null ? `A visitor (${email})` : `${name} (${email || "no email"})`;
-  const what = (KIND_WORDS[kind] ?? "wrote to us") + (plan === "" ? "" : `: ${plan}`);
+  const kindWords =
+    sub?.often === "once" ? "wants to pay once" : (KIND_WORDS[kind] ?? "wrote to us");
+  const what = kindWords + (plan === "" ? "" : `: ${plan}`);
   const words = `Support: ${who} ${what}.`;
-  await kit.events.emit("assistants.support", { personId, throughAssistant: false }, null, {
-    said: said === "" ? words : `${words} They said: ${said.slice(0, 300)}`,
-    link: "/phone-alerts/activity",
-  });
+  await alertTony(kit, personId, said === "" ? words : `${words} They said: ${said.slice(0, 300)}`);
   if (sub === null) return "Thank you! We got your note and will write back soon.";
   if (kit.payments.ready)
-    return { said: "Almost done: press the PayPal button below to start it.", payId: subId };
+    return {
+      said:
+        sub.often === "once"
+          ? "Almost done: press the PayPal button below to pay."
+          : "Almost done: press the PayPal button below to start it.",
+      payId: subId,
+    };
   return "Thank you! Your subscription is listed below. We'll email you soon to finish setting it up.";
 }
 
@@ -303,9 +405,11 @@ export async function stopSubscription(
   id: string,
 ): Promise<string> {
   if (!isId(id)) return "That subscription wasn't found.";
+  // A one-time payment already made has nothing left to stop.
   const rows = await kit.db.sql<{ what: SubWhat; dollars: number; paypal_id: string | null }[]>`
     update assistants_subscriptions set status = 'stopped', stopped_at = now()
     where id = ${id} and person_id = ${personId} and status <> 'stopped'
+      and not (often = 'once' and status = 'active')
     returning what, dollars, paypal_id`;
   const r = rows[0];
   if (r === undefined) return "That subscription wasn't found.";
@@ -393,7 +497,7 @@ export async function supportHow(db: Database, said: string): Promise<string> {
     "content on Patreon. You can put subscriptions together for a signed-in person: once they say",
     "yes to what you offered, add one line like [[subscribe: space=3; ai=2; donate=5]] (dollars a",
     "month for each) and they're added and listed on that page and in Settings; they finish",
-    "setting up from that page. Also: donating through PayPal, tax-deductibly or on Patreon (links on the",
+    "setting up from that page, where people can also pay once instead. Also: donating through PayPal, tax-deductibly or on Patreon (links on the",
     "page), supporting an idea by making an Idea post (needpedia.org/posts/new?type=idea), or",
     "volunteering on tasks groups post.",
   ];
@@ -468,26 +572,29 @@ function Tile(props: {
 }
 
 // Without PayPal keys on this copy, an unpaid one is only waiting for us to set it up.
-function statusWords(status: string, payReady: boolean): string {
-  if (status === "active") return "Active";
+function statusWords(s: Subscription, payReady: boolean): string {
+  if (s.status === "active")
+    return s.often === "once" && s.ends_at !== null
+      ? `Paid, until ${s.ends_at.toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+      : "Active";
   return payReady ? "Not paid yet" : "Starting soon";
 }
 
 // A person's subscriptions with a Stop button each; on the Support page and in Settings.
 export function SubscriptionList(props: { subs: Subscription[]; back: string; payReady: boolean }) {
   if (props.subs.length === 0) return <p class="support-small">No subscriptions right now.</p>;
-  const total = props.subs.reduce((n, s) => n + s.dollars, 0);
+  const total = props.subs.reduce((n, s) => n + (s.often === "once" ? 0 : s.dollars), 0);
   return (
     <div class="support-subs">
       <ul>
         {props.subs.map((s) => (
           <li>
             <span class="support-sub-what">
-              <strong>${s.dollars} a month</strong> {SUB_WORDS[s.what]}:{" "}
-              {subGets(s.what, s.dollars)}
+              <strong>{priceWords(s.dollars, s.often)}</strong> {whatWords(s.what, s.often)}:{" "}
+              {subGets(s.what, s.dollars, s.often)}
             </span>
             <span class={`support-chip support-chip-${s.status}`}>
-              {statusWords(s.status, props.payReady)}
+              {statusWords(s, props.payReady)}
             </span>
             {s.status === "asked" && props.payReady ? (
               <a
@@ -497,17 +604,19 @@ export function SubscriptionList(props: { subs: Subscription[]; back: string; pa
                 Pay
               </a>
             ) : null}
-            <form method="post" action="/assistants/support/stop" class="support-stop">
-              <input type="hidden" name="id" value={s.id} />
-              <input type="hidden" name="back" value={props.back} />
-              <button type="submit" class="button button-plain small">
-                Stop
-              </button>
-            </form>
+            {s.often === "once" && s.status === "active" ? null : (
+              <form method="post" action="/assistants/support/stop" class="support-stop">
+                <input type="hidden" name="id" value={s.id} />
+                <input type="hidden" name="back" value={props.back} />
+                <button type="submit" class="button button-plain small">
+                  {s.often === "once" ? "Remove" : "Stop"}
+                </button>
+              </form>
+            )}
           </li>
         ))}
       </ul>
-      <p class="support-small">Total: ${total} a month.</p>
+      {total === 0 ? null : <p class="support-small">Total: ${total} a month.</p>}
     </div>
   );
 }
@@ -540,11 +649,14 @@ function PayBox(props: { pay: PayStart }) {
   const p = props.pay;
   return (
     <div class="support-paybox" id="support-paybox">
-      <h3>Start your subscription</h3>
+      <h3>{p.often === "once" ? "Pay once" : "Start your subscription"}</h3>
       <p>
-        <strong>${p.dollars} a month</strong> {SUB_WORDS[p.what]}: {subGets(p.what, p.dollars)}.
-        PayPal takes it each month until you stop it, here or in Settings. Pay with a PayPal account
-        or a card.
+        <strong>{priceWords(p.dollars, p.often)}</strong> {whatWords(p.what, p.often)}:{" "}
+        {subGets(p.what, p.dollars, p.often)}.{" "}
+        {p.often === "once"
+          ? "Paid one time, nothing more is taken."
+          : "PayPal takes it each month until you stop it, here or in Settings."}{" "}
+        Pay with a PayPal account or a card.
       </p>
       <div
         id="paypal-subscribe"
@@ -552,6 +664,8 @@ function PayBox(props: { pay: PayStart }) {
         data-plan={p.plan}
         data-quantity={String(p.dollars)}
         data-ours={p.id}
+        data-once={p.often === "once" ? "yes" : "no"}
+        data-what={`${whatWords(p.what, p.often)}, Needpedia`}
       ></div>
       <p class="support-small support-pay-wait" aria-live="polite">
         Loading PayPal&#39;s button.
@@ -559,6 +673,7 @@ function PayBox(props: { pay: PayStart }) {
       <form method="post" action="/assistants/support/paid" id="support-paid-form">
         <input type="hidden" name="id" value={p.id} />
         <input type="hidden" name="paypal_id" value="" />
+        <input type="hidden" name="order_id" value="" />
       </form>
     </div>
   );
@@ -597,7 +712,11 @@ export function SupportPage(props: {
           title="Subscribe to Needpedia"
           action={
             props.signedIn ? (
-              <button type="submit" class="button button-main" form="support-sub-form">
+              <button
+                type="submit"
+                class="button button-main support-sub-go"
+                form="support-sub-form"
+              >
                 Subscribe
               </button>
             ) : (
@@ -623,7 +742,7 @@ export function SupportPage(props: {
               month for every $1
             </li>
             <li>
-              <strong>Monthly donation:</strong> any amount, simply to support Needpedia
+              <strong>Donation:</strong> any amount, simply to support Needpedia
             </li>
           </ul>
           {props.signedIn ? (
@@ -637,7 +756,11 @@ export function SupportPage(props: {
               <div class="support-pills" role="radiogroup" aria-label="Subscribe for">
                 <Pill name="what" value="space" label="Server space" checked />
                 <Pill name="what" value="ai" label="AI credits" />
-                <Pill name="what" value="donate" label="Monthly donation" />
+                <Pill name="what" value="donate" label="Donation" />
+              </div>
+              <div class="support-pills" role="radiogroup" aria-label="How often">
+                <Pill name="often" value="monthly" label="Monthly" checked />
+                <Pill name="often" value="once" label="One time" />
               </div>
               <label class="support-dollars">
                 <span>$</span>
@@ -651,7 +774,7 @@ export function SupportPage(props: {
                   inputmode="numeric"
                   aria-label="Dollars a month"
                 />
-                <span>a month</span>
+                <span class="support-per">a month</span>
               </label>
               <p
                 class="support-small support-gets"

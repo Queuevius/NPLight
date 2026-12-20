@@ -27,24 +27,56 @@ type PayPalButtons = {
       say("PayPal's button didn't load. Please reload the page.");
       return;
     }
+    const once = box.dataset["once"] === "yes";
+    const field = (name: string) => sent.querySelector<HTMLInputElement>(`input[name=${name}]`);
+    // Paying once (LNP44b): an order for the whole amount instead of a subscription.
+    const how = once
+      ? {
+          createOrder: (_d: unknown, actions: { order: { create(o: unknown): unknown } }) =>
+            actions.order.create({
+              intent: "CAPTURE",
+              purchase_units: [
+                {
+                  custom_id: box.dataset["ours"] ?? "",
+                  description: box.dataset["what"] ?? "Needpedia",
+                  amount: { currency_code: "USD", value: `${box.dataset["quantity"] ?? "1"}.00` },
+                },
+              ],
+            }),
+          onApprove: (data: { orderID?: string }) => {
+            const f = field("order_id");
+            if (f === null) return;
+            f.value = data.orderID ?? "";
+            say("Thank you! Finishing up.");
+            sent.submit();
+          },
+        }
+      : {
+          createSubscription: (
+            _d: unknown,
+            actions: { subscription: { create(o: unknown): unknown } },
+          ) =>
+            actions.subscription.create({
+              plan_id: box.dataset["plan"] ?? "",
+              quantity: box.dataset["quantity"] ?? "1",
+              custom_id: box.dataset["ours"] ?? "",
+            }),
+          onApprove: (data: { subscriptionID?: string }) => {
+            const f = field("paypal_id");
+            if (f === null) return;
+            f.value = data.subscriptionID ?? "";
+            say("Thank you! Finishing up.");
+            sent.submit();
+          },
+        };
     pp.Buttons({
-      style: { shape: "pill", color: "gold", layout: "vertical", label: "subscribe" },
-      createSubscription: (
-        _d: unknown,
-        actions: { subscription: { create(o: unknown): unknown } },
-      ) =>
-        actions.subscription.create({
-          plan_id: box.dataset["plan"] ?? "",
-          quantity: box.dataset["quantity"] ?? "1",
-          custom_id: box.dataset["ours"] ?? "",
-        }),
-      onApprove: (data: { subscriptionID?: string }) => {
-        const field = sent.querySelector<HTMLInputElement>("input[name=paypal_id]");
-        if (field === null) return;
-        field.value = data.subscriptionID ?? "";
-        say("Thank you! Finishing up.");
-        sent.submit();
+      style: {
+        shape: "pill",
+        color: "gold",
+        layout: "vertical",
+        label: once ? "pay" : "subscribe",
       },
+      ...how,
       onCancel: () => say("Not started. Press the button again whenever you like."),
       onError: () => say("PayPal had a problem. Please try again, or write to Info@Needpedia.org."),
     })
@@ -77,18 +109,30 @@ type PayPalButtons = {
     const what = form.querySelector<HTMLInputElement>("input[name=what]:checked")?.value ?? "space";
     const box = form.querySelector<HTMLInputElement>("input[name=dollars]");
     const dollars = Math.max(0, Math.floor(Number(box?.value ?? "0")));
+    // Monthly or one time (LNP44b): the words beside the amount and on the button change too.
+    const once =
+      form.querySelector<HTMLInputElement>("input[name=often]:checked")?.value === "once";
+    const per = form.querySelector<HTMLElement>(".support-per");
+    if (per !== null) per.textContent = once ? "one time" : "a month";
+    const go = document.querySelector<HTMLElement>(".support-sub-go");
+    if (go !== null) go.textContent = once ? "Pay once" : "Subscribe";
     if (dollars < 1) {
-      gets.textContent = "Pick at least $1 a month.";
+      gets.textContent = "Pick at least $1.";
       return;
     }
     const gb = dollars * Number(gets.dataset["space"] ?? "1");
     const credits = dollars * Number(gets.dataset["ai"] ?? "5000");
+    const each = once ? "" : " each month";
     gets.textContent =
       what === "ai"
-        ? `You get ${credits.toLocaleString("en-US")} more AI credits each month.`
+        ? `You get ${credits.toLocaleString("en-US")} more AI credits${each}.`
         : what === "donate"
-          ? `You give $${dollars} a month to support Needpedia. This helps us budget future expenses and is tremendously helpful. Thank you!`
-          : `You get your server space limit raised by ${gb} GB.`;
+          ? once
+            ? `You give $${dollars} once to support Needpedia. Thank you, it's tremendously helpful!`
+            : `You give $${dollars} a month to support Needpedia. This helps us budget future expenses and is tremendously helpful. Thank you!`
+          : once
+            ? `You get your server space limit raised by ${gb} GB for a month.`
+            : `You get your server space limit raised by ${gb} GB.`;
   };
   form.addEventListener("input", show);
   form.addEventListener("change", show);
