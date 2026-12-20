@@ -223,6 +223,35 @@ test("tours walk people page by page, and the AI helper makes them", async () =>
     assert.ok(/<p>Pick a group here\.<\/p>|>Pick a group here\.</.test(page), "words said in it");
     assert.equal(await send(base, bea, "/onboarding/tour/next", {}), "/groups", "Close stays");
     assert.ok(!(await open(base, cid, "/tutorials")).includes("Taking you there"), "not listed");
+
+    // LNP46: go-now (or a plain [[go:]] once they've asked) moves them by itself, once; an
+    // address written with needpedia.org in front still works.
+    to = await send(base, bea, "/assistants/send", {
+      body: "Your wall is here. [[go-now: www.needpedia.org/wall | 1. Press Write.]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, bea, to.replace("#end", ""));
+    const now = /tours\/([0-9a-z]{26})\/start" target="_top" data-go-now="[0-9a-z]+"/.exec(page);
+    assert.ok(now !== null, "pressed by itself");
+    assert.equal(await send(base, bea, `/onboarding/tours/${now?.[1] ?? ""}/start`, {}), "/wall");
+    to = await send(base, bea, "/assistants/send", {
+      body: "take me to groups [[go: needpedia.org/groups | Here.]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, bea, to.replace("#end", ""));
+    assert.ok(page.includes("data-go-now"), "their own words say go");
+    to = await send(base, cid, "/assistants/send", {
+      body: "Maybe this helps. [[go: /groups | Groups.]]",
+      sidebar: "false",
+      thread: "",
+      post: "",
+    });
+    page = await open(base, cid, to.replace("#end", ""));
+    assert.ok(page.includes("Take me there") && !page.includes("data-go-now"), "just offered");
   } finally {
     await db.close();
     await rig.stop();

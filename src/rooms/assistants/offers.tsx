@@ -253,11 +253,37 @@ const START_MARK = /\[\[start-tour:([0-9a-z]{26})\]\]/;
 // for them instead of just passing them a link to a page on Needpedia." She writes
 // [[go: /address | words]]; a signed-in person gets a one-step tour (the page with her beside it
 // saying those words), a visitor a button that opens the page. Either shows Take me there.
-const GO_MARK = /\[\[go:\s*(\/[^\s|\]]{0,300})\s*(?:\|([^\]]*))?\]\]/;
-const GO_ALL = /\[\[go:[^\]]*\]\]/g;
-const GO_TOUR_MARK = /\[\[go-tour:([0-9a-z]{26})\]\]/;
-const GO_PAGE_MARK = /\[\[go-page:(\/[A-Za-z0-9_\-/?=&.%#+]{0,300})\]\]/;
+// LNP46: [[go-now: ...]] takes them there by itself (Tony: "in a sense the 'take me there' button
+// is just her way of making sure that's what you want. Once she knows for sure, she should be
+// able to just take you there."), and the address may be written with needpedia.org in front.
+const GO_MARK = /\[\[go(-now)?:\s*([^\s|\]]{1,300})\s*(?:\|([^\]]*))?\]\]/;
+const GO_ALL = /\[\[go(?:-now)?:[^\]]*\]\]/g;
+const GO_TOUR_MARK = /\[\[go-tour:([0-9a-z]{26})( now)?\]\]/;
+const GO_PAGE_MARK = /\[\[go-page:(\/[A-Za-z0-9_\-/?=&.%#+]{0,300})( now)?\]\]/;
 const GO_TITLE = "Taking you there";
+// How long after her answer the chat may still move them by itself.
+const GO_FRESH_MS = 3 * 60 * 1000;
+// A page on this site from what she wrote: /groups, needpedia.org/groups or the same with www or
+// the web's usual start; null for other sites or odd addresses.
+export function siteAddress(raw: string): string | null {
+  const a = raw
+    .trim()
+    .replace(/^[<"'(]+|[>"').,;:!]+$/g, "")
+    .replace(/^(?:https?:\/\/)?(?:www\.)?needpedia\.org(?=[/?#]|$)/i, "");
+  const at = a === "" ? "/" : a;
+  if (!at.startsWith("/") || at.startsWith("//")) return null;
+  return /[^A-Za-z0-9_\-/?=&.%#+]/.test(at) ? null : at;
+}
+// The person's words say they want to go now (take me there, yes, let's go): then even a
+// [[go: ...]] she wrote moves them without the button.
+export function wantsToGo(words: string): boolean {
+  const w = words.trim().toLowerCase();
+  if (w.length > 200) return false;
+  return (
+    /\b(take|bring|send|get) me\b|\bgo there\b|\b(show|open) (me )?(the|that|my) page\b/.test(w) ||
+    /^(yes|yeah|yep|yup|sure|ok|okay|please|do it|go|let'?s go|take me there)\b[^?]*$/.test(w)
+  );
+}
 
 // AI calls being made right now, by holder and the name the browser gave the message, so Stop
 // can cut one off (LNP32b).
@@ -354,12 +380,18 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
 // Taking people to pages instead of giving them links (LNP45b). Tony: "Yvonne can take users to
 // pages, it should do that for them instead of just passing them a link to a page on Needpedia."
 const GO_HOW = [
-  "\n\nTaking people to pages (this wins over the boxes below for pages on this site): never give",
-  "someone the address of a page on needpedia.org to open. Take them there instead: add one line",
-  "[[go: /address | what to look at or do there, in a sentence or two]], with the page's own",
-  "address (like /users/sign_up, /AI/key, /posts/new or /posts/NUMBER). They get a Take me there",
-  "button, and signed-in people see you beside that page saying those words. One page a message;",
-  "for several pages in a row make a tour instead. Pages on other sites still go in boxes.",
+  "\n\nTaking people to pages (this wins over the boxes below and over any note that says to",
+  "give a link, for pages on this site): you can move the person's whole window to any page on",
+  "needpedia.org. Never give them the address of a page here to open; take them there instead.",
+  "When they asked to go somewhere (take me to, show me, open, where is) or said yes to going,",
+  "add one line [[go-now: /address | words]] and they are moved there right after your answer.",
+  "When you only think a page would help and they haven't asked, offer it with",
+  "[[go: /address | words]] instead: they get a Take me there button to press if they want to.",
+  "Write the page's own address starting with / (like /users/sign_up, /AI/key, /posts/new,",
+  "/posts/NUMBER, /tutorials). The words show beside that page with you; if they are new or",
+  "might not know what to do there, make the words short numbered steps naming the exact",
+  "button or box, otherwise a sentence. One page a message; for several pages in a row make a",
+  "tour instead. Pages on other sites still go in boxes.",
 ].join(" ");
 
 // How every AI here shows things (LNP42e), from Tony's all-people and terminal skill posts. Tony:
@@ -1353,7 +1385,7 @@ function Chat(props: {
   const bcb = props.where.bcb;
   const symp = props.symp === true;
   const shownOnce = new Set<string>();
-  const said = (body: string, id = "") => {
+  const said = (body: string, id = "", fresh = false) => {
     const at = { n: 0 };
     if (bcb)
       return piecesOf(withoutMoves(body)).map((p) =>
@@ -1382,12 +1414,21 @@ function Chat(props: {
           <PostOffer title={p.title} body={p.body} />
         ),
       );
+    // LNP46: a go-now on the newest answer, still fresh, moves the whole window by itself
+    // (send-box.js presses the button once); the button stays for later.
+    const auto = (now: string | undefined) =>
+      now !== undefined && fresh && id !== "" ? id : undefined;
     const go = GO_TOUR_MARK.exec(body);
     if (go !== null)
       return (
         <>
           <div class="chat-formatted">{formatted(body.replace(GO_TOUR_MARK, "").trim())}</div>
-          <form method="post" action={`/onboarding/tours/${go[1] ?? ""}/start`} target="_top">
+          <form
+            method="post"
+            action={`/onboarding/tours/${go[1] ?? ""}/start`}
+            target="_top"
+            data-go-now={auto(go[2])}
+          >
             <button class="button button-main" type="submit">
               Take me there
             </button>
@@ -1399,7 +1440,12 @@ function Chat(props: {
       return (
         <>
           <div class="chat-formatted">{formatted(body.replace(GO_PAGE_MARK, "").trim())}</div>
-          <a class="button button-main" href={page[1] ?? "/"} target="_top">
+          <a
+            class="button button-main"
+            href={page[1] ?? "/"}
+            target="_top"
+            data-go-now={auto(page[2])}
+          >
             Take me there
           </a>
         </>
@@ -1472,7 +1518,14 @@ function Chat(props: {
         <p class={m.role === "user" ? "chat-message chat-user" : "chat-message chat-assistant"}>
           <Pictures list={props.pictures.get(m.id)} label="Your picture" />
           <Files list={props.files?.get(m.id)} />
-          {m.role === "user" ? m.body : said(shownAnswer(m.body))}
+          {m.role === "user"
+            ? m.body
+            : said(
+                shownAnswer(m.body),
+                m.id,
+                m.id === props.messages[props.messages.length - 1]?.id &&
+                  Date.now() - new Date(m.at).getTime() < GO_FRESH_MS,
+              )}
         </p>
         {m.role === "user" ? null : readList(m)}
       </>
@@ -3126,21 +3179,23 @@ export const room: Room = {
       // Tasks she added or changed on the post they're on (LNP45c), saved as them.
       answer = await taskMarks(kit, actor, where.post, answer);
       // Take me there (LNP45b): only when no tour was made; one page a message.
+      // LNP46: go-now, or a yes / take me there from them, moves them without the button.
       const go = GO_MARK.exec(answer);
       if (go !== null && again === null && made === null) {
-        const address = go[1] ?? "/";
+        const address = siteAddress(go[2] ?? "");
+        const now = go[1] === "-now" || wantsToGo(checked.text) ? " now" : "";
         const rest = answer.replace(GO_ALL, "").trim();
-        if (address.startsWith("//") || /[^A-Za-z0-9_\-/?=&.%#+]/.test(address)) answer = rest;
-        else if (h.personId === null) answer = `${rest}\n[[go-page:${address}]]`;
+        if (address === null) answer = rest;
+        else if (h.personId === null) answer = `${rest}\n[[go-page:${address}${now}]]`;
         else {
           const tourId = await makeTour(kit.db, {
             title: GO_TITLE,
-            steps: [{ address, words: (go[2] ?? "").trim().slice(0, 1500) }],
+            steps: [{ address, words: (go[3] ?? "").trim().slice(0, 1500) }],
             listed: false,
             personId: h.personId,
             madeBy: "ai",
           });
-          answer = `${rest}\n[[go-tour:${tourId}]]`;
+          answer = `${rest}\n[[go-tour:${tourId}${now}]]`;
         }
       } else answer = answer.replace(GO_ALL, "").trim();
       answer += await actOnMarks(kit, h, thread.id, marks, checked.text);

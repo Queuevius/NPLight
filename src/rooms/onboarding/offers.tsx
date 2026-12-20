@@ -249,7 +249,8 @@ export function tourContext(step: OnTour | null): string {
   if (step === null) return "";
   return (
     `\n\nThe person is on your guided tour "${step.title}", step ${step.n} of ${step.total}, ` +
-    `on the page ${step.address}. You told them: ${step.words}\nHelp them with this step.`
+    `on the page ${step.address}. You told them: ${step.words}\nHelp them with this step; if they ask for another page, ` +
+    "take them there (the tour ends)."
   );
 }
 

@@ -276,3 +276,22 @@ function showWaiting(form: HTMLFormElement): void {
     ta.remove();
   });
 })();
+
+// Taking them there (LNP46): when Yvonne's newest answer says to go now, her Take me there
+// button is pressed once by itself, so the whole window moves to the page. Kept once per
+// answer in this browser tab, so going Back doesn't send them forward again.
+(() => {
+  const el = document.querySelector<HTMLElement>("[data-go-now]");
+  if (el === null) return;
+  const key = `np-went-${el.dataset["goNow"] ?? ""}`;
+  try {
+    if (window.sessionStorage.getItem(key) !== null) return;
+    window.sessionStorage.setItem(key, "yes");
+  } catch {
+    return;
+  }
+  window.setTimeout(() => {
+    if (el instanceof HTMLFormElement) el.requestSubmit();
+    else el.click();
+  }, 900);
+})();
