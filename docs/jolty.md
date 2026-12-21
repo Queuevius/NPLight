@@ -16,8 +16,15 @@ automated. Needpedia's only bot."
 - Once a day, at the first look after 10 in the morning Portland time, Jolty takes the next
   thing it has not covered yet.
 - The quick AI writes a short post about it in Jolty's voice: a title and at most about 400
-  letters, using only the facts given, plain words, no hashtags or emojis.
-- The post goes on Jolty's Wall as a Social media post, with Jolty's picture, and then to every
+  letters, using only the facts given, plain words, no hashtags or emojis. Tony (LNP50c):
+  "Jolty's job is to be a cheerleader, showcasing and hyping up the accomplishments of people
+  in our community."
+- The person it cheers on is named with a link to their Wall (Tony: "people won't know who
+  "Tony" is, so Jolty needs to link to accounts"); a post about someone's post links to it. On
+  other platforms the name shows without the link; the link back to Jolty's post is there.
+- The post goes on Jolty's Wall as a Social media post (no picture of its own: Jolty's picture
+  already shows beside it; Tony: "Each post doesn't need to have a copy of its profile pic
+  too"), and then to every
   place Also post to has (docs/post-form.md): Mastodon and Bluesky right away, Facebook (the
   Page and the group) and LinkedIn when the night program runs (docs/night-program.md).
 - The day Jolty first arrives it posts nothing by itself (the first post is the one pressed
@@ -30,8 +37,10 @@ automated. Needpedia's only bot."
 
 1. Things typed on the Jolty page (Add something to cover), oldest first.
 2. Then, at random:
-   - each build session of this site (src/rooms/posts/jolty-built.ts, one item a session, from
-     the commit history), and
+   - each build session of this site: LNP1 to LNP50 in src/rooms/posts/jolty-built.ts, and every
+     newer one from the NP Light commits on GitHub (read every 6 hours; a commit "LNP51: ..."
+     is one item, cheering on the master admin with the most posts here). Tony: "Might be handy
+     if Jolty could see our github too so it can see when there's new updates." and
    - the master admins' own public posts here (not layers, not ones with "test" in the title,
      not very short ones). A post on the old site is not covered unless someone adds it.
 
@@ -54,7 +63,8 @@ server, this line moves with it.
 
 Tony (LNP50b): "Can we make it so when users send Jolty a message it responds?" Anyone can press
 Message on Jolty's Wall. Jolty answers each message with the quick AI, in its own voice, reading
-the last 12 messages of the conversation. It sends people to Yvonne (the AI helper) for help
+the last 12 messages of the conversation. It also knows its own last 10 posts and the names of
+the Nexus articles on its list. It sends people to Yvonne (the AI helper) for help
 using the site and changes nothing itself. At most 20 answers a person a day; the 21st message
 gets "I've talked a lot today! Let's pick this up tomorrow."
 
@@ -83,8 +93,8 @@ and new posts are on one Wall. The account's ID is kept in posts_jolty_state (na
 
 ## For whoever builds next
 
-- Each build session adds its own item to src/rooms/posts/jolty-built.ts (key, day, words: what
-  was built, in plain words), so Jolty can cover it.
+- New build sessions reach Jolty by themselves from GitHub (their commit's first words, after
+  "LNP51: ", should say plainly what was built). jolty-built.ts stays as it is.
 - Code: src/rooms/posts/jolty.tsx (the daily job, the page, the picture), the maker in
   src/rooms/posts/offers.tsx (mountJolty: a Social media post made the post form's way, then
   Also post to every place), setPersonPicture and personPictureFile in

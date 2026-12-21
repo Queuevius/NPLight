@@ -21,6 +21,14 @@
 // Tony: "Can we make it so when users send Jolty a message it responds?" So a message to Jolty
 // gets an answer from the quick AI in Jolty's voice (at most MOST_REPLIES a person a day).
 // Tony: "Like it's signed by Jolty but just says "-Jolty"." Every post ends with -Jolty.
+//
+// Tony (LNP50c): "Jolty's job is to be a cheerleader, showcasing and hyping up the
+// accomplishments of people in our community. Also people won't know who "Tony" is, so Jolty
+// needs to link to accounts. Each post doesn't need to have a copy of its profile pic too." and
+// "Might be handy if Jolty could see our github too so it can see when there's new updates." So
+// the person's name in a post links to their Wall, posts carry no picture, Jolty reads the
+// newest NP Light commits on GitHub every few hours (each new build session joins its list), and
+// when it answers messages it knows its own recent posts and the Nexus articles' names.
 import type { Context, Hono } from "hono";
 import type { Kit } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
@@ -55,6 +63,9 @@ export const SIGN_OFF = "-Jolty";
 // The most answers Jolty gives one person in a day, and the messages it reads to answer.
 export const MOST_REPLIES = 20;
 const READ_BACK = 12;
+// The NP Light code on GitHub, read every few hours for new build sessions.
+export const GITHUB_COMMITS = "api.github.com/repos/Queuevius/NPLight/commits?per_page=40";
+const GITHUB_EVERY = 6 * 60 * 60 * 1000;
 
 type Picture = { bytes: Uint8Array; type: string };
 
@@ -124,6 +135,67 @@ export function worthCovering(title: string, text: string): boolean {
   return (title + text).trim().length >= 80;
 }
 
+// The build sessions in GitHub's list of commits (newest first) that are newer than the ones
+// in jolty-built.ts: each commit "LNP51: ..." gives one item (built:LNP51).
+export function newSessions(json: string): { key: string; day: string; words: string }[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(list)) return [];
+  const known = Math.max(...BUILT.map((b) => Number(/\d+/.exec(b.key)?.[0] ?? 0)));
+  const out: { key: string; day: string; words: string }[] = [];
+  for (const c of list as { commit?: { message?: unknown; author?: { date?: unknown } } }[]) {
+    const message = c.commit?.message;
+    const date = c.commit?.author?.date;
+    if (typeof message !== "string") continue;
+    const m = /^(LNP(\d+)[a-z]*):\s*([\s\S]+)$/.exec(message.trim());
+    if (m === null || Number(m[2]) <= known) continue;
+    const day = typeof date === "string" ? date.slice(0, 10) : "";
+    out.push({ key: m[1] ?? "", day, words: (m[3] ?? "").trim().slice(0, MOST_WORDS) });
+  }
+  return out;
+}
+
+// A whole address on another site, started the way this site's own addresses are.
+function outAddress(kit: Kit, bare: string): string {
+  return new URL(`//${bare}`, postAddress(kit.home, "x")).toString();
+}
+
+// New build sessions from GitHub, at most every few hours.
+async function fromGithub(kit: Kit): Promise<void> {
+  const at = Number((await stateOf(kit, "github_at")) || "0");
+  if (Date.now() - at < GITHUB_EVERY) return;
+  await setState(kit, "github_at", String(Date.now()));
+  const page = await kit.pages.read(outAddress(kit, GITHUB_COMMITS));
+  if (!page.ok) return;
+  for (const b of newSessions(new TextDecoder().decode(page.bytes)))
+    await kit.db.sql`
+      insert into posts_jolty (id, source, key, words, day)
+      values (${newId()}, 'built', ${"built:" + b.key}, ${b.words}, ${b.day})
+      on conflict (key) do nothing`;
+}
+
+// Who built NP Light, for the build sessions: the master admin with the most posts here (kept).
+async function builder(kit: Kit): Promise<{ id: string; name: string } | null> {
+  const kept = await stateOf(kit, "builder");
+  const keptName = kept === "" ? null : await nameOf(kit.db, kept);
+  if (keptName !== null) return { id: kept, name: keptName };
+  const rows = await kit.db.sql<{ owner_id: string }[]>`
+    select owner_id from posts_posts where home = ${kit.home}
+    group by owner_id order by count(*) desc limit 30`;
+  for (const r of rows) {
+    if ((await levelOf(kit.db, r.owner_id)) !== "master_admin") continue;
+    const name = await nameOf(kit.db, r.owner_id);
+    if (name === null) continue;
+    await setState(kit, "builder", r.owner_id);
+    return { id: r.owner_id, name };
+  }
+  return null;
+}
+
 // Puts what Jolty may cover on its list: the build sessions, and the master admins' own public
 // posts made here (each once; a post deleted or made private since is left out when posting).
 export async function fillList(kit: Kit, jolty: string): Promise<void> {
@@ -132,6 +204,7 @@ export async function fillList(kit: Kit, jolty: string): Promise<void> {
       insert into posts_jolty (id, source, key, words, day)
       values (${newId()}, 'built', ${"built:" + b.key}, ${b.words}, ${b.day})
       on conflict (key) do nothing`;
+  await fromGithub(kit);
   const rows = await kit.db.sql<
     { id: string; owner_id: string; title: string; body: string; created_at: Date }[]
   >`
@@ -195,8 +268,7 @@ export function pageWords(html: string): string {
 
 // A Nexus address: whole, with this site's own way of starting addresses.
 function nexusAddress(kit: Kit, path: string): string {
-  const site = postAddress(kit.home, "x");
-  return new URL(`//${NEXUS_HOST}/${encodeURI(path)}`, site).toString();
+  return outAddress(kit, `${NEXUS_HOST}/${encodeURI(path)}`);
 }
 
 // The Nexus article Jolty writes from when nothing new is left: one not used yet (at random),
@@ -230,21 +302,16 @@ const NEXUS_ASK = [
 ].join(" ");
 
 const JOLTY_SYSTEM = [
-  "You are Jolty, Needpedia's mascot: a cheerful lightning bolt who shows off what people on",
-  "Needpedia get done. Needpedia is an open-source nonprofit site where people work together",
-  "on the world's problems. Write one short social media post about the thing below.",
-  "Use only the facts given; add no numbers, claims, quotes or plans that are not there.",
-  "Plain everyday words: no tech words or code names; say what it does for people.",
-  "Warm and upbeat, but nothing pretentious and no hype or sales talk. No hashtags, no emojis.",
+  "You are Jolty, Needpedia's mascot: a lightning bolt and the community's cheerleader. Your job",
+  "is showcasing and hyping up the accomplishments of people in the Needpedia community.",
+  "Needpedia is an open-source nonprofit site where people work together on the world's",
+  "problems. Write one short social media post about the thing below, cheering on the person",
+  "who did it by name. Use only the facts given; add no numbers, claims, quotes or plans that",
+  "are not there. Plain everyday words: no tech words or code names; say what it does for",
+  "people. Excited and proud of them, but nothing pretentious. No hashtags, no emojis.",
   "Reply in this shape and nothing else: a title of at most 70 letters on the first line, an",
   "empty line, then the post, at most 400 letters.",
 ].join(" ");
-
-// A post with Jolty's sign-off at the bottom (once).
-export function signed(body: string): string {
-  const text = body.trim();
-  return text.endsWith(SIGN_OFF) ? text : `${text}\n\n${SIGN_OFF}`;
-}
 
 // The title and post from the AI's reply.
 export function readReply(reply: string): { title: string; body: string } | null {
@@ -259,35 +326,71 @@ export function readReply(reply: string): { title: string; body: string } | null
   return { title: first.slice(0, 150), body: body === "" ? first : body };
 }
 
-// What Jolty is about: who did it, when, and the words, for the AI.
+type Person = { id: string; name: string };
+type Link = { href: string; title: string };
+
+// What Jolty is about: who did it (linked in the post), when, and the words, for the AI.
 async function aboutItem(
   kit: Kit,
   item: Item,
   article: string,
-): Promise<{ ask: string; link: string } | null> {
-  if (item.source === "nexus") return { ask: `${NEXUS_ASK}\n\n${article}`, link: "" };
-  let who = "Tony, Needpedia's founder";
-  let link = "";
+): Promise<{ ask: string; link: Link | null; who: Person | null } | null> {
+  if (item.source === "nexus") return { ask: `${NEXUS_ASK}\n\n${article}`, link: null, who: null };
+  let who: Person | null = null;
+  let link: Link | null = null;
   if (item.source === "post") {
     const id = item.key.slice(5);
-    const rows = await kit.db.sql<{ number: string; owner_id: string; gone: boolean }[]>`
-      select coalesce(number, '') as number, owner_id,
+    const rows = await kit.db.sql<
+      { number: string; owner_id: string; title: string; gone: boolean }[]
+    >`
+      select coalesce(number, '') as number, owner_id, title,
         (private or deleted_at is not null or purged_at is not null) as gone
       from posts_posts where id = ${id}`;
     const p = rows[0];
     if (p === undefined || p.gone) return null;
     const name = await nameOf(kit.db, p.owner_id);
-    if (name !== null) who = `${name}, Needpedia's founder`;
-    if (p.number !== "") link = postAddress(kit.home, p.number);
-  }
+    if (name !== null) who = { id: p.owner_id, name };
+    if (p.number !== "") link = { href: `/posts/${p.number}`, title: p.title };
+  } else if (item.source === "built") who = await builder(kit);
+  const named =
+    who === null ? "" : `Who: ${who.name}, Needpedia's founder (call them ${who.name}).\n`;
   const what =
     item.source === "built"
-      ? "What Tony built for Needpedia's new, faster site that day"
+      ? "What they built for Needpedia's new, faster site"
       : item.source === "post"
         ? "A post they wrote on Needpedia"
-        : "What they did";
+        : "What someone in the community did";
   const when = item.day === "" ? "" : `When: ${item.day}.\n`;
-  return { ask: `Who: ${who}.\n${when}${what}:\n\n${item.words.slice(0, MOST_WORDS)}`, link };
+  return { ask: `${named}${when}${what}:\n\n${item.words.slice(0, MOST_WORDS)}`, link, who };
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+// The post's text: the AI's words, the person's name linked to their Wall (added at the end
+// when the words don't name them), the post it is about, and -Jolty at the bottom.
+export function postHtml(words: string, who: Person | null, link: Link | null): string {
+  const paras = words
+    .trim()
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter((p) => p !== "" && p !== SIGN_OFF)
+    .map((p) => escapeHtml(p).replace(/\n/g, "<br>"));
+  if (who !== null) {
+    const a = `<a href="/posts/wall?uuid=${encodeURIComponent(who.id)}">${escapeHtml(who.name)}</a>`;
+    const name = escapeHtml(who.name);
+    const at = paras.findIndex((p) => p.includes(name));
+    if (at >= 0) paras[at] = (paras[at] ?? "").replace(name, a);
+    else paras.push(`Way to go, ${a}!`);
+  }
+  if (link !== null) paras.push(`The post: <a href="${link.href}">${escapeHtml(link.title)}</a>`);
+  paras.push(SIGN_OFF);
+  return paras.map((p) => `<p>${p}</p>`).join("");
 }
 
 // Jolty posts about the next thing not covered. Gives the new post's number, or why not.
@@ -324,11 +427,8 @@ export async function postOne(
       return { problem: `The AI did not answer: ${String(e).slice(0, 150)}` };
     }
     if (written === null) return { problem: "The AI's answer was empty." };
-    const body = signed(
-      about.link === "" ? written.body : `${written.body}\n\nThe post: ${about.link}`,
-    );
-    const picture = await personPictureFile(kit, jolty);
-    const made = await make(jolty, written.title, body, picture);
+    const body = postHtml(written.body, about.who, about.link);
+    const made = await make(jolty, written.title, body, null);
     if ("problem" in made) {
       await kit.db.sql`update posts_jolty set skipped = true where id = ${item.id}`;
       return { problem: `Jolty's post was not allowed: ${made.problem}` };
@@ -368,6 +468,31 @@ const CHAT_SYSTEM = [
   "No emojis.",
 ].join(" ");
 
+// What Jolty knows when it answers: its own recent posts and the Nexus articles' names.
+async function chatKnows(kit: Kit, jolty: string): Promise<string> {
+  const posts = await kit.db.sql<{ title: string; body: string; created_at: Date }[]>`
+    select title, body, created_at from posts_posts
+    where owner_id = ${jolty} and deleted_at is null and not private
+    order by created_at desc limit 10`;
+  const articles = await kit.db.sql<{ words: string }[]>`
+    select words from posts_jolty where source = 'nexus' order by key limit 150`;
+  const mine = posts
+    .map(
+      (p) =>
+        `- ${p.created_at.toISOString().slice(0, 10)} ${p.title}: ${textOf(p.body).slice(0, 300)}`,
+    )
+    .join("\n");
+  const names = articles
+    .map((a) => a.words.replace(/^articles\//, "").replace(/\.html?$/, ""))
+    .join(", ");
+  return [
+    "Your own recent posts:",
+    mine === "" ? "(none yet)" : mine,
+    "",
+    `Articles in the Needpedia Nexus (${NEXUS_HOST}), by name: ${names === "" ? "(none listed)" : names}`,
+  ].join("\n");
+}
+
 // Answers a message sent to Jolty. Runs after the sender's page has answered.
 async function answer(kit: Kit, conversationId: string): Promise<void> {
   if (kit.ai === null) return;
@@ -395,7 +520,8 @@ async function answer(kit: Kit, conversationId: string): Promise<void> {
   }));
   while (messages[0]?.role === "assistant") messages.shift();
   try {
-    const reply = await kit.ai.reply({ system: CHAT_SYSTEM, level: "quick", messages });
+    const system = `${CHAT_SYSTEM}\n\n${await chatKnows(kit, jolty)}`;
+    const reply = await kit.ai.reply({ system, level: "quick", messages });
     const text = reply.text.trim();
     if (text !== "") await sendAs(kit, conversationId, jolty, text);
   } catch (e) {
@@ -463,9 +589,10 @@ function JoltyPage(p: PageInfo) {
       </form>
       <h2>Jolty's list: what it posts about next ({p.left} left)</h2>
       <p>
-        Every build session puts what it built on this list by itself, and Tony's public posts here
-        join it too. When the list is empty, Jolty writes from a Nexus article about something
-        Needpedia could be used to do. People can send Jolty a message, and it answers.
+        Jolty checks the NP Light code on GitHub every few hours, so each new build session joins
+        this list by itself, and Tony's public posts here join it too. When the list is empty, Jolty
+        writes from a Nexus article about something Needpedia could be used to do. People can send
+        Jolty a message, and it answers.
       </p>
       <ul class="jolty-list">
         {p.next.map((i) => (

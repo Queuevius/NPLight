@@ -1,6 +1,6 @@
 // Uses Jolty the way Tony would (LNP50): the master admin opens /posts/jolty, sets Jolty's
 // picture from the terminal with the night program's key, adds something to cover and presses
-// Post one now. Jolty's post covers the added thing first, carries Jolty's picture, goes to
+// Post one now. Jolty's post covers the added thing first (no picture of its own), goes to
 // Mastodon right away and waits for Facebook tonight. A long public post of the master admin
 // joins the list; other people never see the page. Jolty signs its posts -Jolty, and answers
 // a message sent to it (LNP50b).
@@ -132,7 +132,7 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
     assert.equal(made?.owner, "Jolty");
     assert.equal(made?.type, "social");
     const pictures = await db.sql`select 1 from posts_pictures where post_id = ${made?.id ?? ""}`;
-    assert.equal(pictures.length, 1);
+    assert.equal(pictures.length, 0);
     let shared: { platform: string; state: string }[] = [];
     for (let i = 0; i < 40; i++) {
       shared = await db.sql<{ platform: string; state: string }[]>`

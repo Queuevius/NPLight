@@ -1,5 +1,5 @@
-// Jolty's small pieces (LNP50): reading the AI's reply, the sign-off, the Nexus article list,
-// a page's words, Portland's day and what is worth covering.
+// Jolty's small pieces (LNP50): reading the AI's reply, the post's text (linked name, -Jolty),
+// new sessions from GitHub, the Nexus article list, a page's words, Portland's day, what to cover.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -7,7 +7,8 @@ import {
   pageWords,
   portlandNow,
   readReply,
-  signed,
+  newSessions,
+  postHtml,
   worthCovering,
 } from "./jolty.tsx";
 
@@ -19,9 +20,29 @@ test("the AI's reply gives a title and a post", () => {
   assert.equal(readReply("   "), null);
 });
 
-test("every post ends with -Jolty, once", () => {
-  assert.equal(signed("Hello"), "Hello\n\n-Jolty");
-  assert.equal(signed("Hello\n\n-Jolty"), "Hello\n\n-Jolty");
+test("a post names the person with a link to their Wall, and ends with -Jolty", () => {
+  const who = { id: "p1", name: "Tony" };
+  assert.equal(
+    postHtml("Go Tony!\n\n-Jolty", who, null),
+    '<p>Go <a href="/posts/wall?uuid=p1">Tony</a>!</p><p>-Jolty</p>',
+  );
+  assert.equal(
+    postHtml("A <great> day", who, { href: "/posts/l2", title: "Gardens" }),
+    '<p>A &lt;great&gt; day</p><p>Way to go, <a href="/posts/wall?uuid=p1">Tony</a>!</p>' +
+      '<p>The post: <a href="/posts/l2">Gardens</a></p><p>-Jolty</p>',
+  );
+});
+
+test("new build sessions come from GitHub's commits, newer ones only", () => {
+  const json = JSON.stringify([
+    { commit: { message: "LNP51: maps for groups", author: { date: "2026-12-22T10:00:00Z" } } },
+    { commit: { message: "LNP50b: Jolty answers", author: { date: "2026-12-20T10:00:00Z" } } },
+    { commit: { message: "Box: tidy", author: { date: "2026-12-19T10:00:00Z" } } },
+  ]);
+  assert.deepEqual(newSessions(json), [
+    { key: "LNP51", day: "2026-12-22", words: "maps for groups" },
+  ]);
+  assert.deepEqual(newSessions("not json"), []);
 });
 
 test("the article list keeps plain article paths only", () => {
