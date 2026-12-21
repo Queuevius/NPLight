@@ -8,6 +8,9 @@ Tony (LNP50): "It should also be making automated posts about the stuff I did or
 post every day, something that hasn't been covered yet." and "Jolty should be able to post to
 all the places I can now with these new tools."
 
+Jolty is Needpedia's only bot. Tony (LNP50b): "Jolty is an account on Needpedia that is
+automated. Needpedia's only bot."
+
 ## What it does
 
 - Once a day, at the first look after 10 in the morning Portland time, Jolty takes the next
@@ -19,6 +22,7 @@ all the places I can now with these new tools."
   Page and the group) and LinkedIn when the night program runs (docs/night-program.md).
 - The day Jolty first arrives it posts nothing by itself (the first post is the one pressed
   with Post one now); the daily posts start the next day.
+- Every post ends with "-Jolty". Tony: "Like it's signed by Jolty but just says "-Jolty"."
 - Each thing is covered once. A post Jolty is about to cover that was deleted or made private
   since is skipped.
 
@@ -30,6 +34,29 @@ all the places I can now with these new tools."
      the commit history), and
    - the master admins' own public posts here (not layers, not ones with "test" in the title,
      not very short ones). A post on the old site is not covered unless someone adds it.
+
+3. When nothing new is left: a Nexus article. Tony (LNP50b): "If Jolty doesn't have anything new
+   to cover it should draw from an article in the nexus and write a post about something
+   Needpedia could be used to do. Then as I add articles the range of what Jolty writes about
+   will grow." Jolty reads the list at nexus.needpedia.org/articles/jolty-list.txt, takes an
+   article it has not used yet (else the one used longest ago), and writes about one thing
+   Needpedia could be used to do, said as a possibility.
+
+The article list is made every hour on the computer the Nexus runs on, by a line in that
+computer's scheduled jobs (crontab), so new articles join by themselves:
+
+    17 * * * * cd ~/Needpedia_Nexus && find articles -type f -name '*.htm*' -not -path '*/could-be/*' | sort > articles/jolty-list.txt
+
+The could-be folder (stories of what could happen) is left out. When the Nexus moves to a
+server, this line moves with it.
+
+## Messages to Jolty,
+
+Tony (LNP50b): "Can we make it so when users send Jolty a message it responds?" Anyone can press
+Message on Jolty's Wall. Jolty answers each message with the quick AI, in its own voice, reading
+the last 12 messages of the conversation. It sends people to Yvonne (the AI helper) for help
+using the site and changes nothing itself. At most 20 answers a person a day; the 21st message
+gets "I've talked a lot today! Let's pick this up tomorrow."
 
 ## The Jolty page: /posts/jolty (master admin only)
 
@@ -63,5 +90,9 @@ and new posts are on one Wall. The account's ID is kept in posts_jolty_state (na
   Also post to every place), setPersonPicture and personPictureFile in
   src/rooms/accounts/offers.tsx, the tables in src/rooms/posts/migrations/0015-jolty.sql.
 - Journey: journeys/jolty.test.ts.
-- Speed: nothing changes for people reading pages. Once a day the quick AI writes one short post
-  (a few seconds, a fraction of a cent).
+- Messages: src/rooms/posts/jolty.tsx (answer), lastMessages and sendAs in
+  src/rooms/messages/offers.tsx. Small tests: src/rooms/posts/jolty.test.ts.
+- Speed: nothing changes for people reading pages; sending a message to Jolty is not slower
+  (Jolty answers after the page has answered, a few seconds later).
+- Cost: one quick AI call a day for the post, and one per message to Jolty,
+  each a fraction of a cent.

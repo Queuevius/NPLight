@@ -521,4 +521,14 @@ export const BUILT: Built[] = [
       " on LinkedIn when the pictures will not go on (and keeps the page outline to fix the picture steps); it looks" +
       " for the file box in frames too",
   },
+  {
+    key: "LNP50",
+    day: "2026-12-20",
+    words:
+      "Jolty, Needpedia's mascot, came back as an automated account: once a day it posts about " +
+      "something people did that it has not covered yet, on its Wall and on every place posts " +
+      "go (Mastodon, Bluesky, Facebook and LinkedIn); people can send Jolty a message and it " +
+      "answers; with nothing new to cover, it writes from a Nexus article about something " +
+      "Needpedia could be used to do.",
+  },
 ];

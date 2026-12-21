@@ -2,7 +2,8 @@
 // picture from the terminal with the night program's key, adds something to cover and presses
 // Post one now. Jolty's post covers the added thing first, carries Jolty's picture, goes to
 // Mastodon right away and waits for Facebook tonight. A long public post of the master admin
-// joins the list; other people never see the page.
+// joins the list; other people never see the page. Jolty signs its posts -Jolty, and answers
+// a message sent to it (LNP50b).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startRig } from "../tools/rig.ts";
@@ -122,6 +123,7 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
     assert.match(to, /^\/posts\/\w+$/);
     const post = await open(base, ada, to);
     assert.match(post, /repair cafe/);
+    assert.match(post, /-Jolty/);
     const [made] = await db.sql<{ id: string; owner: string; type: string }[]>`
       select p.id, a.name as owner, p.post_type as type from posts_posts p
       join accounts_people a on a.person_id = p.owner_id
@@ -162,6 +164,22 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
     const skipped =
       await db.sql`select 1 from posts_jolty where id = ${first?.id ?? ""} and skipped`;
     assert.equal(skipped.length, 1);
+    // A message to Jolty gets an answer.
+    const [kept] = await db.sql<{ value: string }[]>`
+      select value from posts_jolty_state where name = 'person'
+    `;
+    const chat = await send(base, ben, "/messages/start", [["to", kept?.value ?? ""]]);
+    assert.match(chat, /^\/messages\/c\/\S+$/);
+    await send(base, ben, "/messages/send", [
+      ["conversation", chat.split("/").pop() ?? ""],
+      ["body", "Hi Jolty, what is Needpedia?"],
+    ]);
+    let talk = "";
+    for (let i = 0; i < 40 && !talk.includes("Stand-in reply to"); i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      talk = await open(base, ben, chat);
+    }
+    assert.match(talk, /Stand-in reply to: Hi Jolty, what is Needpedia\?/);
     // Switched off, the page says so.
     await send(base, ada, "/posts/jolty", [["do", "off"]]);
     assert.match(await open(base, ada, "/posts/jolty"), /Jolty is switched off/);

@@ -72,6 +72,35 @@ export async function messagesSince(db: Database, after: Date): Promise<SentMess
   return rows.map((r) => ({ id: r.id, personId: r.person_id, body: r.body, at: r.at }));
 }
 
+// A conversation's newest messages, oldest first (Jolty reads them to answer, LNP50).
+export async function lastMessages(
+  db: Database,
+  conversationId: string,
+  count: number,
+): Promise<SentMessage[]> {
+  const rows = await db.sql<{ id: string; person_id: string; body: string; at: Date }[]>`
+    select id, person_id, body, at from messages_items where conversation_id = ${conversationId}
+    order by at desc, id desc limit ${count}
+  `;
+  return rows.reverse().map((r) => ({ id: r.id, personId: r.person_id, body: r.body, at: r.at }));
+}
+
+// Sends a message as an account with no sign-in (Jolty's answer, LNP50), the way Send does.
+export async function sendAs(
+  kit: Kit,
+  conversationId: string,
+  personId: string,
+  body: string,
+): Promise<void> {
+  const itemId = newId();
+  await kit.db.sql`
+    insert into messages_items (id, conversation_id, person_id, body)
+    values (${itemId}, ${conversationId}, ${personId}, ${body.slice(0, MAX_MESSAGE)})
+  `;
+  const by = { personId, throughAssistant: false };
+  await kit.events.emit("messages.sent", by, null, { conversationId, messageId: itemId });
+}
+
 // Everyone this person is friends with.
 export async function friendIds(db: Database, personId: string): Promise<string[]> {
   const rows = await db.sql<{ id: string }[]>`
