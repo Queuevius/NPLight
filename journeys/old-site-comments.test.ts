@@ -65,7 +65,7 @@ type Out = {
   person: { name: string };
 };
 
-test("comments cross both ways between the old site and NP Light", async () => {
+test("comments cross both ways between the old site and NP Light, within seconds", async () => {
   const rig = await startRig();
   const base = rig.a.url;
   const db = openDatabase(rig.a.databaseUrl);
@@ -186,6 +186,25 @@ test("comments cross both ways between the old site and NP Light", async () => {
     const ours = await db.sql<{ n: number }[]>`
       select count(*)::int as n from posts_comments where from_far is null`;
     assert.equal(ours[0]?.n, 3);
+
+    // The held line (LNP53b): refused without the key, answered at once with an old count,
+    // and woken within moments by a new comment.
+    assert.equal((await fetch(`${base}/bridge/wait`)).status, 403);
+    type Wait = { changed: boolean; count: string };
+    const hold = async (count: string) =>
+      (await (
+        await fetch(`${base}/bridge/wait?count=${count}`, { headers: { "x-bridge-key": key } })
+      ).json()) as Wait;
+    const now = await hold("");
+    assert.equal(now.changed, true);
+    const started = Date.now();
+    const line = hold(now.count);
+    await new Promise((r) => setTimeout(r, 300));
+    await send(base, ada, "/posts/9001/comment", { body: "Quick one" });
+    const woke = await line;
+    assert.equal(woke.changed, true);
+    assert.ok(Date.now() - started < 5000, "woken within seconds");
+    assert.notEqual(woke.count, now.count);
   } finally {
     await db.close();
     await rig.stop();

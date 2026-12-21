@@ -16,6 +16,7 @@ import {
   keepFarPost,
   markFarHome,
   markOldComments,
+  onPostsChange,
   ownComments,
   ownWiki,
   postIdByNumber,
@@ -250,6 +251,32 @@ export async function takeReport(
   return out;
 }
 
+// The line the old site holds open (LNP53b). Every change here to posts or comments adds one
+// to the count and answers every waiting line at once; the old server then copies it. A line
+// that brings an older count (or none) is answered at once, so nothing is missed between
+// lines; one with the current count waits about WAIT_MS, then is answered "no change".
+export const WAIT_MS = 45000;
+let changeCount = 0;
+const waiting = new Map<(woke: boolean) => void, number>();
+function changed(): void {
+  changeCount += 1;
+  for (const wake of [...waiting.keys()]) wake(true);
+}
+// Lines held past WAIT_MS are answered "no change" (checked every 5 seconds).
+function expire(now: number): void {
+  for (const [wake, until] of [...waiting]) if (until <= now) wake(false);
+}
+const WAKE_ON = [
+  "posts.created",
+  "posts.edited",
+  "posts.deleted",
+  "posts.restored",
+  "posts.commented",
+  "posts.layer-added",
+  "posts.child-added",
+  "posts.translated",
+];
+
 // Old-site comments that came before comments were marked get their mark once (LNP53), before
 // this copy's own comments are first given out.
 export const OLD_COMMENTS_UP_TO = 100000;
@@ -262,6 +289,9 @@ async function commentsMarked(db: Database): Promise<void> {
 export const room: Room = {
   key: "bridge",
   mount(router, kit) {
+    for (const kind of WAKE_ON) kit.events.on(kind, () => changed());
+    onPostsChange(changed);
+    kit.every(5000, async () => expire(Date.now()));
     kit.every(60000, async () => {
       await bridgeKey(kit.db);
       await commentsMarked(kit.db);
@@ -315,6 +345,22 @@ export const room: Room = {
         out.push({ ...k, person: { id: k.personId, ...who } });
       }
       return c.json({ ok: true, home: kit.home, comments: out });
+    });
+    // Held open by the old server's always-running program (LNP53b): answers the moment a
+    // post or comment changes here, so the old site copies it within seconds.
+    router.get("/wait", async (c) => {
+      if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      const seen = c.req.query("count") ?? "";
+      if (seen !== String(changeCount))
+        return c.json({ ok: true, changed: true, count: String(changeCount) });
+      const woke = await new Promise<boolean>((done) => {
+        const wake = (yes: boolean) => {
+          waiting.delete(wake);
+          done(yes);
+        };
+        waiting.set(wake, Date.now() + WAIT_MS);
+      });
+      return c.json({ ok: true, changed: woke, count: String(changeCount) });
     });
     router.get("/post-words", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);

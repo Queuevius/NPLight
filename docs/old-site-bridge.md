@@ -63,6 +63,12 @@ wiki posts do."
   NP Light too; before, it stayed. The first run after LNP53 sent every old-site comment again
   (its mark was reset) so the ones deleted earlier went too.
 
+## Added in LNP53b
+
+- Changes cross within seconds both ways: np-old-bridge-live (above) holds a line open to NP
+  Light (GET /bridge/wait), which answers the moment a post or comment changes there, and
+  watches the old site's database every 2 seconds. The once-a-minute runs stay on as backup.
+
 ## Not done yet
 
 - A comment the old site keeps from NP Light and then hides (an admin marks it inappropriate)
@@ -464,6 +470,108 @@ for _ in range(5):
 c_kept, c_failed = comments_back()
 print("bridge back: %d posts kept, %d not; %d comments kept, %d not" % (kept, failed, c_kept,
                                                                         c_failed))
+```
+
+## np-old-bridge-live (/usr/local/bin/np-old-bridge-live)
+
+Runs all the time (LNP53b) as the service np-old-bridge-live, so changes cross within seconds
+instead of within a minute. The once-a-minute runs stay on as the backup.
+
+```python
+#!/usr/bin/env python3
+# The old server's always-running program (LNP53b). Two jobs, each in its own thread:
+# - It holds a line open to NP Light (GET /bridge/wait, header x-bridge-key). NP Light answers
+#   the moment a post or comment changes there; this then runs np-old-bridge-back, so the
+#   change is on the old site within seconds. With no change, the line is answered after 45
+#   seconds and opened again.
+# - It keeps one database connection (psql) open and asks every 2 seconds for a short summary
+#   of the old site's posts and comments (latest change times and counts). When the summary
+#   changes, it runs np-old-bridge, so the change is on NP Light within seconds.
+# The once-a-minute runs (/etc/cron.d) stay on: when one of them is already running, the run
+# here is skipped by its lock, and the next minute's run picks up what was missed.
+# Memory: about 15 MB for this program and its psql. Installed by lnp53b-old-site.sh with the
+# service file /etc/systemd/system/np-old-bridge-live.service.
+import json, subprocess, threading, time, urllib.parse, urllib.request
+
+NP = "https://needpedia.org"
+KEY = open("/etc/np-old-bridge.key").read().strip()
+SUMMARY = ("select concat_ws(' ', (select max(updated_at) from posts), "
+           "(select max(updated_at) from comments), (select count(*) from comments), "
+           "(select max(updated_at) from action_text_rich_texts where record_type = 'Post'));")
+
+
+def run(program):
+    try:
+        subprocess.run(["/usr/local/bin/" + program], capture_output=True, timeout=600)
+    except Exception as e:
+        print(program, "failed:", e, flush=True)
+
+
+def watch_np_light():
+    count = ""
+    while True:
+        try:
+            r = urllib.request.Request(NP + "/bridge/wait?count=" + urllib.parse.quote(count),
+                                       headers={"x-bridge-key": KEY,
+                                                "user-agent": "np-old-bridge-live"})
+            with urllib.request.urlopen(r, timeout=75) as answer:
+                res = json.load(answer)
+            count = str(res.get("count", ""))
+            if res.get("changed"):
+                run("np-old-bridge-back")
+        except Exception as e:
+            print("NP Light line:", e, flush=True)
+            time.sleep(15)
+
+
+def watch_old_site():
+    while True:
+        db = subprocess.Popen(["/sbin/runuser", "-u", "postgres", "--", "psql",
+                               "needpedia_production", "-qAtX"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        last = None
+        try:
+            while True:
+                db.stdin.write(SUMMARY + "\n\\echo __end__\n")
+                db.stdin.flush()
+                lines = []
+                while True:
+                    line = db.stdout.readline()
+                    if line == "":
+                        raise RuntimeError("psql stopped")
+                    if line.strip() == "__end__":
+                        break
+                    lines.append(line.strip())
+                now = " ".join(lines)
+                if last is not None and now != last:
+                    run("np-old-bridge")
+                last = now
+                time.sleep(2)
+        except Exception as e:
+            print("old site watch:", e, flush=True)
+            db.kill()
+            time.sleep(15)
+
+
+threading.Thread(target=watch_np_light, daemon=True).start()
+watch_old_site()
+```
+
+The service file (/etc/systemd/system/np-old-bridge-live.service):
+
+```ini
+[Unit]
+Description=Needpedia old-site bridge, within seconds (LNP53b)
+After=network-online.target postgresql.service
+
+[Service]
+ExecStart=/usr/local/bin/np-old-bridge-live
+Restart=always
+RestartSec=15
+MemoryMax=120M
+
+[Install]
+WantedBy=multi-user.target
 ```
 
 ## The old site's set_post (app/controllers/posts_controller.rb)

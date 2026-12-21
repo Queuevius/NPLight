@@ -2904,6 +2904,7 @@ export async function removeComment(db: Database, id: string): Promise<void> {
     update posts_comments set deleted_at = now()
     where (id = ${id} or parent_id = ${id}) and deleted_at is null
   `;
+  postsChanged();
 }
 
 // ---- For the groups room's mod aids ----
@@ -3321,6 +3322,19 @@ export async function markOldComments(db: Database, most: number): Promise<numbe
     marked += 1;
   }
   return marked;
+}
+
+// Listeners told the moment a post or comment changes here (LNP53b), so another instance can
+// copy it within seconds: the bridge holds a line open for the old site. Saves that tell the
+// event hub (posts.created and friends) reach the bridge that way; comment edits and deletes,
+// which tell nobody, call these.
+const changeListeners = new Set<() => void>();
+export function onPostsChange(listener: () => void): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+function postsChanged(): void {
+  for (const listener of [...changeListeners]) listener();
 }
 
 // The ID here of the post with NUMBER, or null.
@@ -5818,6 +5832,7 @@ export const room: Room = {
       await kit.db.sql`
         update posts_comments set body = ${checked.text}, edited_at = now() where id = ${row.id}
       `;
+      postsChanged();
       // An edited comment in a holding group's space waits for its mod aid again.
       const place = await kit.db.sql<{ group_id: string | null; aid: string }[]>`
         select t.group_id, c.aid from posts_comments c
@@ -5851,8 +5866,10 @@ export const room: Room = {
       const post = await openPost(kit.db, actor, c.req.param("id"), true);
       if (post === null) return c.notFound();
       const row = await ownComment(actor, post.id, c.req.param("commentId"));
-      if (row !== null)
+      if (row !== null) {
         await kit.db.sql`update posts_comments set deleted_at = now() where id = ${row.id}`;
+        postsChanged();
+      }
       const back = listBack(c.req.query("back") ?? "");
       if (back !== null) return c.redirect(`${back}#post-${post.id}`, 303);
       return c.redirect(`/posts/${post.number}#comments`, 303);
