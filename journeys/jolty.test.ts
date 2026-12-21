@@ -228,6 +228,21 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
       `;
     }
     assert.match(replies[0]?.body ?? "", /Stand-in reply to: .*Nice work on the repair cafe!/s);
+    // Deleting a comment from Jolty's Wall comes back to the Wall, not the post's own page
+    // (LNP51). Tony: "when I hit delete on my last test comment to a Jolty post, it took me to a
+    // totally random page"
+    const joltyWall = `/posts/wall?uuid=${kept?.value ?? ""}`;
+    const [mine] = await db.sql<{ id: string }[]>`
+      select c.id from posts_comments c join accounts_people a on a.person_id = c.person_id
+      where c.post_id = ${made?.id ?? ""} and a.name = 'ben' and c.deleted_at is null
+    `;
+    const wallPage = await open(base, ben, joltyWall);
+    const gone = `${to}/comment/${mine?.id ?? ""}/delete?back=${encodeURIComponent(joltyWall)}`;
+    assert.ok(
+      wallPage.includes(gone.replace(/&/g, "&amp;")),
+      "Delete on the Wall carries the way back",
+    );
+    assert.equal(await send(base, ben, gone, []), `${joltyWall}#post-${made?.id ?? ""}`);
 
     // Jolty is everyone's friend; someone who unfriends it stays unfriended.
     const joltyId = kept?.value ?? "";

@@ -1803,8 +1803,11 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
           noAddBox
           urls={{
             add: `/posts/${p.number}/comment`,
-            edit: (id) => `/posts/${p.number}/comment/${id}/edit`,
-            remove: (id) => `/posts/${p.number}/comment/${id}/delete`,
+            // Edit and Delete come back here, as Add does (LNP51). Tony: "when I hit delete on
+            // my last test comment to a Jolty post, it took me to a totally random page"
+            edit: (id) => `/posts/${p.number}/comment/${id}/edit?back=${encodeURIComponent(here)}`,
+            remove: (id) =>
+              `/posts/${p.number}/comment/${id}/delete?back=${encodeURIComponent(here)}`,
             flag: (id) => `/reactions/${p.id}/item/comment/${id}`,
             unflag: (id) => `/reactions/${p.id}/item/comment/${id}/unflag`,
             putBack: (id) => `/groups/comments/${id}/put-back`,
@@ -5640,6 +5643,8 @@ export const room: Room = {
         repliers.map((r) => r.person_id),
         "edited his comment on which you replied",
       );
+      const back = listBack(c.req.query("back") ?? "");
+      if (back !== null) return c.redirect(`${back}#post-${post.id}`, 303);
       return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 
@@ -5650,6 +5655,8 @@ export const room: Room = {
       const row = await ownComment(actor, post.id, c.req.param("commentId"));
       if (row !== null)
         await kit.db.sql`update posts_comments set deleted_at = now() where id = ${row.id}`;
+      const back = listBack(c.req.query("back") ?? "");
+      if (back !== null) return c.redirect(`${back}#post-${post.id}`, 303);
       return c.redirect(`/posts/${post.number}#comments`, 303);
     });
 

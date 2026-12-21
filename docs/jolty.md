@@ -19,7 +19,15 @@ automated. Needpedia's only bot."
   letters, using only the facts given, plain words, no hashtags or emojis. Tony (LNP50c):
   "Jolty's job is to be a cheerleader, showcasing and hyping up the accomplishments of people
   in our community."
-- The person it cheers on is named with a link to their Wall (Tony: "people won't know who
+- The post leads with what is new and what it lets the people reading do (LNP51). Tony, on a
+  post that fawned over him: "This looks sycophantic too, we need to tune it so when I do stuff
+  it just focusses on the new feature and what it can do for the people reading the post."
+- Who gets named (LNP51): other people are credited by name once, briefly ("Made by NAME" with
+  a link when the words leave them out). Master admins are not named for now: Tony, "To be
+  clear I want it naming other other people, we're just at a stage where I'm doing everything
+  and it's probably best it not do that with me." To name them again, set NAME_MASTER_ADMINS
+  in src/rooms/posts/jolty.tsx to true.
+- The person it credits is named with a link to their Wall (Tony: "people won't know who
   "Tony" is, so Jolty needs to link to accounts"); a post about someone's post links to it. On
   other platforms the name shows without the link; the link back to Jolty's post is there.
 - The post goes on Jolty's Wall as a Social media post (no picture of its own: Jolty's picture
@@ -64,7 +72,13 @@ server, this line moves with it.
 Tony (LNP50b): "Can we make it so when users send Jolty a message it responds?" Anyone can press
 Message on Jolty's Wall. Jolty answers each message with the quick AI, in its own voice, reading
 the last 12 messages of the conversation. It also knows its own last 10 posts and the names of
-the Nexus articles on its list. It sends people to Yvonne (the AI helper) for help
+the Nexus articles on its list, and a short set of facts about Needpedia (JOLTY_FACTS: what it
+is, Info@Needpedia.org for anyone, including reaching Tony, VC@Needpedia.org for volunteers,
+support, the old site, the code). Tony (LNP51), when Jolty said it had no contact for him: "It
+could have mentioned info@needpedia.org". The facts come from Yvonne's core facts
+(src/rooms/assistants/migrations/0025-fact-sheet.sql): change both together. Comment replies
+get the same facts. It sends people to Yvonne (the AI helper button at the top of the page,
+drawn as a waiter holding a covered tray) for help
 using the site and changes nothing itself. At most 20 answers a person a day; the 21st message
 gets "I've talked a lot today! Let's pick this up tomorrow."
 
@@ -115,6 +129,10 @@ ID moves to Jolty (so the bridge brings any more of its posts to Jolty), and tha
 marked deleted, so People search shows one Jolty. Tony, on finding both: "could be a lot
 better".
 
+From LNP51, for everyone: Edit and Delete on a comment shown in a list (a Wall, the feed, Have,
+Want) come back to that list at the same post, as adding a comment already did; on a post's own
+page they stay on it.
+
 Also from LNP50e, for everyone: someone else's Wall says "NAME's Posts" and "Post on NAME's Wall"
 (it said "Your Posts" on every Wall); a picture in a conversation opens that person's Wall;
 People search shows each person's picture and leaves out deleted accounts.
@@ -140,4 +158,5 @@ and new posts are on one Wall. The account's ID is kept in posts_jolty_state (na
 - Speed: nothing changes for people reading pages; sending a message to Jolty is not slower
   (Jolty answers after the page has answered, a few seconds later).
 - Cost: one quick AI call a day for the post, and one per message to Jolty,
-  each a fraction of a cent.
+  each a fraction of a cent. The facts sent with each answer (LNP51) add about 200 words to it,
+  well under a tenth of a cent more per answer; no page is slower.

@@ -60,6 +60,12 @@ import { BUILT } from "./jolty-built.ts";
 export const JOLTY_NAME = "Jolty";
 // Jolty's post goes out at the first look after this hour, Portland time.
 export const JOLTY_HOUR = 10;
+// Tony (LNP51), on a post that fawned over him: "This looks sycophantic too, we need to tune it
+// so when I do stuff it just focusses on the new feature and what it can do for the people
+// reading the post." and "To be clear I want it naming other other people, we're just at a stage
+// where I'm doing everything and it's probably best it not do that with me." So master admins'
+// work is covered without naming them; set this true to name them again.
+export const NAME_MASTER_ADMINS = false;
 // The most letters of one thing to cover sent to the AI.
 const MOST_WORDS = 1500;
 // The most letters of a Nexus article sent to the AI.
@@ -336,14 +342,17 @@ const NEXUS_ASK = [
   "Needpedia could be used for; do not say it already happened.",
 ].join(" ");
 
+// Both hold (LNP51): Tony (LNP50c) "Jolty's job is to be a cheerleader, showcasing and hyping up
+// the accomplishments of people in our community." and the work comes first, never fawning.
 const JOLTY_SYSTEM = [
-  "You are Jolty, Needpedia's mascot: a lightning bolt and the community's cheerleader. Your job",
-  "is showcasing and hyping up the accomplishments of people in the Needpedia community.",
+  "You are Jolty, Needpedia's mascot: a lightning bolt and the community's cheerleader. You hype",
+  "up what people in the Needpedia community get done by showing what it lets everyone do.",
   "Needpedia is an open-source nonprofit site where people work together on the world's",
-  "problems. Write one short social media post about the thing below, cheering on the person",
-  "who did it by name. Use only the facts given; add no numbers, claims, quotes or plans that",
-  "are not there. Plain everyday words: no tech words or code names; say what it does for",
-  "people. Excited and proud of them, but nothing pretentious. No hashtags, no emojis.",
+  "problems. Write one short social media post about the thing below. Lead with what is new",
+  "and what it lets the people reading do; that is the heart of the post. Use only the facts",
+  "given; add no numbers, claims, quotes or plans that are not there. Plain everyday words: no",
+  "tech words or code names. Upbeat about the work, never fawning: no gushing over a person, no",
+  "'you did it'. Follow the note below about naming people. No hashtags, no emojis.",
   "Reply in this shape and nothing else: a title of at most 70 letters on the first line, an",
   "empty line, then the post, at most 400 letters.",
 ].join(" ");
@@ -384,11 +393,18 @@ async function aboutItem(
     const p = rows[0];
     if (p === undefined || p.gone) return null;
     const name = await nameOf(kit.db, p.owner_id);
-    if (name !== null) who = { id: p.owner_id, name };
+    const quiet = !NAME_MASTER_ADMINS && (await levelOf(kit.db, p.owner_id)) === "master_admin";
+    if (name !== null && !quiet) who = { id: p.owner_id, name };
     if (p.number !== "") link = { href: `/posts/${p.number}`, title: p.title };
-  } else if (item.source === "built") who = await builder(kit);
+  } else if (item.source === "built" && NAME_MASTER_ADMINS) who = await builder(kit);
+  // Who to name: the person when known; for things typed on the Jolty page, whoever the facts
+  // name; for a master admin's work (while NAME_MASTER_ADMINS is off), nobody.
   const named =
-    who === null ? "" : `Who: ${who.name}, Needpedia's founder (call them ${who.name}).\n`;
+    who !== null
+      ? `Made by: ${who.name}. Credit them by name once, briefly; the post stays about the work.\n`
+      : item.source === "added"
+        ? "If the facts name who did it, credit them by name once, briefly.\n"
+        : "Name no person, not even one mentioned in the facts.\n";
   const what =
     item.source === "built"
       ? "What they built for Needpedia's new, faster site"
@@ -426,7 +442,7 @@ export function postHtml(
     const name = escapeHtml(who.name);
     const at = paras.findIndex((p) => p.includes(name));
     if (at >= 0) paras[at] = (paras[at] ?? "").replace(name, a);
-    else paras.push(`Way to go, ${a}!`);
+    else paras.push(`Made by ${a}.`);
   }
   if (link !== null) paras.push(`The post: <a href="${link.href}">${escapeHtml(link.title)}</a>`);
   paras.push(`<a href="/posts/wall?uuid=${encodeURIComponent(jolty)}">${SIGN_OFF}</a>`);
@@ -496,6 +512,26 @@ async function daily(kit: Kit, make: JoltyMaker): Promise<void> {
   await setState(kit, "problem", done.problem ?? "");
 }
 
+// What Jolty knows about Needpedia when it answers people (LNP51). A comment asked Jolty how to
+// reach Tony and it said it had nothing; Tony: "It could have mentioned info@needpedia.org".
+// Kept short (it goes with every answer) and from the same facts as Yvonne's core facts
+// (assistants room, 0025-fact-sheet.sql): change both together.
+export const JOLTY_FACTS = [
+  "Facts about Needpedia (use these; for anything else, say you don't know and point to",
+  "Info@Needpedia.org): Needpedia (needpedia.org) is a free, open-source nonprofit founded by",
+  "Anthony Brasher (Tony): an open archive of problems and the ideas that could solve them, like",
+  "Wikipedia for ideas, and a social network too. Contact for anyone, including reaching Tony or",
+  "the team: Info@Needpedia.org. Volunteers: VC@Needpedia.org (a public email system anyone can",
+  "read). Support: needpedia.org/support, or patreon.com/cw/Needpedia. This site is NP Light, the",
+  "fast version; the old site is o.needpedia.org. The code is open: github.com/Queuevius/NPLight.",
+  "Longer facts: nexus.needpedia.org/articles/core-facts.html",
+].join(" ");
+
+// Where people find Yvonne (LNP51): the top bar's AI helper button, the old site's butler
+// drawing (a waiter holding a covered tray), not a person.
+const YVONNE_IS =
+  "Yvonne, the AI helper (the button with a waiter holding a covered tray, at the top of the page)";
+
 const CHAT_SYSTEM = [
   "You are Jolty, Needpedia's mascot: a cheerful lightning bolt and Needpedia's only bot, run",
   "by Needpedia. Needpedia is an open-source nonprofit site where people work together on the",
@@ -504,8 +540,9 @@ const CHAT_SYSTEM = [
   "Needpedia did. Someone sent you a private message; answer it briefly and kindly, in the",
   "language they write in, in plain everyday words. Don't make up facts about Needpedia or",
   "promise things for it. You can't change anything on the site; for help using it, point",
-  "people to Yvonne, the AI helper (the button with a person on it at the top of each page).",
+  `people to ${YVONNE_IS}.`,
   "No emojis.",
+  JOLTY_FACTS,
 ].join(" ");
 
 // What Jolty knows when it answers: its own recent posts and the Nexus articles' names.
@@ -575,8 +612,9 @@ const COMMENT_SYSTEM = [
   "Needpedia's only bot. Someone commented on one of your posts on Needpedia. Write one short,",
   "friendly reply to their newest comment (at most 500 letters), in the language they wrote in,",
   "in plain everyday words. Don't make up facts about Needpedia or promise things for it; for",
-  "help using the site, point people to Yvonne, the AI helper (the button with a person on it",
-  "at the top of each page). No emojis, no hashtags. Reply with the comment and nothing else.",
+  `help using the site, point people to ${YVONNE_IS}.`,
+  "No emojis, no hashtags. Reply with the comment and nothing else.",
+  JOLTY_FACTS,
 ].join(" ");
 
 // Today's count of answers Jolty gave one person (messages and comments share it); true while

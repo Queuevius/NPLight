@@ -10,6 +10,8 @@ import {
   newSessions,
   postHtml,
   worthCovering,
+  JOLTY_FACTS,
+  NAME_MASTER_ADMINS,
 } from "./jolty.tsx";
 
 test("the AI's reply gives a title and a post", () => {
@@ -28,7 +30,7 @@ test("a post names the person with a link to their Wall, and ends with -Jolty", 
   );
   assert.equal(
     postHtml("A <great> day", who, { href: "/posts/l2", title: "Gardens" }, "j1"),
-    '<p>A &lt;great&gt; day</p><p>Way to go, <a href="/posts/wall?uuid=p1">Tony</a>!</p>' +
+    '<p>A &lt;great&gt; day</p><p>Made by <a href="/posts/wall?uuid=p1">Tony</a>.</p>' +
       '<p>The post: <a href="/posts/l2">Gardens</a></p><p><a href="/posts/wall?uuid=j1">-Jolty</a></p>',
   );
 });
@@ -62,4 +64,10 @@ test("test posts and very short ones are not covered", () => {
   assert.equal(worthCovering("image test", "x".repeat(200)), false);
   assert.equal(worthCovering("Hi", "short"), false);
   assert.equal(worthCovering("Tool library", "x".repeat(100)), true);
+});
+
+// LNP51: Jolty knows how to reach Needpedia, and leaves master admins unnamed for now.
+test("Jolty's answers carry Needpedia's contact, and master admins go unnamed", () => {
+  assert.match(JOLTY_FACTS, /Info@Needpedia\.org/);
+  assert.equal(NAME_MASTER_ADMINS, false);
 });
