@@ -257,10 +257,12 @@ def attach(page, scope, files: list, buttons: list) -> None:
                 raise RuntimeError("no picture button")
         chooser.value.set_files(files)
     except Exception:
-        boxes = page.locator("input[type=file]")
-        if boxes.count() == 0:
+        # The file box may sit in the page or in a frame inside it.
+        boxes = [f.locator("input[type=file]") for f in page.frames]
+        boxes = [b for b in boxes if b.count() > 0]
+        if not boxes:
             raise RuntimeError("no way to add the pictures")
-        boxes.last.set_input_files(files)
+        boxes[-1].last.set_input_files(files)
     pause(5, 9)  # lets the pictures upload
 
 
@@ -353,11 +355,19 @@ def post_linkedin(page, place: str, text: str, files: list, dry: bool) -> str:
     box.wait_for(timeout=15000)
     type_human(page, box, text)
     if files:
-        attach(page, d, files, [r"^Add media", r"^Add a photo", r"^Media$", r"^Photo"])
-        # LinkedIn shows the pictures in an editor first; Next (or Done) goes back to the post.
-        click_one(page, [r"^Next$", r"^Done$"], wait=8000)
-        pause(2, 4)
-        d = dialog_of(page)
+        # If the pictures will not go on, the text still goes (Tony, LNP49: "text ones getting
+        # there is acceptable"); the outline is kept so the picture steps can be fixed.
+        try:
+            attach(page, d, files,
+                   [r"^Add media", r"^Add a photo", r"media", r"photo", r"image"])
+            # LinkedIn shows the pictures in an editor first; Next or Done goes back to the post.
+            click_one(page, [r"^Next$", r"^Done$"], wait=8000)
+            pause(2, 4)
+            d = dialog_of(page)
+        except Exception as e:
+            keep = snapshot(page, "linkedin-pictures")
+            log(f"LinkedIn pictures did not go on ({str(e)[:60]}), text only; outline kept in {keep}")
+            d = dialog_of(page)
     if dry:
         return ""
     if not click_one(d, [r"^Post$"]):
