@@ -26,6 +26,9 @@ docs/post-form.md (Also post to) explains how a post also goes to Mastodon, Blue
 and LinkedIn. Facebook and LinkedIn are posted by a program on the owner's own computer:
 docs/night-program.md has it in full, with how to set it up.
 
+docs/jolty.md explains Jolty, the mascot account that posts once a day about something not
+covered yet, to every place Also post to has.
+
 ## Code
 
 TypeScript, Hono and PostgreSQL, organized into rooms (src/rooms): each room owns its own

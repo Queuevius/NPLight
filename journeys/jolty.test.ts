@@ -1,0 +1,172 @@
+// Uses Jolty the way Tony would (LNP50): the master admin opens /posts/jolty, sets Jolty's
+// picture from the terminal with the night program's key, adds something to cover and presses
+// Post one now. Jolty's post covers the added thing first, carries Jolty's picture, goes to
+// Mastodon right away and waits for Facebook tonight. A long public post of the master admin
+// joins the list; other people never see the page.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { startRig } from "../tools/rig.ts";
+import { openDatabase } from "../src/core/db/offers.ts";
+import { setLevel } from "../src/core/permissions/offers.ts";
+
+type Person = { jar: Map<string, string> };
+
+function cookie(p: Person): string {
+  return [...p.jar].map(([k, v]) => `${k}=${v}`).join("; ");
+}
+
+function keep(p: Person, r: Response): void {
+  for (const line of r.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    const at = (pair ?? "").indexOf("=");
+    if (at > 0) p.jar.set((pair ?? "").slice(0, at), (pair ?? "").slice(at + 1));
+  }
+}
+
+async function send(base: string, p: Person, path: string, form: [string, string][]) {
+  const r = await fetch(base + path, {
+    method: "POST",
+    redirect: "manual",
+    headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie(p) },
+    body: new URLSearchParams(form).toString(),
+  });
+  keep(p, r);
+  return r.headers.get("location") ?? "";
+}
+
+async function open(base: string, p: Person, path: string): Promise<string> {
+  const r = await fetch(base + path, { headers: { cookie: cookie(p) } });
+  return r.text();
+}
+
+async function join(base: string, name: string): Promise<Person> {
+  const p: Person = { jar: new Map() };
+  await send(base, p, "/accounts/sign-up", [
+    ["name", name],
+    ["email", `${name}@example.org`],
+    ["password", `A-long-password-for-${name}1`],
+  ]);
+  return p;
+}
+
+// A small PNG's bytes (the site reads the first bytes to know the kind).
+function png(): Uint8Array<ArrayBuffer> {
+  const b = new Uint8Array(300);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  return b;
+}
+
+test("Jolty posts what was not covered yet, with its picture, everywhere", async () => {
+  const rig = await startRig();
+  const base = rig.a.url;
+  const db = openDatabase(rig.a.databaseUrl);
+  try {
+    const ada = await join(base, "ada");
+    const ben = await join(base, "ben");
+    const [row] = await db.sql<{ person_id: string }[]>`
+      select person_id from accounts_people where name = 'ada'
+    `;
+    assert.ok(await setLevel(db, row?.person_id ?? "", "master_admin"));
+    // A long public post of the master admin joins Jolty's list; a test post does not.
+    await send(base, ada, "/posts/new", [
+      ["type", "subject"],
+      ["title", "Tool library for the neighborhood"],
+      ["body", "<p>We opened a tool library so neighbors can borrow drills and ladders.</p>"],
+    ]);
+    await send(base, ada, "/posts/new", [
+      ["type", "subject"],
+      ["title", "image test"],
+      ["body", "<p>Just checking that pictures work on every platform we post to now.</p>"],
+    ]);
+
+    assert.equal((await fetch(`${base}/posts/jolty`)).status, 404);
+    assert.doesNotMatch(await open(base, ben, "/posts/jolty"), /Post one now/);
+    let page = await open(base, ada, "/posts/jolty");
+    assert.match(page, /Post one now/);
+    assert.match(page, /Jolty has no picture yet/);
+    assert.match(page, /Mastodon, Bluesky, Facebook \(tonight\)/);
+    assert.match(page, /Built<\/strong>/);
+    const listed = await db.sql<
+      { words: string }[]
+    >`select words from posts_jolty where source = 'post'`;
+    assert.deepEqual(
+      listed.map((r) => r.words.split("\n")[0]),
+      ["Tool library for the neighborhood"],
+    );
+
+    // Jolty's picture from the terminal, with the night program's key.
+    const nightKey = "stand-in-night-key-for-tests";
+    const pic = new FormData();
+    pic.append("picture", new Blob([png()], { type: "image/png" }), "Jolty.png");
+    const wrong = await fetch(`${base}/posts/jolty/picture`, {
+      method: "POST",
+      headers: { "x-night-key": "not-the-key-at-all-nope" },
+      body: pic,
+    });
+    assert.equal(wrong.status, 404);
+    const set = await fetch(`${base}/posts/jolty/picture`, {
+      method: "POST",
+      headers: { "x-night-key": nightKey },
+      body: pic,
+    });
+    assert.deepEqual(await set.json(), { ok: true, why: "" });
+    page = await open(base, ada, "/posts/jolty");
+    assert.doesNotMatch(page, /Jolty has no picture yet/);
+
+    // Something added goes first.
+    await send(base, ada, "/posts/jolty", [
+      ["do", "add"],
+      ["words", "Tony ran a free repair cafe at the library on Saturday."],
+    ]);
+    const to = await send(base, ada, "/posts/jolty", [["do", "now"]]);
+    assert.match(to, /^\/posts\/\w+$/);
+    const post = await open(base, ada, to);
+    assert.match(post, /repair cafe/);
+    const [made] = await db.sql<{ id: string; owner: string; type: string }[]>`
+      select p.id, a.name as owner, p.post_type as type from posts_posts p
+      join accounts_people a on a.person_id = p.owner_id
+      where p.number = ${to.split("/").pop() ?? ""}
+    `;
+    assert.equal(made?.owner, "Jolty");
+    assert.equal(made?.type, "social");
+    const pictures = await db.sql`select 1 from posts_pictures where post_id = ${made?.id ?? ""}`;
+    assert.equal(pictures.length, 1);
+    let shared: { platform: string; state: string }[] = [];
+    for (let i = 0; i < 40; i++) {
+      shared = await db.sql<{ platform: string; state: string }[]>`
+        select platform, state from posts_shared_out where post_id = ${made?.id ?? ""}
+        order by platform
+      `;
+      if (shared.filter((s) => s.state === "sent").length === 2) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.deepEqual(
+      shared.map((s) => `${s.platform} ${s.state}`),
+      ["bluesky sent", "facebook waiting", "mastodon sent"],
+    );
+
+    // Covered things are not covered again; skipping takes one off the list.
+    page = await open(base, ada, "/posts/jolty");
+    assert.match(page, /Posted lately/);
+    const covered = await db.sql`
+      select 1 from posts_jolty where words like '%repair cafe%' and covered_at is not null
+    `;
+    assert.equal(covered.length, 1);
+    const [first] = await db.sql<{ id: string }[]>`
+      select id from posts_jolty where covered_at is null and not skipped limit 1
+    `;
+    await send(base, ada, "/posts/jolty", [
+      ["do", "skip"],
+      ["item", first?.id ?? ""],
+    ]);
+    const skipped =
+      await db.sql`select 1 from posts_jolty where id = ${first?.id ?? ""} and skipped`;
+    assert.equal(skipped.length, 1);
+    // Switched off, the page says so.
+    await send(base, ada, "/posts/jolty", [["do", "off"]]);
+    assert.match(await open(base, ada, "/posts/jolty"), /Jolty is switched off/);
+  } finally {
+    await db.close();
+    await rig.stop();
+  }
+});

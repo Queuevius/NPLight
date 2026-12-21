@@ -87,6 +87,7 @@ import {
   sectionsOf,
   type Entry,
 } from "../sections/offers.tsx";
+import { mountJolty } from "./jolty.tsx";
 import { TOKEN_KINDS, TOKEN_NAMES, newToken, tokensOf, type Token } from "../tokens/offers.tsx";
 import { TASK_POST_TYPES, postTasksSection } from "../task-cards/offers.tsx";
 
@@ -3661,6 +3662,44 @@ export const room: Room = {
       const key = c.req.header("x-night-key") ?? "";
       return kit.social.nightKey.length >= 20 && key === kit.social.nightKey;
     };
+    // Jolty, the mascot account (LNP50): one post a day, made the way the post form makes a
+    // Social media post on Jolty's Wall, with Jolty's picture, and sent to every place.
+    mountJolty(router, kit, async (joltyId, title, body, picture) => {
+      const checked = await checkText(kit, title, body);
+      if (!checked.ok) return { problem: checked.problem || "a word that is not allowed" };
+      const id = newId();
+      const ref = makeRef(kit.home, id);
+      const made = await kit.db.sql<{ number: string }[]>`
+        insert into posts_posts (id, home, owner_id, post_type, parent_id, title, body, number)
+        values (${id}, ${ref.home}, ${joltyId}, 'social', ${null}, ${checked.title}, ${checked.body},
+          (select mark from posts_numbering) || nextval('posts_own_numbers'))
+        returning number
+      `;
+      const number = made[0]?.number ?? id;
+      await saveTags(kit.db, id, "");
+      await saveVersion(kit.db, id, checked.title, checked.body, joltyId);
+      if (picture !== null) {
+        const pictureId = newId();
+        const key = `posts/${id}/${pictureId}`;
+        await kit.files.put(key, picture);
+        await kit.db.sql`
+          insert into posts_pictures (id, post_id, file_key, file_type)
+          values (${pictureId}, ${id}, ${key}, ${picture.type})
+        `;
+      }
+      const jolty = { personId: joltyId, throughAssistant: false };
+      await kit.events.emit("posts.created", jolty, ref, { title: checked.title, type: "social" });
+      const post = { id, number, title: checked.title, body: checked.body };
+      void shareOut(
+        kit,
+        post,
+        kit.social.places.map((x) => x.platform),
+      ).catch((e: unknown) =>
+        console.log(`Jolty's Also post to stopped: ${String(e).slice(0, 200)}`),
+      );
+      return { number };
+    });
+
     router.get("/night/waiting", async (c) => {
       if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);
       return c.json({ ok: true, waiting: await waitingForNight(kit.db), home: kit.home });

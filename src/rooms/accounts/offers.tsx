@@ -161,6 +161,42 @@ export async function personFromAfar(
   return p.id;
 }
 
+// Sets a person's profile picture from its bytes (Jolty's, LNP50); null when done, else why
+// not. The old picture's file goes.
+export async function setPersonPicture(
+  kit: Kit,
+  personId: string,
+  bytes: Uint8Array,
+): Promise<string | null> {
+  const type = pictureType(bytes);
+  if (type === null || bytes.length > MAX_PICTURE_BYTES)
+    return "The picture must be a JPEG or PNG of 5 MB or less";
+  const old = await kit.db.sql<{ file_key: string }[]>`
+    select file_key from accounts_pictures where person_id = ${personId}
+  `;
+  const key = `accounts/${personId}/${newId()}`;
+  await kit.files.put(key, { bytes, type });
+  await kit.db.sql`delete from accounts_pictures where person_id = ${personId}`;
+  await kit.db.sql`
+    insert into accounts_pictures (person_id, file_key, file_type)
+    values (${personId}, ${key}, ${type})
+  `;
+  for (const o of old) await kit.files.remove(o.file_key);
+  return null;
+}
+
+// A person's profile picture file (Jolty's goes with its posts, LNP50); null for none.
+export async function personPictureFile(
+  kit: Kit,
+  personId: string,
+): Promise<{ bytes: Uint8Array; type: string } | null> {
+  const rows = await kit.db.sql<{ file_key: string }[]>`
+    select file_key from accounts_pictures where person_id = ${personId}
+  `;
+  const key = rows[0]?.file_key;
+  return key === undefined ? null : kit.files.get(key);
+}
+
 // Every person's ID and name, by name, for the admin pages' User pickers.
 export async function everyone(db: Database): Promise<{ personId: string; name: string }[]> {
   const rows = await db.sql<{ person_id: string; name: string }[]>`
