@@ -20,6 +20,12 @@ docs/automate-your-rebuild.md explains how this copy was built page by page, and
 your AI can build your own Needpedia copy in any language. docs/rebuild/look-over.md records
 every choice made along the way.
 
+## Posting on social media too
+
+docs/post-form.md (Also post to) explains how a post also goes to Mastodon, Bluesky, Facebook
+and LinkedIn. Facebook and LinkedIn are posted by a program on the owner's own computer:
+docs/night-program.md has it in full, with how to set it up.
+
 ## Code
 
 TypeScript, Hono and PostgreSQL, organized into rooms (src/rooms): each room owns its own
