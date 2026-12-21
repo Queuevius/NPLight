@@ -143,6 +143,39 @@ test("Also post to sends, waits for tonight, and keeps private posts home", asyn
     await new Promise((r) => setTimeout(r, 300));
     const all = await db.sql`select 1 from posts_shared_out`;
     assert.equal(all.length, 3);
+
+    // The night program (LNP48): with the key it gets the waiting Facebook post, says it was
+    // sent, and the post's page then links to it. Without the key it gets nothing.
+    const nightKey = "stand-in-night-key-for-tests";
+    const wrong = await fetch(`${base}/posts/night/waiting`, { headers: { "x-night-key": "no" } });
+    assert.equal(wrong.status, 403);
+    const asked = await fetch(`${base}/posts/night/waiting`, {
+      headers: { "x-night-key": nightKey },
+    });
+    const list = (await asked.json()) as {
+      waiting: { id: string; platform: string; pieces: string[]; post: string }[];
+    };
+    assert.deepEqual(
+      list.waiting.map((w) => w.platform),
+      ["facebook"],
+    );
+    const fb = list.waiting[0];
+    assert.match(fb?.pieces[0] ?? "", /^Community gardens/);
+    const told = await fetch(`${base}/posts/night/done`, {
+      method: "POST",
+      headers: { "x-night-key": nightKey, "content-type": "application/json" },
+      body: JSON.stringify({ id: fb?.id, ok: true, link: "https://stand-in.example/fb/1" }),
+    });
+    assert.deepEqual(await told.json(), { ok: true, why: "" });
+    const twice = await fetch(`${base}/posts/night/done`, {
+      method: "POST",
+      headers: { "x-night-key": nightKey, "content-type": "application/json" },
+      body: JSON.stringify({ id: fb?.id, ok: true, link: "" }),
+    });
+    assert.deepEqual(await twice.json(), { ok: false, why: "not waiting" });
+    const after = await open(base, ada, to);
+    assert.match(after, /<a href="https:\/\/stand-in\.example\/fb\/1"[^>]*>\s*Facebook/);
+    assert.doesNotMatch(after, /waiting for tonight/);
   } finally {
     await db.close();
     await rig.stop();

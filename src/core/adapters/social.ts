@@ -12,6 +12,7 @@
 //                                          password)
 //   night facebook                        (waits for the night program; also instagram,
 //   night instagram                        linkedin)
+//   nightkey KEY                          (the key the night program sends, 20+ letters)
 // Lines starting with # are skipped. The stand-in for tests never uses the network.
 
 export const PLATFORMS = ["mastodon", "bluesky", "facebook", "instagram", "linkedin"] as const;
@@ -49,6 +50,8 @@ export type Sent = { ok: boolean; note: string; link: string };
 
 export interface Social {
   places: Place[];
+  // The key the night program on Tony's computer sends; empty when there is none.
+  nightKey: string;
   // Posts the pieces (one post, or a thread) on a platform posted from here.
   send(platform: Platform, pieces: string[]): Promise<Sent>;
 }
@@ -58,11 +61,16 @@ function isPlatform(s: string): s is Platform {
 }
 
 // The places in a social-keys file, with the keys for the ones posted from here.
-type Keys = { places: Place[]; mastodon?: { host: string; token: string }; bluesky?: Login };
+type Keys = {
+  places: Place[];
+  nightKey: string;
+  mastodon?: { host: string; token: string };
+  bluesky?: Login;
+};
 type Login = { handle: string; password: string };
 
 export function readKeys(file: string): Keys {
-  const keys: Keys = { places: [] };
+  const keys: Keys = { places: [], nightKey: "" };
   for (const raw of file.split("\n")) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) continue;
@@ -74,6 +82,8 @@ export function readKeys(file: string): Keys {
     } else if (first === "bluesky" && second !== "" && third !== "") {
       keys.bluesky = { handle: second.replace(/^@/, ""), password: third };
       keys.places.push({ platform: "bluesky", name: "Bluesky", night: false });
+    } else if (first === "nightkey" && second.length >= 20) {
+      keys.nightKey = second;
     } else if (first === "night" && isPlatform(second) && !THREADS.has(second)) {
       keys.places.push({ platform: second, name: PLATFORM_NAMES[second], night: true });
     }
@@ -219,6 +229,7 @@ function realSocial(file: string): Social {
   const keys = readKeys(file);
   return {
     places: keys.places,
+    nightKey: keys.nightKey,
     async send(platform: Platform, pieces: string[]): Promise<Sent> {
       try {
         if (platform === "mastodon" && keys.mastodon !== undefined)
@@ -233,6 +244,9 @@ function realSocial(file: string): Social {
   };
 }
 
+// The night program's key on the test rig.
+export const STAND_IN_NIGHT_KEY = "stand-in-night-key-for-tests";
+
 // The stand-in: Mastodon and Bluesky posted from here, Facebook waiting for the night. A
 // piece with the word FAILNOW in it fails, so tests can see a failure.
 export function standInSocial(): {
@@ -246,6 +260,7 @@ export function standInSocial(): {
       { platform: "bluesky", name: "Bluesky", night: false },
       { platform: "facebook", name: "Facebook", night: true },
     ],
+    nightKey: STAND_IN_NIGHT_KEY,
     send(platform: Platform, pieces: string[]): Promise<Sent> {
       if (pieces.some((p) => p.includes("FAILNOW")))
         return Promise.resolve(failed("Stand-in fail"));

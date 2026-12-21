@@ -94,3 +94,10 @@ Needpedia, in any language, should accept the same fields and behave the same wa
   place: a link once sent, "waiting for tonight", or why it did not go.
 - social-keys, one place a line: "mastodon SERVER TOKEN", "bluesky HANDLE APP-PASSWORD",
   "night facebook" (also instagram, linkedin). Lines starting with # are skipped.
+- The night program (LNP48) posts the waiting ones in the owner's own browser. Its key is a
+  social-keys line "nightkey KEY" (20 letters or more; no line means no night program).
+  - GET /posts/night/waiting with header x-night-key: the waiting copies, oldest first (30 at
+    most): id, platform, pieces, post (its number), title, made. A post made private or
+    deleted since is marked failed and left out.
+  - POST /posts/night/done with header x-night-key and JSON {id, ok, note, link}: marks it
+    sent or failed; answers {ok: false, why: "not waiting"} when it was already done.

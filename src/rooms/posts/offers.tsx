@@ -27,7 +27,9 @@ import { farPostTools } from "../fediverse/offers.tsx";
 import {
   ShareOutBox,
   lastPicks,
+  markNight,
   SharedOutLine,
+  waitingForNight,
   pickedPlatforms,
   shareOut,
   sharedOutOf,
@@ -3652,6 +3654,35 @@ export const room: Room = {
 
     // Names for the Add User search on the post form (the old site's get_users): people whose
     // name starts with the letters typed, for signed-in people only.
+    // The night program on Tony's computer (LNP48): what waits for Facebook, Instagram and
+    // LinkedIn, and what happened to each, with the key in the server's social-keys file.
+    const nightKeyOk = (c: { req: { header(name: string): string | undefined } }): boolean => {
+      const key = c.req.header("x-night-key") ?? "";
+      return kit.social.nightKey.length >= 20 && key === kit.social.nightKey;
+    };
+    router.get("/night/waiting", async (c) => {
+      if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);
+      return c.json({ ok: true, waiting: await waitingForNight(kit.db), home: kit.home });
+    });
+    router.post("/night/done", async (c) => {
+      if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);
+      let sent: unknown;
+      try {
+        sent = await c.req.json();
+      } catch {
+        return c.json({ ok: false, why: "not data" }, 400);
+      }
+      const one = (typeof sent === "object" && sent !== null ? sent : {}) as Record<
+        string,
+        unknown
+      >;
+      const id = typeof one["id"] === "string" ? one["id"] : "";
+      const note = typeof one["note"] === "string" ? one["note"] : "";
+      const link = typeof one["link"] === "string" ? one["link"] : "";
+      if (id === "") return c.json({ ok: false, why: "no id" }, 400);
+      const done = await markNight(kit.db, id, one["ok"] === true, note, link);
+      return c.json({ ok: done, why: done ? "" : "not waiting" });
+    });
     router.get("/people-names", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null) return c.json([], 403);

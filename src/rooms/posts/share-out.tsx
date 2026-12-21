@@ -160,3 +160,78 @@ export function SharedOutLine(props: { rows: SharedRow[] }) {
     </p>
   );
 }
+
+// The night program (LNP48): a program on Tony's computer that, when he is not using it,
+// posts the waiting Facebook, Instagram and LinkedIn copies in his own browser. Tony (LNP47):
+// "Technically it's not bot activity like they're mostly monitoring for so if we just make the
+// autobots post it at a human pace we should look identical to the rest of my site usage."
+// It asks for what waits, then says what happened to each, with the key in the server's
+// social-keys file. A post made private or deleted since is not handed out.
+export type NightItem = {
+  id: string;
+  platform: string;
+  pieces: string[];
+  post: string;
+  title: string;
+  made: string;
+};
+
+export async function waitingForNight(db: Database): Promise<NightItem[]> {
+  const rows = await db.sql<
+    {
+      id: string;
+      platform: string;
+      pieces: string;
+      number: string;
+      title: string;
+      made_at: Date;
+      gone: boolean;
+    }[]
+  >`
+    select s.id, s.platform, s.pieces, coalesce(p.number, '') as number, p.title, s.made_at,
+      (p.deleted_at is not null or p.purged_at is not null or p.private) as gone
+    from posts_shared_out s join posts_posts p on p.id = s.post_id
+    where s.state = 'waiting' order by s.made_at limit 30
+  `;
+  const out: NightItem[] = [];
+  for (const r of rows) {
+    if (r.gone) {
+      await markNight(db, r.id, false, "The post was made private or deleted", "");
+      continue;
+    }
+    let pieces: string[] = [];
+    try {
+      const list: unknown = JSON.parse(r.pieces);
+      if (Array.isArray(list)) pieces = list.filter((x) => typeof x === "string");
+    } catch {
+      pieces = [];
+    }
+    out.push({
+      id: r.id,
+      platform: r.platform,
+      pieces,
+      post: r.number,
+      title: r.title,
+      made: r.made_at.toISOString(),
+    });
+  }
+  return out;
+}
+
+// Says what happened to one waiting copy; false when it was not waiting (already done).
+export async function markNight(
+  db: Database,
+  id: string,
+  ok: boolean,
+  note: string,
+  link: string,
+): Promise<boolean> {
+  const safeLink = /^https?:\/\/\S+$/.test(link) ? link.slice(0, 500) : "";
+  const done = await db.sql<{ id: string }[]>`
+    update posts_shared_out set state = ${ok ? "sent" : "failed"}, note = ${note.slice(0, 200)},
+      link = ${safeLink}, done_at = now()
+    where id = ${id} and state = 'waiting'
+    returning id
+  `;
+  return done.length > 0;
+}
