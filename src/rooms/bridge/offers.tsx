@@ -15,10 +15,12 @@ import {
   keepFarComment,
   keepFarPost,
   markFarHome,
+  ownWiki,
+  postWords,
   typeFromOld,
   type PostType,
 } from "../posts/offers.tsx";
-import { personFromAfar } from "../accounts/offers.tsx";
+import { personForElsewhere, personFromAfar } from "../accounts/offers.tsx";
 
 export const OLD_HOME = OLD_SITE;
 export const OLD_GROUP = "o.needpedia.org";
@@ -254,6 +256,29 @@ export const room: Room = {
         kit.home,
       );
       return c.json({ ok: true, ...report });
+    });
+    // The return trip (LNP52): the old server's second program asks, with the same key, for
+    // this copy's own wiki posts changed since a time, and for one post's words to send home.
+    const keyOk = async (given: string | undefined) =>
+      (given ?? "") !== "" && given === (await bridgeKey(kit.db));
+    router.get("/own-wiki", async (c) => {
+      if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      const posts = await ownWiki(kit.db, kit.home, c.req.query("since") ?? "", MOST);
+      const people = new Map<string, { name: string; uuid: string | null }>();
+      const out = [];
+      for (const p of posts) {
+        const who = people.get(p.ownerId) ?? (await personForElsewhere(kit.db, p.ownerId));
+        people.set(p.ownerId, who);
+        out.push({ ...p, owner: { id: p.ownerId, ...who } });
+      }
+      return c.json({ ok: true, home: kit.home, posts: out });
+    });
+    router.get("/post-words", async (c) => {
+      if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      const w = await postWords(kit.db, kit.home, c.req.query("number") ?? "");
+      if (w === null) return c.json({ ok: false, problem: "no such post" }, 404);
+      const editor = w.editorId === null ? null : await personForElsewhere(kit.db, w.editorId);
+      return c.json({ ok: true, title: w.title, html: w.html, editor });
     });
     // When the old site last reported, for a quick look.
     router.get("/old-site", async (c) =>

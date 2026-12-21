@@ -43,5 +43,32 @@ Planned, from Tony's words above. Copies don't send posts to each other yet.
    same way.
 5. Each copy's mark must be unique in a network. The network gives it one when the copy joins.
 
+## What to expect when instances connect and part (LNP52)
+
+Tony (LNP51): "I thought we were done federating but it's super important that we get it
+working right, now while there's no one else to make it more confusing or difficult. We have to
+anticipate problems that will come up and the existing fediverse can only tell us so much."
+
+Tony (LNP51): "Part of quality inspection will be making sure users and content stay connected
+accross federated NP instances. At some point I'll clone LNP and test if federating only happens
+with NP instances that are connected via master_admin controls. Once one server disconnects from
+another it's gonna create the question of who the other master_admins want to part with, each
+one will need a notice and a choice. This will be a completely decentralized movement."
+
+What we expect, and what is done about each (the old site and NP Light: old-site-bridge.md):
+
+1. Two copies drifting apart: a wiki post has one home instance and is edited only there (as
+   Ibis, a federated wiki, does). Done for NP Light and the old site in LNP52.
+2. Copies instead of federation: a post copied by an import, not sent by its home, gets the
+   wrong owner or home. Imports keep the old numbers and uuids; posts come only from their home.
+3. People on one instance only: a writer shows on the other instance under their own account
+   when both know their uuid, otherwise a stand-in with no sign-in.
+4. Numbers: plain numbers are the network's; a letter and digits (l2) belong to one copy until
+   the network numbering above is built. Each copy needs its own letter.
+5. Parting: when a master admin disconnects a server, every master admin on the other side gets
+   a notice and a choice for that server's posts kept with them (keep a copy that no longer
+   changes, take it over, or take it down), and people get a notice like Mastodon's when an
+   admin cuts off a server (who they lose contact with). Not built yet.
+
 Questions still open: whether marked posts keep their mark forever or always get a network
 number, and how needpedia.org itself joins (it gives its own numbers today).

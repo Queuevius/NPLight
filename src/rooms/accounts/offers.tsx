@@ -124,6 +124,16 @@ export async function nameOf(db: Database, personId: string): Promise<string | n
   return row.gone ? "Deleted account" : row.name;
 }
 
+// A person's name and the ID they have on the old site (uuid), for another instance's program.
+export async function personForElsewhere(
+  db: Database,
+  personId: string,
+): Promise<{ name: string; uuid: string | null }> {
+  const rows = await db.sql<{ name: string; old_uuid: string | null }[]>`
+    select name, old_uuid from accounts_people where person_id = ${personId}`;
+  return { name: rows[0]?.name ?? "Needpedia person", uuid: rows[0]?.old_uuid ?? null };
+}
+
 // The person an address's ?uuid= means: their ID here, or the ID they had on needpedia.org.
 export async function personIdFor(db: Database, uuid: string): Promise<string | null> {
   const rows = await db.sql<{ person_id: string }[]>`

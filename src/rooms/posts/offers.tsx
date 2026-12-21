@@ -652,7 +652,10 @@ async function setPeople(db: Database, postId: string, role: string, ids: string
 }
 
 // What this person may do to a post's words.
-function editRight(actor: Actor, post: Post, editors: string[]): boolean {
+// A post that lives on another Needpedia instance is edited only there (LNP52), so no edit is
+// lost when that instance's next change arrives.
+function editRight(actor: Actor, post: Post, editors: string[], home: string): boolean {
+  if (post.home !== home) return false;
   if (post.editingOff) return allowed(actor, "posts.admin-edit");
   if (post.type === "have" || post.type === "want" || post.type === "social")
     return allowed(actor, "posts.edit-own", { ownerId: post.ownerId, members: [] });
@@ -3294,6 +3297,74 @@ export async function markFarHome(db: Database, home: string): Promise<number> {
   return moved.count;
 }
 
+// This copy's own wiki posts as another instance keeps them (LNP52, the old site's return
+// trip): its tokens taken out and its addresses made whole, since the other site has neither.
+export function wordsForElsewhere(html: string, home: string): string {
+  return html.replace(/\[\[token:[^\]]*\]\]/g, "").replace(/(src|href)="\//g, `$1="${home}/`);
+}
+
+export type WikiOut = {
+  number: string;
+  type: string;
+  title: string;
+  html: string;
+  parentNumber: string | null;
+  parentHome: string | null;
+  ownerId: string;
+  shown: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// This copy's own wiki posts changed after SINCE, oldest change first, at most LIMIT. Ones no
+// longer shown (deleted, made private or switched off) come too, so the other site hides them.
+export async function ownWiki(
+  db: Database,
+  home: string,
+  since: string,
+  limit: number,
+): Promise<WikiOut[]> {
+  // Times go out to the microsecond, as kept, and are compared as written, so the next ask
+  // starts exactly after the last.
+  const from = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(since)
+    ? since
+    : "1970-01-01T00:00:00.000000Z";
+  type Out = Row & { shown: boolean; up_number: string | null; up_home: string | null; at: string };
+  const rows = await db.sql<Out[]>`
+    select p.*, ${sharedPublicly(db)} as shown, m.number as up_number, m.home as up_home,
+      to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
+    from posts_posts p left join posts_posts m on m.id = p.parent_id
+    where p.home = ${home} and p.post_type in ('subject', 'problem', 'idea', 'layer')
+      and to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') > ${from}
+    order by p.updated_at limit ${limit}`;
+  return rows.map((r) => ({
+    number: r.number ?? r.id,
+    type: r.post_type,
+    title: r.shown ? r.title : "",
+    html: r.shown ? wordsForElsewhere(r.body, home) : "",
+    parentNumber: r.up_number,
+    parentHome: r.up_home,
+    ownerId: r.owner_id,
+    shown: r.shown,
+    createdAt: r.created_at.toISOString(),
+    updatedAt: r.at,
+  }));
+}
+
+// A post's words as kept here, for sending them home (LNP52: edits made here to the old site's
+// posts before editing them here was turned off). Null when there is no such post.
+export async function postWords(
+  db: Database,
+  home: string,
+  number: string,
+): Promise<{ title: string; html: string; editorId: string | null } | null> {
+  const rows = await db.sql<{ title: string; body: string; edited_by: string | null }[]>`
+    select title, body, edited_by from posts_posts where number = ${number} and deleted_at is null`;
+  const r = rows[0];
+  if (r === undefined) return null;
+  return { title: r.title, html: wordsForElsewhere(r.body, home), editorId: r.edited_by };
+}
+
 // An instance's newest public posts here, newest first, for the bridge's group account.
 export async function farPosts(
   db: Database,
@@ -4659,7 +4730,7 @@ export const room: Room = {
       const myGroups = actor.personId === null ? [] : await groupsOf(kit.db, actor.personId);
       const groupKind = isLayer && (post.layerKind ?? "").startsWith("group-");
       const inGroup = myGroups.some((g) => `group-${g.id}` === post.layerKind);
-      const canEdit = editRight(actor, main, people.edit) && (!groupKind || inGroup);
+      const canEdit = editRight(actor, main, people.edit, kit.home) && (!groupKind || inGroup);
       const canWrite = allowed(actor, "posts.create");
       const signedIn = actor.personId !== null;
       const trail = await trailOf(kit.db, main);
@@ -4788,6 +4859,14 @@ export const room: Room = {
                           Edit
                         </a>
                       ) : null
+                    ) : main.home !== kit.home ? (
+                      <a
+                        class="button button-main small"
+                        href={`${main.home}/posts/${main.number}/edit`}
+                        title="This post lives on another Needpedia instance and is edited there"
+                      >
+                        Edit on {new URL(main.home).host}
+                      </a>
                     ) : main.editingOff ? (
                       <span
                         class="button button-main small disabled"
@@ -4954,7 +5033,15 @@ export const room: Room = {
                     <Icon name="lightbulb" label="Problems" size="big" />
                   </a>
                 ) : null}
-                {!signedIn ? null : main.editingOff ? (
+                {!signedIn ? null : main.home !== kit.home ? (
+                  <a
+                    class="button button-main small"
+                    href={`${main.home}/posts/${main.number}/edit`}
+                    title="This post lives on another Needpedia instance and is edited there"
+                  >
+                    Edit on {new URL(main.home).host}
+                  </a>
+                ) : main.editingOff ? (
                   <span
                     class="button button-main small disabled"
                     title="Editing disabled by Admins"
@@ -5347,7 +5434,7 @@ export const room: Room = {
       const main = post.type === "layer" ? await postById(kit.db, post.parentId ?? "") : post;
       if (main === null) return null;
       const people = await peopleOf(kit.db, main.id);
-      const ok = editRight(actor, main, people.edit);
+      const ok = editRight(actor, main, people.edit, kit.home);
       const owner = allowed(actor, "posts.choose-people", { ownerId: post.ownerId, members: [] });
       const values: FormValues = {
         title: post.title,
