@@ -23,13 +23,13 @@ test("the AI's reply gives a title and a post", () => {
 test("a post names the person with a link to their Wall, and ends with -Jolty", () => {
   const who = { id: "p1", name: "Tony" };
   assert.equal(
-    postHtml("Go Tony!\n\n-Jolty", who, null),
-    '<p>Go <a href="/posts/wall?uuid=p1">Tony</a>!</p><p>-Jolty</p>',
+    postHtml("Go Tony!\n\n-Jolty", who, null, "j1"),
+    '<p>Go <a href="/posts/wall?uuid=p1">Tony</a>!</p><p><a href="/posts/wall?uuid=j1">-Jolty</a></p>',
   );
   assert.equal(
-    postHtml("A <great> day", who, { href: "/posts/l2", title: "Gardens" }),
+    postHtml("A <great> day", who, { href: "/posts/l2", title: "Gardens" }, "j1"),
     '<p>A &lt;great&gt; day</p><p>Way to go, <a href="/posts/wall?uuid=p1">Tony</a>!</p>' +
-      '<p>The post: <a href="/posts/l2">Gardens</a></p><p>-Jolty</p>',
+      '<p>The post: <a href="/posts/l2">Gardens</a></p><p><a href="/posts/wall?uuid=j1">-Jolty</a></p>',
   );
 });
 

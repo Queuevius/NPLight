@@ -3,7 +3,8 @@
 // Post one now. Jolty's post covers the added thing first (no picture of its own), goes to
 // Mastodon right away and waits for Facebook tonight. A long public post of the master admin
 // joins the list; other people never see the page. Jolty signs its posts -Jolty, and answers
-// a message sent to it (LNP50b).
+// a message sent to it (LNP50b), replies to comments on its posts and is everyone's friend
+// once (LNP50d).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { startRig } from "../tools/rig.ts";
@@ -123,7 +124,7 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
     assert.match(to, /^\/posts\/\w+$/);
     const post = await open(base, ada, to);
     assert.match(post, /repair cafe/);
-    assert.match(post, /-Jolty/);
+    assert.match(post, /<a href="\/posts\/wall\?uuid=[^"]+"[^>]*>-Jolty<\/a>/);
     const [made] = await db.sql<{ id: string; owner: string; type: string }[]>`
       select p.id, a.name as owner, p.post_type as type from posts_posts p
       join accounts_people a on a.person_id = p.owner_id
@@ -180,6 +181,43 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
       talk = await open(base, ben, chat);
     }
     assert.match(talk, /Stand-in reply to: Hi Jolty, what is Needpedia\?/);
+    // The open conversation asks how many messages there are, to show new ones by itself.
+    assert.deepEqual(JSON.parse(await open(base, ben, `${chat}/count`)), { n: 2 });
+    assert.match(talk, /data-send-box/);
+    assert.match(talk, /chat-live\.js/);
+    // A comment on Jolty's post gets a reply under it, and the commenter is told.
+    await send(base, ben, `${to}/comment`, [["body", "Nice work on the repair cafe!"]]);
+    let replies: { body: string }[] = [];
+    for (let i = 0; i < 40 && replies.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      replies = await db.sql<{ body: string }[]>`
+        select c.body from posts_comments c join accounts_people a on a.person_id = c.person_id
+        where c.post_id = ${made?.id ?? ""} and a.name = 'Jolty' and c.parent_id is not null
+      `;
+    }
+    assert.match(replies[0]?.body ?? "", /Stand-in reply to: .*Nice work on the repair cafe!/s);
+
+    // Jolty is everyone's friend; someone who unfriends it stays unfriended.
+    const joltyId = kept?.value ?? "";
+    const friendsOf = async (name: string) =>
+      db.sql`
+        select 1 from messages_friends f join accounts_people a
+          on a.person_id in (f.person_id, f.friend_id)
+        where a.name = ${name} and ${joltyId} in (f.person_id, f.friend_id)
+      `;
+    const cara = await join(base, "cara");
+    let caraFriends: unknown[] = [];
+    for (let i = 0; i < 40 && caraFriends.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      caraFriends = await friendsOf("cara");
+    }
+    assert.equal(caraFriends.length, 1);
+    assert.equal((await friendsOf("ben")).length, 1);
+    await send(base, cara, "/messages/unfriend", [["uuid", joltyId]]);
+    await join(base, "dan");
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal((await friendsOf("cara")).length, 0);
+    assert.equal((await friendsOf("dan")).length, 1);
     // Switched off, the page says so.
     await send(base, ada, "/posts/jolty", [["do", "off"]]);
     assert.match(await open(base, ada, "/posts/jolty"), /Jolty is switched off/);

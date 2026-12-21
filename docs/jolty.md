@@ -68,6 +68,28 @@ the Nexus articles on its list. It sends people to Yvonne (the AI helper) for he
 using the site and changes nothing itself. At most 20 answers a person a day; the 21st message
 gets "I've talked a lot today! Let's pick this up tomorrow."
 
+## Comments, friends and the message page (LNP50d)
+
+Tony: "Jolty should respond to comments on its posts too. Even if that's only on Needpedia.
+Bonus points if it can do other platforms. Jolty should also automatically be everyone's friend
+by default so they'll see its posts. (with the option to unfriend Jolty if they want)."
+
+- A comment on a Jolty post here gets a short reply from Jolty under that comment, and the
+  person is told. Comments held by a group's mod aid wait. Messages and comment replies share
+  the 20 answers a person a day. Replies on Mastodon, Bluesky, Facebook and LinkedIn are not
+  answered: Jolty posts there through Tony's own accounts.
+- Jolty befriends everyone once (each hour, and right after someone signs up), so its posts
+  show in their feeds. posts_jolty_friends keeps who it befriended; someone who presses
+  Unfriend is never befriended again.
+- "-Jolty" at the bottom of a post links to Jolty's Wall (on other platforms it is plain text).
+- The message page: Enter sends and Shift with Enter starts a new line (on a phone Enter is a
+  new line), as in Yvonne's chat. An open conversation asks every 4 seconds, while the page is
+  in view, how many messages there are (a tiny request), and shows new ones by itself
+  (src/browser/chat-live.ts, GET /messages/c/ID/count). Tony: "I had to refresh the page to see
+  Jolty's IM response in messages."
+- Post one now shows "One moment: Jolty is writing (about 10 seconds)..." on its button
+  (src/browser/busy-form.ts, any form with data-busy).
+
 ## The Jolty page: /posts/jolty (master admin only)
 
 - Switch Jolty off / on (no daily posts while off).
@@ -86,6 +108,9 @@ the server's social-keys file):
 It answers {"ok":true,"why":""} when the picture is set.
 
 ## The account
+
+On a new copy of the site, Jolty's account is made when the master admin first opens
+/posts/jolty (or presses Post one now); until then it answers, replies to and befriends nobody.
 
 Jolty is an account with no sign-in. If a person named Jolty is already here (the bridge brings
 the old site's Jolty when it posted publicly there), that account is used, so Jolty's old posts

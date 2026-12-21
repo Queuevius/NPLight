@@ -29,16 +29,23 @@
 // the person's name in a post links to their Wall, posts carry no picture, Jolty reads the
 // newest NP Light commits on GitHub every few hours (each new build session joins its list), and
 // when it answers messages it knows its own recent posts and the Nexus articles' names.
+//
+// Tony (LNP50d): "Jolty should respond to comments on its posts too. Even if that's only on
+// Needpedia." and "Jolty should also automatically be everyone's friend by default so they'll
+// see its posts. (with the option to unfriend Jolty if they want)." and ""-Jolty" Should link to
+// Jolty's account when possible." So a comment on a Jolty post gets a reply (on Needpedia),
+// Jolty befriends each person once (an unfriend stays), and -Jolty links to Jolty's Wall.
 import type { Context, Hono } from "hono";
 import type { Kit } from "../../core/room-kit/offers.ts";
 import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import { postAddress } from "../../core/adapters/offers.ts";
-import { Button, Hidden } from "../../theme/offers.tsx";
-import { lastMessages, membersOf, sendAs } from "../messages/offers.tsx";
+import { Button, Hidden, STAMP } from "../../theme/offers.tsx";
+import { lastMessages, makeFriends, membersOf, sendAs } from "../messages/offers.tsx";
 import {
   PersonPicture,
+  everyone,
   nameOf,
   personFromAfar,
   personNamed,
@@ -113,6 +120,13 @@ export async function joltyId(kit: Kit): Promise<string> {
     found?.personId ?? (await personFromAfar(kit.db, { uuid: "", id: newId(), name: JOLTY_NAME }));
   await setState(kit, "person", id);
   return id;
+}
+
+// Jolty's account only when it is already made (the master admin opened the Jolty page once):
+// on a new copy Jolty answers, replies and befriends nobody until then.
+async function madeJolty(kit: Kit): Promise<string | null> {
+  const kept = await stateOf(kit, "person");
+  return kept !== "" && (await nameOf(kit.db, kept)) !== null ? kept : null;
 }
 
 // Today in Portland (year-month-day) and the hour there.
@@ -374,7 +388,12 @@ function escapeHtml(s: string): string {
 
 // The post's text: the AI's words, the person's name linked to their Wall (added at the end
 // when the words don't name them), the post it is about, and -Jolty at the bottom.
-export function postHtml(words: string, who: Person | null, link: Link | null): string {
+export function postHtml(
+  words: string,
+  who: Person | null,
+  link: Link | null,
+  jolty: string,
+): string {
   const paras = words
     .trim()
     .split(/\n\s*\n/)
@@ -389,7 +408,7 @@ export function postHtml(words: string, who: Person | null, link: Link | null): 
     else paras.push(`Way to go, ${a}!`);
   }
   if (link !== null) paras.push(`The post: <a href="${link.href}">${escapeHtml(link.title)}</a>`);
-  paras.push(SIGN_OFF);
+  paras.push(`<a href="/posts/wall?uuid=${encodeURIComponent(jolty)}">${SIGN_OFF}</a>`);
   return paras.map((p) => `<p>${p}</p>`).join("");
 }
 
@@ -427,7 +446,7 @@ export async function postOne(
       return { problem: `The AI did not answer: ${String(e).slice(0, 150)}` };
     }
     if (written === null) return { problem: "The AI's answer was empty." };
-    const body = postHtml(written.body, about.who, about.link);
+    const body = postHtml(written.body, about.who, about.link, jolty);
     const made = await make(jolty, written.title, body, null);
     if ("problem" in made) {
       await kit.db.sql`update posts_jolty set skipped = true where id = ${item.id}`;
@@ -496,7 +515,8 @@ async function chatKnows(kit: Kit, jolty: string): Promise<string> {
 // Answers a message sent to Jolty. Runs after the sender's page has answered.
 async function answer(kit: Kit, conversationId: string): Promise<void> {
   if (kit.ai === null) return;
-  const jolty = await joltyId(kit);
+  const jolty = await madeJolty(kit);
+  if (jolty === null) return;
   const members = await membersOf(kit.db, conversationId);
   if (!members.includes(jolty)) return;
   const said = await lastMessages(kit.db, conversationId, 60);
@@ -505,7 +525,7 @@ async function answer(kit: Kit, conversationId: string): Promise<void> {
   const day = Date.now() - 24 * 60 * 60 * 1000;
   const today = said.filter((m) => m.personId === jolty && m.at.getTime() > day).length;
   if (today > MOST_REPLIES) return;
-  if (today === MOST_REPLIES) {
+  if (today === MOST_REPLIES || !(await mayAnswer(kit, last.personId))) {
     await sendAs(
       kit,
       conversationId,
@@ -526,6 +546,112 @@ async function answer(kit: Kit, conversationId: string): Promise<void> {
     if (text !== "") await sendAs(kit, conversationId, jolty, text);
   } catch (e) {
     console.log(`Jolty did not answer: ${String(e).slice(0, 200)}`);
+  }
+}
+
+const COMMENT_SYSTEM = [
+  "You are Jolty, Needpedia's mascot: a lightning bolt, the community's cheerleader and",
+  "Needpedia's only bot. Someone commented on one of your posts on Needpedia. Write one short,",
+  "friendly reply to their newest comment (at most 500 letters), in the language they wrote in,",
+  "in plain everyday words. Don't make up facts about Needpedia or promise things for it; for",
+  "help using the site, point people to Yvonne, the AI helper (the button with a person on it",
+  "at the top of each page). No emojis, no hashtags. Reply with the comment and nothing else.",
+].join(" ");
+
+// Today's count of answers Jolty gave one person (messages and comments share it); true while
+// under MOST_REPLIES, counting this one.
+async function mayAnswer(kit: Kit, personId: string): Promise<boolean> {
+  const name = `answers:${personId}:${portlandNow(new Date()).day}`;
+  const n = Number((await stateOf(kit, name)) || "0");
+  if (n >= MOST_REPLIES) return false;
+  await setState(kit, name, String(n + 1));
+  return true;
+}
+
+// Answers the newest comment someone left on a Jolty post, under the same comment thread, and
+// tells them. Comments held by a group's mod aid wait.
+async function answerComment(kit: Kit, postId: string, personId: string): Promise<void> {
+  if (kit.ai === null) return;
+  const jolty = await madeJolty(kit);
+  if (jolty === null) return;
+  const posts = await kit.db.sql<{ title: string; body: string; number: string; home: string }[]>`
+    select title, body, coalesce(number, '') as number, home from posts_posts
+    where id = ${postId} and owner_id = ${jolty} and deleted_at is null`;
+  const post = posts[0];
+  if (post === undefined) return;
+  const mine = await kit.db.sql<{ id: string; parent_id: string | null; aid: string }[]>`
+    select id, parent_id, aid from posts_comments
+    where post_id = ${postId} and person_id = ${personId} and deleted_at is null
+    order by at desc limit 1`;
+  const comment = mine[0];
+  if (comment === undefined || comment.aid !== "") return;
+  const top = comment.parent_id ?? comment.id;
+  const thread = await kit.db.sql<{ person_id: string; body: string }[]>`
+    select person_id, body from posts_comments
+    where post_id = ${postId} and (id = ${top} or parent_id = ${top})
+      and deleted_at is null and aid = ''
+    order by at desc limit 12`;
+  if (!(await mayAnswer(kit, personId))) return;
+  const lines: string[] = [];
+  for (const t of thread.reverse()) {
+    const who =
+      t.person_id === jolty ? "You (Jolty)" : ((await nameOf(kit.db, t.person_id)) ?? "Someone");
+    lines.push(`${who}: ${t.body.slice(0, 1000)}`);
+  }
+  const ask = [
+    `Your post: ${post.title}`,
+    textOf(post.body).slice(0, 1500),
+    "",
+    "The comments, oldest first:",
+    ...lines,
+  ].join("\n");
+  let text = "";
+  try {
+    const reply = await kit.ai.reply({
+      system: COMMENT_SYSTEM,
+      level: "quick",
+      messages: [{ role: "user", text: ask }],
+    });
+    text = reply.text.trim().slice(0, 2000);
+  } catch (e) {
+    console.log(`Jolty did not reply to a comment: ${String(e).slice(0, 200)}`);
+    return;
+  }
+  if (text === "") return;
+  const checked = await kit.doorIn.takeIn(text, "site");
+  if (!checked.ok) return;
+  await kit.db.sql`
+    insert into posts_comments (id, post_id, person_id, body, parent_id)
+    values (${newId()}, ${postId}, ${jolty}, ${checked.text}, ${top})`;
+  await kit.events.emit(
+    "posts.notice",
+    { personId: jolty, throughAssistant: false },
+    { id: postId, home: post.home },
+    {
+      to: personId,
+      says: `Jolty replied to your comment on ${post.title}`,
+      link: `/posts/${post.number}#comments`,
+    },
+  );
+}
+
+// Jolty befriends everyone once, so its posts show in their feeds; someone who unfriends Jolty
+// is never befriended again. At most 2000 people a run.
+async function befriendEveryone(kit: Kit): Promise<void> {
+  const jolty = await madeJolty(kit);
+  if (jolty === null) return;
+  const done = new Set(
+    (await kit.db.sql<{ person_id: string }[]>`select person_id from posts_jolty_friends`).map(
+      (r) => r.person_id,
+    ),
+  );
+  let n = 0;
+  for (const p of await everyone(kit.db)) {
+    if (p.personId === jolty || done.has(p.personId)) continue;
+    await makeFriends(kit.db, p.personId, jolty);
+    await kit.db.sql`
+      insert into posts_jolty_friends (person_id) values (${p.personId}) on conflict do nothing`;
+    if (++n >= 2000) return;
   }
 }
 
@@ -576,7 +702,11 @@ function JoltyPage(p: PageInfo) {
         <Hidden name="do" value={p.on ? "off" : "on"} />
         <Button label={p.on ? "Switch Jolty off" : "Switch Jolty on"} kind="plain" />
       </form>
-      <form method="post" action="/posts/jolty">
+      <form
+        method="post"
+        action="/posts/jolty"
+        data-busy="One moment: Jolty is writing (about 10 seconds)..."
+      >
         <Hidden name="do" value="now" />
         <Button label="Post one now" />
       </form>
@@ -592,7 +722,8 @@ function JoltyPage(p: PageInfo) {
         Jolty checks the NP Light code on GitHub every few hours, so each new build session joins
         this list by itself, and Tony's public posts here join it too. When the list is empty, Jolty
         writes from a Nexus article about something Needpedia could be used to do. People can send
-        Jolty a message, and it answers.
+        Jolty a message or comment on its posts, and it answers. Jolty is everyone's friend (anyone
+        can unfriend it), so its posts show in their feeds.
       </p>
       <ul class="jolty-list">
         {p.next.map((i) => (
@@ -616,6 +747,7 @@ function JoltyPage(p: PageInfo) {
           </li>
         ))}
       </ul>
+      <script src={`/browser/busy-form.js?v=${STAMP}`} defer></script>
       <h2>Jolty's picture</h2>
       <form method="post" action="/posts/jolty/picture" enctype="multipart/form-data">
         <input type="file" name="picture" accept="image/png,image/jpeg" />
@@ -628,11 +760,26 @@ function JoltyPage(p: PageInfo) {
 export function mountJolty(router: Hono, kit: Kit, make: JoltyMaker): void {
   kit.every(10 * 60 * 1000, () => daily(kit, make));
 
+  kit.every(60 * 60 * 1000, () => befriendEveryone(kit));
+  kit.events.on("accounts.signed-up", async () => {
+    void befriendEveryone(kit).catch((e: unknown) =>
+      console.log(`Jolty: ${String(e).slice(0, 200)}`),
+    );
+  });
+  kit.events.on("posts.commented", async (event) => {
+    const postId = event.ref?.id ?? "";
+    const personId = event.actor.personId ?? "";
+    if (postId === "" || personId === "" || personId === (await madeJolty(kit))) return;
+    void answerComment(kit, postId, personId).catch((e: unknown) =>
+      console.log(`Jolty: ${String(e).slice(0, 200)}`),
+    );
+  });
+
   kit.events.on("messages.sent", async (event) => {
     const id = event.data["conversationId"];
     if (typeof id !== "string") return;
-    const jolty = await joltyId(kit);
-    if (event.actor.personId === jolty) return;
+    const jolty = await madeJolty(kit);
+    if (jolty === null || event.actor.personId === jolty) return;
     void answer(kit, id).catch((e: unknown) => console.log(`Jolty: ${String(e).slice(0, 200)}`));
   });
 

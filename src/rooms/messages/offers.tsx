@@ -7,7 +7,7 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Hidden, Icon, Modal } from "../../theme/offers.tsx";
+import { Hidden, Icon, Modal, STAMP } from "../../theme/offers.tsx";
 import {
   canInvite,
   everyone,
@@ -83,6 +83,21 @@ export async function lastMessages(
     order by at desc, id desc limit ${count}
   `;
   return rows.reverse().map((r) => ({ id: r.id, personId: r.person_id, body: r.body, at: r.at }));
+}
+
+// Makes two people friends, as an accepted request does, unless they already are (Jolty
+// befriends everyone once, LNP50d).
+export async function makeFriends(db: Database, personId: string, friendId: string): Promise<void> {
+  const have = await db.sql`
+    select 1 from messages_friends
+    where (person_id = ${personId} and friend_id = ${friendId})
+      or (person_id = ${friendId} and friend_id = ${personId})
+  `;
+  if (have.length > 0) return;
+  await db.sql`
+    insert into messages_friends (person_id, friend_id) values (${personId}, ${friendId})
+    on conflict do nothing
+  `;
 }
 
 // Sends a message as an account with no sign-in (Jolty's answer, LNP50), the way Send does.
@@ -567,7 +582,12 @@ async function conversationsPage(c: Context, kit: Kit, actor: Actor, openId: str
               <div class="selected-user">
                 To: <span class="name">{open.other}</span>
               </div>
-              <ul class="chat-box" id="chat-box">
+              <ul
+                class="chat-box"
+                id="chat-box"
+                data-conversation={open.id}
+                data-count={String(items.length)}
+              >
                 {items.map((it) => (
                   <Message item={it} mine={it.personId === me} />
                 ))}
@@ -580,11 +600,14 @@ async function conversationsPage(c: Context, kit: Kit, actor: Actor, openId: str
                   cols={10}
                   placeholder="Write your reply here..."
                   aria-label="Write your reply here..."
+                  data-send-box=""
                 ></textarea>
                 <button class="button button-main small" type="submit">
                   Send
                 </button>
               </form>
+              <script src={`/browser/send-box.js?v=${STAMP}`} defer></script>
+              <script src={`/browser/chat-live.js?v=${STAMP}`} defer></script>
             </div>
           )}
         </div>
@@ -766,6 +789,23 @@ export const room: Room = {
       const members = await membersOf(kit.db, id);
       if (!allowed(actor, "messages.read", { ownerId: "", members })) return c.notFound();
       return conversationsPage(c, kit, actor, id);
+    });
+
+    // How many messages a conversation has, asked every few seconds by an open conversation
+    // page (chat-live.js), so a new answer shows without reloading (LNP50d).
+    router.get("/c/:id/count", async (c) => {
+      const actor = await actorOf(kit.db, c);
+      if (actor.personId === null) return c.json({ n: -1 }, 403);
+      const id = c.req.param("id");
+      if (!isId(id)) return c.notFound();
+      const members = await membersOf(kit.db, id);
+      if (!allowed(actor, "messages.read", { ownerId: "", members })) return c.notFound();
+      const rows = await kit.db.sql<{ n: number }[]>`
+        select count(*)::int as n from messages_items
+        where conversation_id = ${id}
+          and person_id not in (select blocked_id from messages_blocks where person_id = ${actor.personId})
+      `;
+      return c.json({ n: rows[0]?.n ?? 0 });
     });
 
     // Message: opens the conversation with this person, starting one if there is none.
