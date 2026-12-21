@@ -20,8 +20,14 @@ wiki posts do."
   editing turned off, its address on NP Light in federated_url. Social posts don't go.
 - On the old site, posts_controller's set_post also finds a post by that address, so
   o.needpedia.org/posts/l2 opens NP Light's post l2 there.
-- On NP Light, a post from another instance has "Edit on o.needpedia.org" where Edit was, and
-  editing it here is refused, so no edit is lost when the old site's next change arrives.
+- On NP Light, a post from another instance has a "See on Needpedia Original" button (another
+  instance: its address) for everyone, where Edit was, and editing it here is refused, so no
+  edit is lost when that instance's next change arrives. Tony (LNP52): "Should say "See on
+  Needpedia Original", for all this NP instance knows that post on Needpedia original could
+  belong to anyone." and "I want most people to see they can view the post on its host server."
+  A layer made here on such a post is still edited here.
+- On the old site, a post kept from NP Light has its own old-site number too (l2 is 687 there):
+  links inside the old site use that number, and /posts/l2 opens the same post.
 - Each side leaves out what came from the other (np-old-bridge skips federated posts and their
   comments; NP Light's own-wiki lists only posts whose home is NP Light), so nothing loops.
 - People: a writer with an old-site account (the same uuid) shows under it on both sites. A

@@ -1,6 +1,6 @@
 // The old site's return trip (LNP52): a post that lives on the old site is edited only there
-// (its Edit button goes there), and the old server's second program, with the bridge's key,
-// reads this copy's own wiki posts and the words of one post to send home.
+// (a See on Needpedia Original button takes people there), and the old server's second
+// program, with the bridge's key, reads this copy's own wiki posts and one post's words.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -77,8 +77,9 @@ test("old-site posts are edited there, and this copy's wiki posts go back", asyn
     const page = await (
       await fetch(`${base}/posts/9001`, { headers: { cookie: cookie(ada) } })
     ).text();
-    assert.match(page, /\/posts\/9001\/edit"/);
-    assert.match(page, /Edit on o\.needpedia\.org/);
+    assert.match(page, /o\.needpedia\.org\/posts\/9001"/);
+    assert.match(page, /See on Needpedia Original/);
+    assert.match(await (await fetch(`${base}/posts/9001`)).text(), /See on Needpedia Original/);
     const edit = await fetch(`${base}/posts/9001/edit`, {
       redirect: "manual",
       headers: { cookie: cookie(ada) },

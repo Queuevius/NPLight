@@ -9,7 +9,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
-import { MAPS } from "../../core/adapters/offers.ts";
+import { MAPS, OLD_SITE } from "../../core/adapters/offers.ts";
 import { MAX_POST_TEXT } from "../../core/door-in/offers.ts";
 import {
   BlockedWord,
@@ -652,10 +652,13 @@ async function setPeople(db: Database, postId: string, role: string, ids: string
 }
 
 // What this person may do to a post's words.
-// A post that lives on another Needpedia instance is edited only there (LNP52), so no edit is
-// lost when that instance's next change arrives.
-function editRight(actor: Actor, post: Post, editors: string[], home: string): boolean {
-  if (post.home !== home) return false;
+// What people call another Needpedia instance: the old site by its name, any other by its
+// address (LNP52).
+function homeName(home: string): string {
+  return home === OLD_SITE ? "Needpedia Original" : new URL(home).host;
+}
+
+function editRight(actor: Actor, post: Post, editors: string[]): boolean {
   if (post.editingOff) return allowed(actor, "posts.admin-edit");
   if (post.type === "have" || post.type === "want" || post.type === "social")
     return allowed(actor, "posts.edit-own", { ownerId: post.ownerId, members: [] });
@@ -4730,7 +4733,8 @@ export const room: Room = {
       const myGroups = actor.personId === null ? [] : await groupsOf(kit.db, actor.personId);
       const groupKind = isLayer && (post.layerKind ?? "").startsWith("group-");
       const inGroup = myGroups.some((g) => `group-${g.id}` === post.layerKind);
-      const canEdit = editRight(actor, main, people.edit, kit.home) && (!groupKind || inGroup);
+      const canEdit =
+        post.home === kit.home && editRight(actor, main, people.edit) && (!groupKind || inGroup);
       const canWrite = allowed(actor, "posts.create");
       const signedIn = actor.personId !== null;
       const trail = await trailOf(kit.db, main);
@@ -4846,7 +4850,15 @@ export const room: Room = {
                         <Icon name="idea-old" label="Ideas" />
                       </a>
                     )}
-                    {!signedIn ? null : isLayer ? (
+                    {post.home !== kit.home ? (
+                      <a
+                        class="button button-main small"
+                        href={`${post.home}/posts/${post.number}`}
+                        title="This post lives on another Needpedia instance"
+                      >
+                        See on {homeName(post.home)}
+                      </a>
+                    ) : !signedIn ? null : isLayer ? (
                       post.editingOff ? (
                         <span
                           class="button button-main small disabled"
@@ -4859,14 +4871,6 @@ export const room: Room = {
                           Edit
                         </a>
                       ) : null
-                    ) : main.home !== kit.home ? (
-                      <a
-                        class="button button-main small"
-                        href={`${main.home}/posts/${main.number}/edit`}
-                        title="This post lives on another Needpedia instance and is edited there"
-                      >
-                        Edit on {new URL(main.home).host}
-                      </a>
                     ) : main.editingOff ? (
                       <span
                         class="button button-main small disabled"
@@ -5033,15 +5037,15 @@ export const room: Room = {
                     <Icon name="lightbulb" label="Problems" size="big" />
                   </a>
                 ) : null}
-                {!signedIn ? null : main.home !== kit.home ? (
+                {post.home !== kit.home ? (
                   <a
                     class="button button-main small"
-                    href={`${main.home}/posts/${main.number}/edit`}
-                    title="This post lives on another Needpedia instance and is edited there"
+                    href={`${post.home}/posts/${post.number}`}
+                    title="This post lives on another Needpedia instance"
                   >
-                    Edit on {new URL(main.home).host}
+                    See on {homeName(post.home)}
                   </a>
-                ) : main.editingOff ? (
+                ) : !signedIn ? null : main.editingOff ? (
                   <span
                     class="button button-main small disabled"
                     title="Editing disabled by Admins"
@@ -5099,7 +5103,7 @@ export const room: Room = {
             ) : null}
             {post.home === kit.home ? null : (
               <p class="group-label">
-                From <a href={`${post.home}/posts/${post.number}`}>{new URL(post.home).host}</a>,
+                From <a href={`${post.home}/posts/${post.number}`}>{homeName(post.home)}</a>,
                 another Needpedia instance. Changes made there show up here.
               </p>
             )}
@@ -5434,7 +5438,9 @@ export const room: Room = {
       const main = post.type === "layer" ? await postById(kit.db, post.parentId ?? "") : post;
       if (main === null) return null;
       const people = await peopleOf(kit.db, main.id);
-      const ok = editRight(actor, main, people.edit, kit.home);
+      // A post that lives on another Needpedia instance is edited only there (LNP52), so no
+      // edit is lost when that instance's next change arrives.
+      const ok = post.home === kit.home && editRight(actor, main, people.edit);
       const owner = allowed(actor, "posts.choose-people", { ownerId: post.ownerId, members: [] });
       const values: FormValues = {
         title: post.title,

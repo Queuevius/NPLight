@@ -60,7 +60,7 @@ test("the old site's posts come through the bridge", async () => {
     // Shown here with its old number, marked as from the other instance.
     let page = await (await fetch(`${base}/posts/9001`)).text();
     assert.match(page, /Clean water/);
-    assert.match(page, /o\.needpedia\.org<\/a>, another/);
+    assert.match(page, /Needpedia Original<\/a>, another/);
     assert.match(page, /Count me in/);
     assert.match(await (await fetch(`${base}/posts/9002`)).text(), /Dry wells/);
     assert.doesNotMatch(await (await fetch(`${base}/posts/9003`)).text(), /Private plan/);
