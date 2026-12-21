@@ -28,8 +28,22 @@ wiki posts do."
   A layer made here on such a post is still edited here.
 - On the old site, a post kept from NP Light has its own old-site number too (l2 is 687 there):
   links inside the old site use that number, and /posts/l2 opens the same post.
-- Each side leaves out what came from the other (np-old-bridge skips federated posts and their
-  comments; NP Light's own-wiki lists only posts whose home is NP Light), so nothing loops.
+- Comments (LNP53), both ways. np-old-bridge-back also asks NP Light (GET /bridge/own-comments)
+  for comments made on NP Light on the posts the old site keeps (its own posts and NP Light's
+  wiki posts) and keeps each as an old-site comment, under the right comment when it is a
+  reply; an edit there changes it, a delete there marks it deleted (status 1). The table
+  np_bridge_comments on the old site links each one to its NP Light ID. np-old-bridge sends the
+  old site's comments on NP Light's posts too, with the post's NP Light address (post_url), and
+  the NP Light ID of the comment answered (parent_lnp).
+- Each side leaves out what came from the other (np-old-bridge skips federated posts and the
+  comments in np_bridge_comments; NP Light's own-wiki lists only posts whose home is NP Light,
+  and own-comments only comments made there: posts_comments.from_far is null), so nothing
+  loops. np-old-bridge-back also skips any comment whose NP Light ID is one the bridge gave an
+  old-site comment (the same hash as oldSiteId), so even a comment missed by the mark is never
+  kept twice.
+- Comments in a group's space, held by a group's mod aid, or on posts no longer shown never
+  go; one that becomes so is marked deleted there. Neither side's notices or emails fire for
+  comments the programs keep (they write to the database directly).
 - People: a writer with an old-site account (the same uuid) shows under it on both sites. A
   writer only on NP Light gets a stand-in on the old site that can't sign in
   (lnp-ID@users.needpedia.org.invalid).
@@ -41,10 +55,19 @@ wiki posts do."
 - Tony's edits made on NP Light to old-site posts 685 and 686 were sent home once with
   `np-old-bridge-back --send-home 685 686` (the old words stay in the old site's history).
 
+## Fixed and added in LNP53
+
+- Comments cross both ways (above). Tony's comments made on NP Light on old-site posts before
+  LNP53 went to the old site on the first run.
+- A comment deleted on the old site (status 1, not only marked inappropriate) is now gone from
+  NP Light too; before, it stayed. The first run after LNP53 sent every old-site comment again
+  (its mark was reset) so the ones deleted earlier went too.
+
 ## Not done yet
 
-- Comments made on NP Light on old-site posts, and comments on the old site on NP Light's
-  posts, stay where they were made.
+- A comment the old site keeps from NP Light and then hides (an admin marks it inappropriate)
+  stays on NP Light: a comment is changed only on the instance it was made on.
+- People don't hear of a comment made on the other site (no notice, no email).
 - The set_post line lives in the old server's current release: the next deploy of the old
   site's code (Queuevius/Needpedia) needs it too.
 - Post numbers agreed across instances, and leaving a network: see post-numbers.md.
@@ -58,7 +81,8 @@ wiki posts do."
 # reads; it changes nothing on the old site) and sends them to NP Light, which shows them as
 # the old site's posts and shares them with the fediverse. Private posts send only their
 # number and "private" (no words); group posts, messages, emails and passwords are never read.
-# Posts that came from NP Light (federated) and their comments are not sent back (LNP52).
+# Posts that came from NP Light (federated) are not sent back (LNP52); comments on them are,
+# with the post's NP Light address, unless they came from NP Light (LNP53).
 # Installed by lnp23bridge.sh. Key: /etc/np-old-bridge.key. Marks: /var/lib/np-old-bridge/.
 import fcntl, json, os, subprocess, sys, urllib.request
 
@@ -94,16 +118,23 @@ select coalesce(json_agg(t order by t.changed), '[]'), max(t.changed) from (
   where greatest(p.updated_at, coalesce(p.deleted_at, p.updated_at)) > '%MARK%'::timestamp
   order by greatest(p.updated_at, coalesce(p.deleted_at, p.updated_at)) limit {BATCH}
 ) t"""
+# Comments on NP Light's posts kept here go too, with that post's NP Light address (LNP53);
+# comments that came from NP Light (np_bridge_comments) never go back. A comment deleted here
+# (status 1) or marked inappropriate goes as gone.
 COMMENTS = f"""
 select coalesce(json_agg(t order by t.changed), '[]'), max(t.changed) from (
   select c.id, c.commentable_id as post_id, c.parent_id, c.body,
+    case when coalesce(p.federated, false) then p.federated_url end as post_url,
+    b.lnp_id as parent_lnp,
     to_char(c.created_at, {STAMP}) as created_at,
-    coalesce(c.inappropriate, false) as gone,
+    (coalesce(c.inappropriate, false) or coalesce(c.status, 0) = 1) as gone,
     to_char(c.updated_at, 'YYYY-MM-DD HH24:MI:SS.US') as changed,
     {PERSON} as "user"
   from comments c join users u on u.id = c.user_id join posts p on p.id = c.commentable_id
+  left join np_bridge_comments b on b.comment_id = c.parent_id
   where c.commentable_type = 'Post' and c.group_id is null and p.group_id is null
-    and not coalesce(p.private, false) and not coalesce(p.federated, false) and c.updated_at > '%MARK%'::timestamp
+    and not coalesce(p.private, false) and c.updated_at > '%MARK%'::timestamp
+    and not exists (select 1 from np_bridge_comments m where m.comment_id = c.id)
   order by c.updated_at limit {BATCH}
 ) t"""
 
@@ -132,6 +163,10 @@ def send(posts, comments):
     return json.load(urllib.request.urlopen(r, timeout=60))
 
 
+# The table linking NP Light's comments kept here to their IDs there (LNP53), made once.
+subprocess.run(["/sbin/runuser", "-u", "postgres", "--", "psql", "needpedia_production", "-qAtX",
+                "-c", "create table if not exists np_bridge_comments (lnp_id text primary key, "
+                "comment_id bigint not null unique)"], capture_output=True, check=True)
 total = {"new": 0, "changed": 0, "comments": 0, "shared": 0}
 for _ in range(5):
     posts, p_upto = ask(POSTS, mark("posts-mark"))
@@ -165,12 +200,15 @@ print("bridge: %(new)d new, %(changed)d changed posts, %(comments)d comments, sh
 # as a post with editing turned off (it is edited on NP Light), linked to its NP Light address,
 # so o.needpedia.org/posts/l2 opens it. The writer is their own old account when they have one
 # (the same uuid), otherwise a stand-in account that cannot sign in. A post no longer shown on
-# NP Light is hidden here. Social posts never come.
+# NP Light is hidden here. Social posts never come. Then (LNP53) comments made on NP Light on
+# those posts and on the old site's own posts: each kept here as a comment (np_bridge_comments
+# links it to its NP Light ID), changed when it changes there, deleted when it is deleted there.
+# Comments that came from here are never kept twice.
 #   np-old-bridge-back                     the each-minute run
 #   np-old-bridge-back --send-home 685 686 once: NP Light's words for those old-site posts become
 #                                          their newest version here (the old ones stay in history)
 # Installed by lnp52-old-site.sh. Key: /etc/np-old-bridge.key. Marks: /var/lib/np-old-bridge/.
-import fcntl, json, os, re, secrets, subprocess, sys, urllib.parse, urllib.request
+import fcntl, hashlib, json, os, re, secrets, subprocess, sys, urllib.parse, urllib.request
 
 NP = "https://needpedia.org"
 OLD = "https://o.needpedia.org"
@@ -306,6 +344,96 @@ end $do$;""" % (who, lit(w["html"]), int(number), lit(w["title"]), int(number), 
     print("sent home: post", number, "(" + w["title"] + ")")
 
 
+ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz"
+
+
+def bridge_id(kind, n):
+    # The ID NP Light gives an old-site record (its oldSiteId): the same hash, the same letters.
+    h = hashlib.sha256(("needpedia-old:%s:%s" % (kind, n)).encode()).digest()
+    return "".join(ALPHABET[b & 31] for b in h[:26])
+
+
+def our_comments():
+    # NP Light IDs of the comments made here, so one sent here earlier is never kept twice.
+    ids = run_sql("select id from comments").split()
+    return {bridge_id("comment", i): int(i) for i in ids if i.isdigit()}
+
+
+def keep_comment(k, ours):
+    if k["id"] in ours:
+        return False
+    number = str(k.get("postNumber") or "")
+    if k.get("postHome") == OLD:
+        if not number.isdigit():
+            return False
+        post = "v_post := %d;" % int(number)
+    else:
+        post = "select id into v_post from posts where federated_url = %s;" % lit(NP + "/posts/" + number)
+    pid = k.get("parentId")
+    if pid and pid in ours:
+        parent = "v_parent := %d;" % ours[pid]
+    elif pid:
+        parent = "select comment_id into v_parent from np_bridge_comments where lnp_id = %s;" % lit(pid)
+    else:
+        parent = "v_parent := null;"
+    shown = "true" if k.get("shown") else "false"
+    run_sql("""do $do$
+declare v_user bigint; v_post bigint; v_parent bigint; v_id bigint;
+begin
+%s
+if v_post is null or not exists (select 1 from posts where id = v_post) then return; end if;
+%s
+select comment_id into v_id from np_bridge_comments where lnp_id = %s;
+if v_id is null then
+  if not %s then return; end if;
+%s
+  insert into comments (user_id, commentable_id, commentable_type, body, parent_id, status,
+    inappropriate, created_at, updated_at)
+  values (v_user, v_post, 'Post', %s, v_parent, 0, false, %s::timestamptz, now())
+  returning id into v_id;
+  insert into np_bridge_comments (lnp_id, comment_id) values (%s, v_id);
+elsif %s then
+  update comments set body = %s, status = 0, updated_at = now() where id = v_id;
+else
+  update comments set status = 1, updated_at = now() where id = v_id;
+end if;
+end $do$;""" % (post, parent, lit(k["id"]), shown, person_sql(k.get("person", {})),
+                lit(k.get("text", "")), lit(k["createdAt"]), lit(k["id"]), shown,
+                lit(k.get("text", ""))))
+    return True
+
+
+def comments_back():
+    run_sql("create table if not exists np_bridge_comments (lnp_id text primary key, "
+            "comment_id bigint not null unique)")
+    mark_file = os.path.join(DIR, "back-comments-mark")
+    try:
+        since = open(mark_file).read().strip()
+    except OSError:
+        since = ""
+    kept = failed = 0
+    ours = None
+    for _ in range(5):
+        res = get("/bridge/own-comments?since=" + urllib.parse.quote(since))
+        got = res.get("comments", [])
+        if not got:
+            break
+        if ours is None:
+            ours = our_comments()
+        for k in got:
+            try:
+                if keep_comment(k, ours):
+                    kept += 1
+            except Exception as e:
+                failed += 1
+                print("comment", k.get("id"), "not kept:", e)
+        since = max(k["updatedAt"] for k in got)
+        open(mark_file, "w").write(since)
+        if len(got) < 500:
+            break
+    return kept, failed
+
+
 if sys.argv[1:2] == ["--send-home"]:
     for n in sys.argv[2:]:
         send_home(n)
@@ -333,7 +461,9 @@ for _ in range(5):
     open(mark_file, "w").write(since)
     if len(posts) < 500:
         break
-print("bridge back: %d posts kept, %d not" % (kept, failed))
+c_kept, c_failed = comments_back()
+print("bridge back: %d posts kept, %d not; %d comments kept, %d not" % (kept, failed, c_kept,
+                                                                        c_failed))
 ```
 
 ## The old site's set_post (app/controllers/posts_controller.rb)

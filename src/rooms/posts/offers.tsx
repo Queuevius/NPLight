@@ -7,7 +7,7 @@ import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { isId, makeRef, newId } from "../../core/ids/offers.ts";
+import { isId, makeRef, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
 import { MAPS, OLD_SITE } from "../../core/adapters/offers.ts";
 import { MAX_POST_TEXT } from "../../core/door-in/offers.ts";
@@ -3264,7 +3264,8 @@ export async function keepFarPost(db: Database, p: FarPost): Promise<"new" | "ch
   return "changed";
 }
 
-// A comment on a post from another instance. Gone comments are removed.
+// A comment made on another instance (FROM, its address), on that instance's post or on one of
+// this copy's. Gone comments are removed. It is marked, so it never goes back (LNP53).
 export async function keepFarComment(
   db: Database,
   c: {
@@ -3275,6 +3276,7 @@ export async function keepFarComment(
     text: string;
     at: Date;
     gone: boolean;
+    from: string;
   },
 ): Promise<boolean> {
   if (c.gone) {
@@ -3283,12 +3285,115 @@ export async function keepFarComment(
   }
   const post = await db.sql`select 1 from posts_posts where id = ${c.postId}`;
   if (post.length === 0) return false;
+  const parent =
+    c.parentId === null
+      ? null
+      : ((
+          await db.sql<{ id: string }[]>`
+            select id from posts_comments where id = ${c.parentId} and post_id = ${c.postId}`
+        )[0]?.id ?? null);
   await db.sql`
-    insert into posts_comments (id, post_id, person_id, body, at, parent_id)
-    values (${c.id}, ${c.postId}, ${c.personId}, ${c.text.slice(0, 20000)}, ${c.at}, ${c.parentId})
+    insert into posts_comments (id, post_id, person_id, body, at, parent_id, from_far)
+    values (${c.id}, ${c.postId}, ${c.personId}, ${c.text.slice(0, 20000)}, ${c.at}, ${parent},
+      ${c.from})
     on conflict (id) do nothing`;
-  await db.sql`update posts_comments set body = ${c.text.slice(0, 20000)} where id = ${c.id}`;
+  await db.sql`
+    update posts_comments set body = ${c.text.slice(0, 20000)}, from_far = ${c.from},
+      deleted_at = null
+    where id = ${c.id}`;
   return true;
+}
+
+// Marks the comments the old site sent before comments were marked (LNP53): they carry the
+// IDs the bridge gives them (oldSiteId), which are worked out for old numbers 1 to MOST. Only
+// comments on posts with old numbers are looked at. Gives how many it marked.
+export async function markOldComments(db: Database, most: number): Promise<number> {
+  const rows = await db.sql<{ id: string; home: string }[]>`
+    select c.id, p.home from posts_comments c join posts_posts p on p.id = c.post_id
+    where p.old_number is not null and c.from_far is null`;
+  if (rows.length === 0) return 0;
+  const made = new Set<string>();
+  for (let n = 1; n <= most; n += 1) made.add(oldSiteId("comment", n));
+  let marked = 0;
+  for (const r of rows) {
+    if (!made.has(r.id)) continue;
+    await db.sql`update posts_comments set from_far = ${r.home} where id = ${r.id}`;
+    marked += 1;
+  }
+  return marked;
+}
+
+// The ID here of the post with NUMBER, or null.
+export async function postIdByNumber(db: Database, number: string): Promise<string | null> {
+  const rows = await db.sql<{ id: string }[]>`
+    select id from posts_posts where number = ${number} and purged_at is null`;
+  return rows[0]?.id ?? null;
+}
+
+export type CommentOut = {
+  id: string;
+  postNumber: string;
+  postHome: string;
+  parentId: string | null;
+  text: string;
+  personId: string;
+  shown: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// Comments made here changed after SINCE, oldest change first, at most LIMIT, on the posts
+// another instance keeps (LNP53): that instance's own posts (OTHER) and this copy's wiki posts.
+// Deleted ones, ones in a group's space or held, and ones on posts no longer shown come with
+// shown false, so the other site hides them. Ones made elsewhere never come.
+export async function ownComments(
+  db: Database,
+  home: string,
+  other: string,
+  since: string,
+  limit: number,
+): Promise<CommentOut[]> {
+  const from = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/.test(since)
+    ? since
+    : "1970-01-01T00:00:00.000000Z";
+  type Out = {
+    id: string;
+    number: string;
+    post_home: string;
+    parent_id: string | null;
+    body: string;
+    person_id: string;
+    shown: boolean;
+    at: Date;
+    changed: string;
+  };
+  const rows = await db.sql<Out[]>`
+    select c.id, p.number, p.home as post_home, c.parent_id, c.body, c.person_id, c.at,
+      (c.deleted_at is null and c.group_id is null and c.aid = '' and ${sharedPublicly(db)}
+        and (c.parent_id is null or exists (select 1 from posts_comments t
+          where t.id = c.parent_id and t.deleted_at is null and t.group_id is null)))
+        as shown,
+      to_char(greatest(c.at, coalesce(c.edited_at, c.at), coalesce(c.deleted_at, c.at))
+        at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as changed
+    from posts_comments c join posts_posts p on p.id = c.post_id
+    where c.from_far is null and p.number is not null
+      and ((p.home = ${other} and p.number ~ '^[0-9]+$')
+        or (p.home = ${home} and p.post_type in ('subject', 'problem', 'idea', 'layer')))
+      and to_char(greatest(c.at, coalesce(c.edited_at, c.at), coalesce(c.deleted_at, c.at))
+        at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') > ${from}
+    order by greatest(c.at, coalesce(c.edited_at, c.at), coalesce(c.deleted_at, c.at))
+    limit ${limit}`;
+  return rows.map((r) => ({
+    id: r.id,
+    postNumber: r.number,
+    postHome: r.post_home,
+    parentId: r.parent_id,
+    text: r.shown ? r.body : "",
+    personId: r.person_id,
+    shown: r.shown,
+    createdAt: r.at.toISOString(),
+    updatedAt: r.changed,
+  }));
 }
 
 // Posts copied from another instance before the bridge existed (they have its old numbers):

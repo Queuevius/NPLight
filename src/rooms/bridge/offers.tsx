@@ -15,7 +15,10 @@ import {
   keepFarComment,
   keepFarPost,
   markFarHome,
+  markOldComments,
+  ownComments,
   ownWiki,
+  postIdByNumber,
   postWords,
   typeFromOld,
   type PostType,
@@ -105,10 +108,14 @@ type OldPost = {
   updated_at: string;
   user: OldPerson;
 };
+// A comment on one of this copy's posts kept there has POST_URL (that post's address here) and,
+// when it answers a comment made here, PARENT_LNP (that comment's ID here).
 type OldComment = {
   id: number;
   post_id: number;
+  post_url?: string | null;
   parent_id?: number | null;
+  parent_lnp?: string | null;
   body?: string | null;
   created_at: string;
   gone?: boolean | null;
@@ -211,21 +218,31 @@ export async function takeReport(
     0,
     MOST,
   ) as OldComment[];
+  const mine = `${home}/posts/`;
   for (const c of comments) {
     const n = oldId(c.id);
-    const post = oldId(c.post_id);
-    if (n === null || post === null) continue;
+    if (n === null) continue;
+    const url = typeof c.post_url === "string" ? c.post_url : "";
+    const oldPost = oldId(c.post_id);
+    const post = url.startsWith(mine)
+      ? await postIdByNumber(db, url.slice(mine.length))
+      : oldPost === null
+        ? null
+        : oldSiteId("post", oldPost);
+    if (post === null) continue;
     const by = await personOf(db, c.user ?? { id: 0 });
     if (by === null) continue;
     const parent = oldId(c.parent_id);
+    const lnp = typeof c.parent_lnp === "string" && c.parent_lnp !== "" ? c.parent_lnp : null;
     const kept = await keepFarComment(db, {
       id: oldSiteId("comment", n),
-      postId: oldSiteId("post", post),
+      postId: post,
       personId: by,
-      parentId: parent === null ? null : oldSiteId("comment", parent),
+      parentId: lnp ?? (parent === null ? null : oldSiteId("comment", parent)),
       text: String(c.body ?? ""),
       at: when(c.created_at),
       gone: c.gone === true,
+      from: OLD_HOME,
     });
     if (kept) out.comments += 1;
   }
@@ -233,11 +250,21 @@ export async function takeReport(
   return out;
 }
 
+// Old-site comments that came before comments were marked get their mark once (LNP53), before
+// this copy's own comments are first given out.
+export const OLD_COMMENTS_UP_TO = 100000;
+async function commentsMarked(db: Database): Promise<void> {
+  if ((await stateOf(db, "comments-marked")) === "1") return;
+  await markOldComments(db, OLD_COMMENTS_UP_TO);
+  await setState(db, "comments-marked", "1");
+}
+
 export const room: Room = {
   key: "bridge",
   mount(router, kit) {
     kit.every(60000, async () => {
       await bridgeKey(kit.db);
+      await commentsMarked(kit.db);
     });
     // The old server's program reports here: a JSON body with its key, posts and comments.
     router.post("/old-site", async (c) => {
@@ -272,6 +299,22 @@ export const room: Room = {
         out.push({ ...p, owner: { id: p.ownerId, ...who } });
       }
       return c.json({ ok: true, home: kit.home, posts: out });
+    });
+    // Comments made here on the posts the old site keeps (LNP53), changed since a time, for
+    // the second program to keep there. Ones that came from the old site never go back.
+    router.get("/own-comments", async (c) => {
+      if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      await commentsMarked(kit.db);
+      const since = c.req.query("since") ?? "";
+      const list = await ownComments(kit.db, kit.home, OLD_HOME, since, MOST);
+      const people = new Map<string, { name: string; uuid: string | null }>();
+      const out = [];
+      for (const k of list) {
+        const who = people.get(k.personId) ?? (await personForElsewhere(kit.db, k.personId));
+        people.set(k.personId, who);
+        out.push({ ...k, person: { id: k.personId, ...who } });
+      }
+      return c.json({ ok: true, home: kit.home, comments: out });
     });
     router.get("/post-words", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
