@@ -48,12 +48,43 @@ export type Place = { platform: Platform; name: string; night: boolean };
 // of the new post on the platform when there is one.
 export type Sent = { ok: boolean; note: string; link: string };
 
+// A picture from the post, sent with the first piece (LNP49). Tony (LNP48): "Can all these
+// cross platform things handle images too?"
+export type Picture = { bytes: Uint8Array; type: string };
+
+// The most pictures one post may carry, and the biggest picture each platform takes (Bluesky
+// refuses pictures over about 1 MB; the post form shrinks big ones before they are sent).
+export const MOST_PICTURES = 4;
+const BIGGEST: Record<Platform, number> = {
+  mastodon: 16 * 1024 * 1024,
+  bluesky: 1000000,
+  facebook: 10 * 1024 * 1024,
+  instagram: 8 * 1024 * 1024,
+  linkedin: 10 * 1024 * 1024,
+};
+
+// The pictures a platform takes (up to four, none too big), and a note when some were left out.
+export function picturesFor(
+  platform: Platform,
+  pictures: Picture[],
+): { use: Picture[]; note: string } {
+  const fits = pictures.filter((p) => p.bytes.length <= BIGGEST[platform]);
+  const use = fits.slice(0, MOST_PICTURES);
+  const big = pictures.length - fits.length;
+  const note =
+    big === 0
+      ? ""
+      : `${big} picture${big === 1 ? " was" : "s were"} too big for ${PLATFORM_NAMES[platform]}`;
+  return { use, note };
+}
+
 export interface Social {
   places: Place[];
   // The key the night program on Tony's computer sends; empty when there is none.
   nightKey: string;
-  // Posts the pieces (one post, or a thread) on a platform posted from here.
-  send(platform: Platform, pieces: string[]): Promise<Sent>;
+  // Posts the pieces (one post, or a thread) on a platform posted from here, the pictures with
+  // the first piece.
+  send(platform: Platform, pieces: string[], pictures: Picture[]): Promise<Sent>;
 }
 
 function isPlatform(s: string): s is Platform {
@@ -141,12 +172,52 @@ export function postAddress(home: string, number: string): string {
 
 const failed = (note: string): Sent => ({ ok: false, note: note.slice(0, 200), link: "" });
 
-async function sendMastodon(m: { host: string; token: string }, pieces: string[]): Promise<Sent> {
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+// Puts one picture on Mastodon; gives back its ID, or a reason it failed. Mastodon may still be
+// working on a picture (202); it is asked again until it is ready, for up to 20 seconds.
+async function mastodonPicture(m: { host: string; token: string }, p: Picture): Promise<string> {
+  const form = new FormData();
+  const name = p.type === "image/png" ? "picture.png" : "picture.jpg";
+  form.set("file", new Blob([new Uint8Array(p.bytes)], { type: p.type }), name);
+  const auth = { authorization: `Bearer ${m.token}` };
+  const res = await fetch(`https://${m.host}/api/v2/media`, {
+    method: "POST",
+    headers: auth,
+    body: form,
+    signal: AbortSignal.timeout(60000),
+  });
+  if (!res.ok) throw new Error(`Mastodon took no picture (${res.status})`);
+  const made = (await res.json()) as { id?: string };
+  const id = made.id ?? "";
+  if (id === "") throw new Error("Mastodon gave no picture ID");
+  if (res.status === 202) {
+    for (let i = 0; i < 20; i++) {
+      await wait(1000);
+      const ready = await fetch(`https://${m.host}/api/v1/media/${id}`, {
+        headers: auth,
+        signal: AbortSignal.timeout(15000),
+      });
+      if (ready.status === 200) return id;
+    }
+    throw new Error("Mastodon was still working on a picture");
+  }
+  return id;
+}
+
+async function sendMastodon(
+  m: { host: string; token: string },
+  pieces: string[],
+  pictures: Picture[],
+): Promise<Sent> {
   let replyTo = "";
   let link = "";
+  const mediaIds: string[] = [];
+  for (const p of pictures) mediaIds.push(await mastodonPicture(m, p));
   for (const piece of pieces) {
     const form = new URLSearchParams({ status: piece, visibility: "public" });
     if (replyTo !== "") form.set("in_reply_to_id", replyTo);
+    else for (const id of mediaIds) form.append("media_ids[]", id);
     const res = await fetch(`https://${m.host}/api/v1/statuses`, {
       method: "POST",
       headers: { authorization: `Bearer ${m.token}` },
@@ -178,7 +249,12 @@ function linkSpots(text: string): object[] {
   return spots;
 }
 
-async function sendBluesky(b: Login, pieces: string[]): Promise<Sent> {
+async function sendBluesky(
+  b: Login,
+  pieces: string[],
+  pictures: Picture[],
+  alt: string,
+): Promise<Sent> {
   const call = async (name: string, body: object, token = ""): Promise<Response> =>
     fetch(`${BLUESKY}/${name}`, {
       method: "POST",
@@ -198,6 +274,20 @@ async function sendBluesky(b: Login, pieces: string[]): Promise<Sent> {
   const token = session.accessJwt ?? "";
   const did = session.did ?? "";
   if (token === "" || did === "") return failed("Bluesky gave no sign-in");
+  // Each picture goes up first; the first post then shows them.
+  const blobs: unknown[] = [];
+  for (const p of pictures) {
+    const up = await fetch(`${BLUESKY}/com.atproto.repo.uploadBlob`, {
+      method: "POST",
+      headers: { "content-type": p.type, authorization: `Bearer ${token}` },
+      body: new Uint8Array(p.bytes),
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!up.ok) return failed(`Bluesky took no picture (${up.status})`);
+    const got = (await up.json()) as { blob?: unknown };
+    if (got.blob === undefined) return failed("Bluesky gave no picture");
+    blobs.push(got.blob);
+  }
   type Ref = { uri: string; cid: string };
   let root: Ref | null = null;
   let parent: Ref | null = null;
@@ -210,6 +300,11 @@ async function sendBluesky(b: Login, pieces: string[]): Promise<Sent> {
     const spots = linkSpots(piece);
     if (spots.length > 0) record["facets"] = spots;
     if (root !== null && parent !== null) record["reply"] = { root, parent };
+    else if (blobs.length > 0)
+      record["embed"] = {
+        $type: "app.bsky.embed.images",
+        images: blobs.map((image) => ({ alt, image })),
+      };
     const res = await call(
       "com.atproto.repo.createRecord",
       { repo: did, collection: "app.bsky.feed.post", record },
@@ -230,15 +325,20 @@ function realSocial(file: string): Social {
   return {
     places: keys.places,
     nightKey: keys.nightKey,
-    async send(platform: Platform, pieces: string[]): Promise<Sent> {
+    async send(platform: Platform, pieces: string[], pictures: Picture[]): Promise<Sent> {
+      const { use, note } = picturesFor(platform, pictures);
+      // Alt text for the pictures: the post's first line (its title).
+      const alt = (pieces[0] ?? "").split("\n")[0]?.slice(0, 300) ?? "";
+      const withNote = (s: Sent): Sent => (s.ok && note !== "" ? { ...s, note } : s);
       try {
         if (platform === "mastodon" && keys.mastodon !== undefined)
-          return await sendMastodon(keys.mastodon, pieces);
+          return withNote(await sendMastodon(keys.mastodon, pieces, use));
         if (platform === "bluesky" && keys.bluesky !== undefined)
-          return await sendBluesky(keys.bluesky, pieces);
+          return withNote(await sendBluesky(keys.bluesky, pieces, use, alt));
         return failed("This copy has no key for that platform");
       } catch (e) {
-        return failed(`Could not reach ${PLATFORM_NAMES[platform]}: ${String(e).slice(0, 100)}`);
+        const why = e instanceof Error ? e.message : String(e);
+        return failed(`Could not reach ${PLATFORM_NAMES[platform]}: ${why.slice(0, 100)}`);
       }
     },
   };
@@ -248,12 +348,13 @@ function realSocial(file: string): Social {
 export const STAND_IN_NIGHT_KEY = "stand-in-night-key-for-tests";
 
 // The stand-in: Mastodon and Bluesky posted from here, Facebook waiting for the night. A
-// piece with the word FAILNOW in it fails, so tests can see a failure.
+// piece with the word FAILNOW in it fails, so tests can see a failure. The link it gives
+// ends with how many pictures went, when any did.
 export function standInSocial(): {
   social: Social;
-  sent: { platform: Platform; pieces: string[] }[];
+  sent: { platform: Platform; pieces: string[]; pictures: number }[];
 } {
-  const sent: { platform: Platform; pieces: string[] }[] = [];
+  const sent: { platform: Platform; pieces: string[]; pictures: number }[] = [];
   const social: Social = {
     places: [
       { platform: "mastodon", name: "Mastodon", night: false },
@@ -261,14 +362,16 @@ export function standInSocial(): {
       { platform: "facebook", name: "Facebook", night: true },
     ],
     nightKey: STAND_IN_NIGHT_KEY,
-    send(platform: Platform, pieces: string[]): Promise<Sent> {
+    send(platform: Platform, pieces: string[], pictures: Picture[]): Promise<Sent> {
       if (pieces.some((p) => p.includes("FAILNOW")))
         return Promise.resolve(failed("Stand-in fail"));
-      sent.push({ platform, pieces });
+      const { use, note } = picturesFor(platform, pictures);
+      sent.push({ platform, pieces, pictures: use.length });
+      const more = use.length === 0 ? "" : `/with-${use.length}-pictures`;
       return Promise.resolve({
         ok: true,
-        note: "",
-        link: `https://stand-in.example/${platform}/${sent.length}`,
+        note,
+        link: `https://stand-in.example/${platform}/${sent.length}${more}`,
       });
     },
   };

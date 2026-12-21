@@ -11,11 +11,13 @@ import { newId } from "../../core/ids/offers.ts";
 import { textOf } from "../../core/post-text/offers.ts";
 import {
   LIMITS,
+  MOST_PICTURES,
   PLATFORM_NAMES,
   PLATFORMS,
   piecesFor,
   postAddress,
   shortPiece,
+  type Picture,
   type Place,
   type Platform,
 } from "../../core/adapters/offers.ts";
@@ -81,6 +83,20 @@ async function shortVersion(kit: Kit, platform: Platform, text: string): Promise
   }
 }
 
+// The post's own pictures (not the ones in its text), the first four, to send with it (LNP49).
+async function picturesToSend(kit: Kit, postId: string): Promise<Picture[]> {
+  const rows = await kit.db.sql<{ file_key: string }[]>`
+    select file_key from posts_pictures where post_id = ${postId} and not in_text
+    order by at limit ${MOST_PICTURES}
+  `;
+  const out: Picture[] = [];
+  for (const r of rows) {
+    const file = await kit.files.get(r.file_key);
+    if (file !== null) out.push({ bytes: new Uint8Array(file.bytes), type: file.type });
+  }
+  return out;
+}
+
 // Puts a just-made post on the platforms picked. Runs after the page has answered, so the
 // person never waits for the platforms; what happened is kept for the post's page.
 export async function shareOut(
@@ -92,6 +108,10 @@ export async function shareOut(
   // Token spots ([[token:ID]]) are Needpedia's own marks; they mean nothing elsewhere.
   const body = textOf(post.body).replace(/\[\[token:[^\]]*\]\]/g, "");
   const text = `${post.title.trim()}\n\n${body}`.trim();
+  const fromHere = platforms.some((p) =>
+    kit.social.places.some((x) => x.platform === p && !x.night),
+  );
+  const pictures = fromHere ? await picturesToSend(kit, post.id) : [];
   for (const platform of platforms) {
     const place = kit.social.places.find((p) => p.platform === platform);
     if (place === undefined) continue;
@@ -106,7 +126,7 @@ export async function shareOut(
       values (${id}, ${post.id}, ${platform}, ${JSON.stringify(pieces)})
     `;
     if (place.night) continue;
-    const sent = await kit.social.send(platform, pieces);
+    const sent = await kit.social.send(platform, pieces, pictures);
     await kit.db.sql`
       update posts_shared_out set state = ${sent.ok ? "sent" : "failed"}, note = ${sent.note},
         link = ${sent.link}, done_at = now()
@@ -155,6 +175,7 @@ export function SharedOutLine(props: { rows: SharedRow[] }) {
           )}
           {r.state === "waiting" ? " (waiting for tonight)" : null}
           {r.state === "failed" ? ` (did not go: ${r.note})` : null}
+          {r.state === "sent" && r.note !== "" ? ` (${r.note})` : null}
         </span>
       ))}
     </p>
@@ -174,6 +195,8 @@ export type NightItem = {
   post: string;
   title: string;
   made: string;
+  // Where the night program gets the post's pictures (with its key), up to four (LNP49).
+  pictures: string[];
 };
 
 export async function waitingForNight(db: Database): Promise<NightItem[]> {
@@ -182,13 +205,14 @@ export async function waitingForNight(db: Database): Promise<NightItem[]> {
       id: string;
       platform: string;
       pieces: string;
+      post_id: string;
       number: string;
       title: string;
       made_at: Date;
       gone: boolean;
     }[]
   >`
-    select s.id, s.platform, s.pieces, coalesce(p.number, '') as number, p.title, s.made_at,
+    select s.id, s.platform, s.pieces, s.post_id, coalesce(p.number, '') as number, p.title, s.made_at,
       (p.deleted_at is not null or p.purged_at is not null or p.private) as gone
     from posts_shared_out s join posts_posts p on p.id = s.post_id
     where s.state = 'waiting' order by s.made_at limit 30
@@ -206,6 +230,10 @@ export async function waitingForNight(db: Database): Promise<NightItem[]> {
     } catch {
       pieces = [];
     }
+    const pictures = await db.sql<{ id: string }[]>`
+      select id from posts_pictures where post_id = ${r.post_id} and not in_text
+      order by at limit ${MOST_PICTURES}
+    `;
     out.push({
       id: r.id,
       platform: r.platform,
@@ -213,9 +241,21 @@ export async function waitingForNight(db: Database): Promise<NightItem[]> {
       post: r.number,
       title: r.title,
       made: r.made_at.toISOString(),
+      pictures: pictures.map((x) => `/posts/night/picture/${x.id}`),
     });
   }
   return out;
+}
+
+// The file of one picture for the night program: only a post's own picture, and only while
+// the post is not private or deleted.
+export async function nightPictureKey(db: Database, pictureId: string): Promise<string | null> {
+  const rows = await db.sql<{ file_key: string }[]>`
+    select x.file_key from posts_pictures x join posts_posts p on p.id = x.post_id
+    where x.id = ${pictureId} and not x.in_text and p.deleted_at is null
+      and p.purged_at is null and not p.private
+  `;
+  return rows[0]?.file_key ?? null;
 }
 
 // Says what happened to one waiting copy; false when it was not waiting (already done).

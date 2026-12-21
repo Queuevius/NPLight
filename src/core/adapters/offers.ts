@@ -1046,11 +1046,13 @@ export const DONATE_LINKS = {
 // Posting a post on social media too (LNP47); the details are in social.ts.
 export {
   LIMITS,
+  MOST_PICTURES,
   PLATFORM_NAMES,
   PLATFORMS,
   piecesFor,
   postAddress,
   shortPiece,
+  type Picture,
   type Place,
   type Platform,
 } from "./social.ts";

@@ -632,6 +632,64 @@ function showParts(form: HTMLFormElement): void {
   show();
 }
 
+// Pictures over about 1 MB are made smaller before they are sent (LNP49): at most 2048 across,
+// as a JPEG, smaller still until they fit. They upload and load faster, and Bluesky (which
+// refuses pictures over 1 MB) takes them. Smaller pictures are sent as they are. If the
+// browser cannot do it, the picture goes as it was.
+const MOST_BYTES = 950000;
+
+async function smaller(f: File): Promise<File> {
+  if (f.size <= MOST_BYTES) return f;
+  try {
+    const pic = await createImageBitmap(f);
+    let side = 2048;
+    for (let i = 0; i < 5; i++) {
+      const scale = Math.min(1, side / Math.max(pic.width, pic.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(pic.width * scale));
+      canvas.height = Math.max(1, Math.round(pic.height * scale));
+      const pen = canvas.getContext("2d");
+      if (pen === null) return f;
+      // Clear parts of a PNG become white, as a JPEG has none.
+      pen.fillStyle = "#fff";
+      pen.fillRect(0, 0, canvas.width, canvas.height);
+      pen.drawImage(pic, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob | null>((done) =>
+        canvas.toBlob(done, "image/jpeg", 0.85),
+      );
+      if (blob !== null && blob.size <= MOST_BYTES) {
+        const name = f.name.replace(/\.[A-Za-z]+$/, "") + ".jpg";
+        return new File([blob], name, { type: "image/jpeg" });
+      }
+      side = Math.round(side * 0.75);
+    }
+  } catch {
+    return f;
+  }
+  return f;
+}
+
+// Shrinks the pictures picked in a form's picture box; a send pressed meanwhile waits for it.
+function shrinkPictures(form: HTMLFormElement, input: HTMLInputElement): void {
+  let busy: Promise<void> | null = null;
+  input.addEventListener("change", () => {
+    const files = Array.from(input.files ?? []);
+    if (!files.some((f) => f.size > MOST_BYTES)) return;
+    busy = Promise.all(files.map(smaller)).then((made) => {
+      const list = new DataTransfer();
+      for (const f of made) list.items.add(f);
+      input.files = list.files;
+      busy = null;
+    });
+  });
+  form.addEventListener("submit", (e) => {
+    if (busy === null) return;
+    e.preventDefault();
+    const by = e.submitter instanceof HTMLElement ? e.submitter : null;
+    void busy.then(() => form.requestSubmit(by));
+  });
+}
+
 for (const area of Array.from(
   document.querySelectorAll<HTMLTextAreaElement>("textarea[data-editor]"),
 )) {
@@ -643,6 +701,8 @@ for (const form of Array.from(document.querySelectorAll<HTMLFormElement>("form.p
     singlePicker(s);
   for (const p of Array.from(form.querySelectorAll<HTMLInputElement>("input[data-people]")))
     peoplePicker(p);
+  for (const f of Array.from(form.querySelectorAll<HTMLInputElement>('input[name="pictures"]')))
+    shrinkPictures(form, f);
   // Cancel goes back to the page before, as the old site's Cancel did.
   for (const a of Array.from(form.querySelectorAll<HTMLAnchorElement>("a[data-back]"))) {
     a.addEventListener("click", (e) => {

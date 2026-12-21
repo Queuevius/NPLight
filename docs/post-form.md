@@ -90,6 +90,10 @@ Needpedia, in any language, should accept the same fields and behave the same wa
 - A post that fits a platform goes whole, then a blank line and the link to the post. Too long:
   on Mastodon and Bluesky a thread of up to 4, marked (1/3), the link in the first; elsewhere a
   short version the quick AI writes (or the text cut to fit when there is no AI).
+- Pictures (LNP49): the post's own pictures (not the ones in its text), the first 4, go with
+  the first piece. Bluesky takes pictures up to 1 MB; bigger ones are left out and the page
+  says so after the link ("1 picture was too big for Bluesky"). The picture box on the form
+  shrinks pictures over about 1 MB in the browser before sending (at most 2048 across, JPEG).
 - Private posts never go out. The post's page shows its writer "Also posted to:" with each
   place: a link once sent, "waiting for tonight", or why it did not go.
 - social-keys, one place a line: "mastodon SERVER TOKEN", "bluesky HANDLE APP-PASSWORD",
@@ -97,7 +101,9 @@ Needpedia, in any language, should accept the same fields and behave the same wa
 - The night program (LNP48) posts the waiting ones in the owner's own browser. Its key is a
   social-keys line "nightkey KEY" (20 letters or more; no line means no night program).
   - GET /posts/night/waiting with header x-night-key: the waiting copies, oldest first (30 at
-    most): id, platform, pieces, post (its number), title, made. A post made private or
-    deleted since is marked failed and left out.
+    most): id, platform, pieces, post (its number), title, made, pictures (addresses such as
+    /posts/night/picture/ID, up to 4). A post made private or deleted since is marked failed
+    and left out.
+  - GET /posts/night/picture/ID with header x-night-key: that picture's file.
   - POST /posts/night/done with header x-night-key and JSON {id, ok, note, link}: marks it
     sent or failed; answers {ok: false, why: "not waiting"} when it was already done.

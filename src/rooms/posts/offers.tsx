@@ -28,6 +28,7 @@ import {
   ShareOutBox,
   lastPicks,
   markNight,
+  nightPictureKey,
   SharedOutLine,
   waitingForNight,
   pickedPlatforms,
@@ -3663,6 +3664,17 @@ export const room: Room = {
     router.get("/night/waiting", async (c) => {
       if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);
       return c.json({ ok: true, waiting: await waitingForNight(kit.db), home: kit.home });
+    });
+    router.get("/night/picture/:pictureId", async (c) => {
+      if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);
+      const id = c.req.param("pictureId");
+      const key = isId(id) ? await nightPictureKey(kit.db, id) : null;
+      const file = key === null ? null : await kit.files.get(key);
+      if (file === null) return c.notFound();
+      return c.body(new Uint8Array(file.bytes), 200, {
+        "content-type": file.type,
+        "cache-control": "no-store",
+      });
     });
     router.post("/night/done", async (c) => {
       if (!nightKeyOk(c)) return c.json({ ok: false, why: "wrong key" }, 403);

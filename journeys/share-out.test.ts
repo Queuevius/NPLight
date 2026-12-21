@@ -176,6 +176,51 @@ test("Also post to sends, waits for tonight, and keeps private posts home", asyn
     const after = await open(base, ada, to);
     assert.match(after, /<a href="https:\/\/stand-in\.example\/fb\/1"[^>]*>\s*Facebook/);
     assert.doesNotMatch(after, /waiting for tonight/);
+
+    // Pictures go too (LNP49): both to Mastodon, only the small one to Bluesky (it refuses
+    // pictures over 1 MB, and the page says so), and the night program gets both with its key.
+    const png = (size: number) => {
+      const bytes = new Uint8Array(size);
+      bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      return new Blob([bytes], { type: "image/png" });
+    };
+    const withPictures = new FormData();
+    withPictures.append("type", "subject");
+    withPictures.append("title", "Garden pictures");
+    withPictures.append("body", "<p>Beds are in.</p>");
+    for (const p of ["mastodon", "bluesky", "facebook"]) withPictures.append("also_to", p);
+    withPictures.append("pictures", png(200), "small.png");
+    withPictures.append("pictures", png(1100000), "big.png");
+    const made = await fetch(`${base}/posts/new`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { cookie: cookie(ada) },
+      body: withPictures,
+    });
+    const picTo = made.headers.get("location") ?? "";
+    assert.match(picTo, /^\/posts\/\w+$/);
+    let picPage = "";
+    for (let i = 0; i < 40 && (picPage.match(/share-out-sent/g) ?? []).length < 2; i++) {
+      await new Promise((r) => setTimeout(r, 100));
+      picPage = await open(base, ada, picTo);
+    }
+    assert.match(picPage, /stand-in\.example\/mastodon\/\d+\/with-2-pictures/);
+    assert.match(picPage, /stand-in\.example\/bluesky\/\d+\/with-1-pictures/);
+    assert.match(picPage, /Bluesky<\/a>\s*\(1 picture was too big for Bluesky\)/);
+    const nightList = (await (
+      await fetch(`${base}/posts/night/waiting`, { headers: { "x-night-key": nightKey } })
+    ).json()) as { waiting: { platform: string; pictures: string[] }[] };
+    assert.deepEqual(
+      nightList.waiting.map((w) => `${w.platform} ${w.pictures.length}`),
+      ["facebook 2"],
+    );
+    const firstPic = nightList.waiting[0]?.pictures[0] ?? "";
+    assert.match(firstPic, /^\/posts\/night\/picture\/\S+$/);
+    const noKey = await fetch(base + firstPic);
+    assert.equal(noKey.status, 403);
+    const gotPic = await fetch(base + firstPic, { headers: { "x-night-key": nightKey } });
+    assert.equal(gotPic.headers.get("content-type"), "image/png");
+    assert.equal((await gotPic.arrayBuffer()).byteLength, 200);
   } finally {
     await db.close();
     await rig.stop();
