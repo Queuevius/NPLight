@@ -582,8 +582,9 @@ async function answer(kit: Kit, conversationId: string): Promise<void> {
   if (last === undefined || last.personId === jolty) return;
   const day = Date.now() - 24 * 60 * 60 * 1000;
   const today = said.filter((m) => m.personId === jolty && m.at.getTime() > day).length;
-  if (today > MOST_REPLIES) return;
-  if (today === MOST_REPLIES || !(await mayAnswer(kit, last.personId))) {
+  // Over the day's answers, the person hears so once a day, not after every message (LNP51).
+  if (today >= MOST_REPLIES || !(await mayAnswer(kit, last.personId))) {
+    if (await toldToday(kit, last.personId)) return;
     await sendAs(
       kit,
       conversationId,
@@ -600,8 +601,9 @@ async function answer(kit: Kit, conversationId: string): Promise<void> {
   try {
     const system = `${CHAT_SYSTEM}\n\n${await chatKnows(kit, jolty)}`;
     const reply = await kit.ai.reply({ system, level: "quick", messages });
-    const text = reply.text.trim();
-    if (text !== "") await sendAs(kit, conversationId, jolty, text);
+    // The site's word filter checks Jolty's answers too, as it does its comment replies (LNP51).
+    const checked = await kit.doorIn.takeIn(reply.text.trim().slice(0, 4000), "site");
+    if (checked.ok && checked.text !== "") await sendAs(kit, conversationId, jolty, checked.text);
   } catch (e) {
     console.log(`Jolty did not answer: ${String(e).slice(0, 200)}`);
   }
@@ -625,6 +627,14 @@ async function mayAnswer(kit: Kit, personId: string): Promise<boolean> {
   if (n >= MOST_REPLIES) return false;
   await setState(kit, name, String(n + 1));
   return true;
+}
+
+// True when the person was already told today that Jolty is out of answers; else marks it.
+async function toldToday(kit: Kit, personId: string): Promise<boolean> {
+  const name = `told:${personId}:${portlandNow(new Date()).day}`;
+  if ((await stateOf(kit, name)) === "yes") return true;
+  await setState(kit, name, "yes");
+  return false;
 }
 
 // Answers the newest comment someone left on a Jolty post, under the same comment thread, and

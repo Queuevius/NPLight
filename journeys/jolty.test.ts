@@ -212,8 +212,31 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
       talk = await open(base, ben, chat);
     }
     assert.match(talk, /Stand-in reply to: Hi Jolty, what is Needpedia\?/);
+    // Out of answers for the day, Ben hears so once, not after every message (LNP51).
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(
+      new Date(),
+    );
+    const [benRow] = await db.sql<{ person_id: string }[]>`
+      select person_id from accounts_people where name = 'ben'
+    `;
+    await db.sql`
+      insert into posts_jolty_state (name, value)
+      values (${`answers:${benRow?.person_id ?? ""}:${today}`}, '20')
+      on conflict (name) do update set value = '20'
+    `;
+    const convo = chat.split("/").pop() ?? "";
+    for (const words of ["One more?", "And another?"]) {
+      await send(base, ben, "/messages/send", [
+        ["conversation", convo],
+        ["body", words],
+      ]);
+      await new Promise((r) => setTimeout(r, 600));
+    }
+    const busy = (await open(base, ben, chat)).match(/I(&#39;|')ve talked a lot today/g) ?? [];
+    assert.equal(busy.length, 1, "the out-of-answers note comes once");
+    await db.sql`delete from posts_jolty_state where name like ${`answers:${benRow?.person_id ?? ""}:%`}`;
     // The open conversation asks how many messages there are, to show new ones by itself.
-    assert.deepEqual(JSON.parse(await open(base, ben, `${chat}/count`)), { n: 2 });
+    assert.deepEqual(JSON.parse(await open(base, ben, `${chat}/count`)), { n: 5 });
     assert.match(talk, /data-send-box/);
     assert.match(talk, /chat-live\.js/);
     assert.match(talk, /<a class="chat-face big" href="\/posts\/wall\?uuid=/);

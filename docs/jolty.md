@@ -80,7 +80,9 @@ could have mentioned info@needpedia.org". The facts come from Yvonne's core fact
 get the same facts. It sends people to Yvonne (the AI helper button at the top of the page,
 drawn as a waiter holding a covered tray) for help
 using the site and changes nothing itself. At most 20 answers a person a day; the 21st message
-gets "I've talked a lot today! Let's pick this up tomorrow."
+gets "I've talked a lot today! Let's pick this up tomorrow.", once a day (LNP51; it had come
+after every message). Jolty's answers go through the site's word filter, as its comment replies
+do (LNP51).
 
 ## Comments, friends and the message page (LNP50d)
 
