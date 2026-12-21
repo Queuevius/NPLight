@@ -161,6 +161,21 @@ export async function personFromAfar(
   return p.id;
 }
 
+// Folds one account into another (LNP50e: the old site's Jolty into Jolty): the old site's ID
+// moves over, so the bridge brings that account's posts to the one kept, and the other account
+// is marked deleted (no longer found in People search). Its rooms move its own things first.
+export async function foldPerson(db: Database, fromId: string, intoId: string): Promise<void> {
+  const rows = await db.sql<{ old_uuid: string | null }[]>`
+    select old_uuid from accounts_people where person_id = ${fromId}`;
+  const uuid = rows[0]?.old_uuid ?? null;
+  await db.sql`
+    update accounts_people set old_uuid = null, deleted_at = coalesce(deleted_at, now())
+    where person_id = ${fromId}`;
+  if (uuid !== null)
+    await db.sql`
+      update accounts_people set old_uuid = ${uuid} where person_id = ${intoId} and old_uuid is null`;
+}
+
 // Sets a person's profile picture from its bytes (Jolty's, LNP50); null when done, else why
 // not. The old picture's file goes.
 export async function setPersonPicture(
@@ -266,13 +281,15 @@ export async function setPersonComment(
 }
 
 // People whose name has these letters in it, as the old site's People search. At most 200.
+// Deleted accounts are left out (LNP50e).
 export async function peopleMatching(
   db: Database,
   words: string,
 ): Promise<{ personId: string; name: string }[]> {
   const like = `%${words.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
   const rows = await db.sql<{ person_id: string; name: string }[]>`
-    select person_id, name from accounts_people where name ilike ${like} order by name limit 200
+    select person_id, name from accounts_people
+    where name ilike ${like} and deleted_at is null order by name limit 200
   `;
   return rows.map((r) => ({ personId: r.person_id, name: r.name }));
 }

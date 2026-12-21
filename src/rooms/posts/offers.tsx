@@ -43,6 +43,7 @@ import {
   nameOf,
   peopleMatching,
   personNamed,
+  PersonPicture,
   screen,
 } from "../accounts/offers.tsx";
 import { blockedIds, profileSidebar } from "../messages/offers.tsx";
@@ -2344,7 +2345,7 @@ async function searchPage(c: Context, kit: Kit, actor: Actor) {
           <div class="center-row">
             {people.map((x) => (
               <a class="person-chip" href={`/posts/by/${encodeURIComponent(x.name)}`}>
-                <Icon name="user" /> {x.name}
+                <PersonPicture personId={x.personId} cls="person-chip-face" /> {x.name}
               </a>
             ))}
           </div>
@@ -4118,6 +4119,9 @@ export const room: Room = {
         { title: "Flagged", icon: "flag", tone: "tone-warning", posts: [] },
       ];
       const addHref = `/posts/new?type=social${uuid === "" ? "" : `&uuid=${uuid}`}`;
+      // Someone else's Wall says whose it is (LNP50e). Tony on Jolty's Wall: "it says "Your
+      // Posts" at the top and asks me if I wanna add a new post."
+      const theirs = uuid !== "" && uuid !== actor.personId;
       const note = c.req.query("note");
       const body = (
         <div class="social-page">
@@ -4141,9 +4145,10 @@ export const room: Room = {
                 </form>
                 <div class="card wall-card" id="content">
                   <div class="wall-card-head">
-                    <h5>Your Posts</h5>
+                    <h5>{theirs ? `${name}'s Posts` : "Your Posts"}</h5>
                     <a class="button button-main" href={addHref}>
-                      <Icon name="plus-circle" /> Add New Post
+                      <Icon name="plus-circle" />{" "}
+                      {theirs ? `Post on ${name}'s Wall` : "Add New Post"}
                     </a>
                   </div>
                   <div class="wall-card-body">
@@ -4153,7 +4158,11 @@ export const room: Room = {
                         <span class="wall-empty-icon">
                           <Icon name="clipboard-list" />
                         </span>
-                        <h5>You haven't posted anything yet</h5>
+                        <h5>
+                          {theirs
+                            ? `${name} hasn't posted anything yet`
+                            : "You haven't posted anything yet"}
+                        </h5>
                         <p class="meta">Share your thoughts with your community</p>
                       </div>
                     ) : null}

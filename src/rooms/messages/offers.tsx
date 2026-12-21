@@ -495,10 +495,12 @@ export async function membersOf(db: Database, conversationId: string): Promise<s
 }
 
 function Message(props: { item: Item; mine: boolean }) {
+  // The picture opens the person's Wall (LNP50e; Tony: "clicking on Jolty's profile pic
+  // didn't take me anywhere").
   const face = (
-    <span class="chat-face big">
+    <a class="chat-face big" href={`/posts/wall?uuid=${encodeURIComponent(props.item.personId)}`}>
       <PersonPicture personId={props.item.personId} />
-    </span>
+    </a>
   );
   const hour = <div class="chat-hour">{hourOf(props.item.at)}</div>;
   const words = <div class="chat-text">{props.item.body}</div>;

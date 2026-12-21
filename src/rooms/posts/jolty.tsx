@@ -46,6 +46,8 @@ import { lastMessages, makeFriends, membersOf, sendAs } from "../messages/offers
 import {
   PersonPicture,
   everyone,
+  foldPerson,
+  peopleMatching,
   nameOf,
   personFromAfar,
   personNamed,
@@ -114,12 +116,31 @@ async function setState(kit: Kit, name: string, value: string): Promise<void> {
 // brought it), else a new one with no sign-in.
 export async function joltyId(kit: Kit): Promise<string> {
   const kept = await stateOf(kit, "person");
-  if (kept !== "" && (await nameOf(kit.db, kept)) !== null) return kept;
+  if (kept !== "" && (await nameOf(kit.db, kept)) !== null) {
+    await foldOldJolty(kit, kept);
+    return kept;
+  }
   const found = await personNamed(kit.db, JOLTY_NAME);
   const id =
     found?.personId ?? (await personFromAfar(kit.db, { uuid: "", id: newId(), name: JOLTY_NAME }));
   await setState(kit, "person", id);
+  await foldOldJolty(kit, id);
   return id;
+}
+
+// The old site's Jolty ("Jolty (Needpedia's Official Mascot Account)", brought by the bridge)
+// becomes part of Jolty (LNP50e): its posts and comments move to Jolty and that account is
+// marked deleted. Tony, on finding both in People search: "could be a lot better".
+async function foldOldJolty(kit: Kit, jolty: string): Promise<void> {
+  if ((await stateOf(kit, "folded")) === "yes") return;
+  for (const p of await peopleMatching(kit.db, `${JOLTY_NAME} (`)) {
+    if (p.personId === jolty || !p.name.startsWith(`${JOLTY_NAME} (`)) continue;
+    await kit.db.sql`update posts_posts set owner_id = ${jolty} where owner_id = ${p.personId}`;
+    await kit.db.sql`
+      update posts_comments set person_id = ${jolty} where person_id = ${p.personId}`;
+    await foldPerson(kit.db, p.personId, jolty);
+  }
+  await setState(kit, "folded", "yes");
 }
 
 // Jolty's account only when it is already made (the master admin opened the Jolty page once):

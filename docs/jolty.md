@@ -109,6 +109,16 @@ It answers {"ok":true,"why":""} when the picture is set.
 
 ## The account
 
+The old site's Jolty ("Jolty (Needpedia's Official Mascot Account)", brought here by the
+bridge) is folded into Jolty once (LNP50e): its posts and comments become Jolty's, its old-site
+ID moves to Jolty (so the bridge brings any more of its posts to Jolty), and that account is
+marked deleted, so People search shows one Jolty. Tony, on finding both: "could be a lot
+better".
+
+Also from LNP50e, for everyone: someone else's Wall says "NAME's Posts" and "Post on NAME's Wall"
+(it said "Your Posts" on every Wall); a picture in a conversation opens that person's Wall;
+People search shows each person's picture and leaves out deleted accounts.
+
 On a new copy of the site, Jolty's account is made when the master admin first opens
 /posts/jolty (or presses Post one now); until then it answers, replies to and befriends nobody.
 

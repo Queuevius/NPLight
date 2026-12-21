@@ -638,6 +638,14 @@ main.bare {
   border-radius: var(--round);
 }
 
+/* The person's picture in a People search result (LNP50e). */
+.person-chip-face {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
 /* The first card on a post: Back on the left; problems, Edit and Layers on the right. */
 .toolbar {
   display: flex;

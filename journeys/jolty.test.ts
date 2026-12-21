@@ -81,6 +81,16 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
       ["body", "<p>Just checking that pictures work on every platform we post to now.</p>"],
     ]);
 
+    // The old site's Jolty, as the bridge brings it, with one post.
+    await db.sql`
+      insert into accounts_people (person_id, name, old_uuid)
+      values ('oldjolty', 'Jolty (Needpedia''s Official Mascot Account)', 'old-jolty-uuid')
+    `;
+    await db.sql`
+      insert into posts_posts (id, home, owner_id, post_type, title, body)
+      values ('oldjoltypost', 'o.needpedia.org', 'oldjolty', 'social', 'Old cheer', '<p>Yay</p>')
+    `;
+
     assert.equal((await fetch(`${base}/posts/jolty`)).status, 404);
     assert.doesNotMatch(await open(base, ben, "/posts/jolty"), /Post one now/);
     let page = await open(base, ada, "/posts/jolty");
@@ -95,6 +105,27 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
       listed.map((r) => r.words.split("\n")[0]),
       ["Tool library for the neighborhood"],
     );
+
+    // The old site's Jolty is now part of Jolty: its post is Jolty's, it is gone from People.
+    const [jid] = await db.sql<{ value: string }[]>`
+      select value from posts_jolty_state where name = 'person'
+    `;
+    const [old] = await db.sql<{ owner_id: string }[]>`
+      select owner_id from posts_posts where id = 'oldjoltypost'
+    `;
+    assert.equal(old?.owner_id, jid?.value);
+    const [moved] = await db.sql<{ old_uuid: string | null }[]>`
+      select old_uuid from accounts_people where person_id = ${jid?.value ?? ""}
+    `;
+    assert.equal(moved?.old_uuid, "old-jolty-uuid");
+    const people = await open(base, ben, "/posts?tab=people&name=Jolty");
+    assert.equal(people.match(/class="person-chip"/g)?.length, 1);
+    assert.match(people, /class="person-chip-face"/);
+    // Someone else's Wall says whose it is.
+    const wall = await open(base, ben, `/posts/wall?uuid=${jid?.value ?? ""}`);
+    assert.match(wall, /Jolty(&#39;|')s Posts/);
+    assert.match(wall, /Post on Jolty(&#39;|')s Wall/);
+    assert.doesNotMatch(wall, /Your Posts/);
 
     // Jolty's picture from the terminal, with the night program's key.
     const nightKey = "stand-in-night-key-for-tests";
@@ -185,6 +216,7 @@ test("Jolty posts what was not covered yet, with its picture, everywhere", async
     assert.deepEqual(JSON.parse(await open(base, ben, `${chat}/count`)), { n: 2 });
     assert.match(talk, /data-send-box/);
     assert.match(talk, /chat-live\.js/);
+    assert.match(talk, /<a class="chat-face big" href="\/posts\/wall\?uuid=/);
     // A comment on Jolty's post gets a reply under it, and the commenter is told.
     await send(base, ben, `${to}/comment`, [["body", "Nice work on the repair cafe!"]]);
     let replies: { body: string }[] = [];
