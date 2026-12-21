@@ -26,6 +26,7 @@ import { shortId, type PostItem, type ReplyNews } from "../../core/federation/of
 import { farPostTools } from "../fediverse/offers.tsx";
 import {
   ShareOutBox,
+  lastPicks,
   SharedOutLine,
   pickedPlatforms,
   shareOut,
@@ -3625,6 +3626,10 @@ export const room: Room = {
       const me =
         actor.personId === null ? undefined : ((await nameOf(kit.db, actor.personId)) ?? undefined);
       const heading = "Create Wiki Post";
+      // Also post to (LNP47): the ticks start as they were on the person's last post that went out.
+      const sharing = allowed(actor, "posts.share-out") && kit.social.places.length > 0;
+      if (sharing && values.alsoTo === undefined && actor.personId !== null)
+        values.alsoTo = await lastPicks(kit.db, actor.personId);
       return screen(
         c,
         kit,
@@ -3640,7 +3645,7 @@ export const room: Room = {
           blocked={blocked}
           subjects={choices.subjects}
           problems={choices.problems}
-          places={allowed(actor, "posts.share-out") ? kit.social.places : []}
+          places={sharing ? kit.social.places : []}
         />,
       );
     };

@@ -96,6 +96,11 @@ test("Also post to sends, waits for tonight, and keeps private posts home", asyn
     );
     assert.match(page, /Facebook \(waiting for tonight\)/);
     assert.doesNotMatch(await open(base, ben, to), /Also posted to/);
+    // The next new post starts with the same ticks.
+    const again = await open(base, ada, "/posts/new");
+    assert.match(again, /value="mastodon" checked/);
+    assert.match(again, /value="facebook" checked/);
+    assert.doesNotMatch(again, /value="bluesky" checked/);
     const rows = await db.sql<{ platform: string; state: string; pieces: string }[]>`
       select platform, state, pieces from posts_shared_out order by platform
     `;

@@ -115,6 +115,18 @@ export async function shareOut(
   }
 }
 
+// The platforms this person's last post went to, ticked again on their next new post. Taken
+// from where posts went, so nothing more is kept.
+export async function lastPicks(db: Database, personId: string): Promise<string[]> {
+  const rows = await db.sql<{ platform: string }[]>`
+    select platform from posts_shared_out where post_id = (
+      select s.post_id from posts_shared_out s join posts_posts p on p.id = s.post_id
+      where p.owner_id = ${personId} order by s.made_at desc limit 1
+    )
+  `;
+  return rows.map((r) => r.platform);
+}
+
 type SharedRow = { platform: string; state: string; note: string; link: string };
 
 export async function sharedOutOf(db: Database, postId: string): Promise<SharedRow[]> {
