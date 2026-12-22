@@ -76,7 +76,15 @@ import {
   type Summary,
 } from "../reactions/offers.tsx";
 import { TrackButton, trackChoices } from "../notifications/offers.tsx";
-import { actingGroup, aidHolds, groupNames, groupsOf, runsGroup } from "../groups/offers.tsx";
+import {
+  actingGroup,
+  aidHolds,
+  closedGroups,
+  groupNames,
+  groupsOf,
+  runsGroup,
+  speakingGroup,
+} from "../groups/offers.tsx";
 import {
   KINDS,
   SectionPanel,
@@ -393,23 +401,32 @@ function fromRow(row: Row): Post {
 }
 
 // Who is looking at a list: their ID ("" for nobody) and whether they are an admin.
-type Viewer = { me: string; admin: boolean };
+// closed: the private groups they aren't in (LNP54c), asked for each time so it is never stale.
+type Viewer = { me: string; admin: boolean; closed: string[] };
 
-function viewerOf(actor: Actor): Viewer {
+async function viewerOf(db: Database, actor: Actor): Promise<Viewer> {
+  const admin =
+    actor.personId !== null && (actor.level === "admin" || actor.level === "master_admin");
   return {
     me: actor.personId ?? "",
-    admin: actor.personId !== null && (actor.level === "admin" || actor.level === "master_admin"),
+    admin,
+    closed: admin ? [] : await closedGroups(db, actor.personId),
   };
 }
+// Someone who isn't signed in: what everyone may see.
+async function anyViewer(db: Database): Promise<Viewer> {
+  return { me: "", admin: false, closed: await closedGroups(db, null) };
+}
 
-// Leaves out posts that are private to other people: the post itself, the post it sits
-// under, or the one above that. Admins see everything.
+// Leaves out posts that are private to other people, or in a private group the viewer isn't in:
+// the post itself, the post it sits under, or the one above that. Admins see everything.
 function seeable(db: Database, v: Viewer) {
   if (v.admin) return db.sql`true`;
   return db.sql`not exists (
     select 1 from posts_posts m
-    where m.private and m.owner_id <> ${v.me}
-      and not exists (select 1 from posts_people pp where pp.post_id = m.id and pp.person_id = ${v.me})
+    where (m.group_id = any(${v.closed}) or (m.private and m.owner_id <> ${v.me}
+      and not exists (select 1 from posts_people pp
+        where pp.post_id = m.id and pp.person_id = ${v.me})))
       and (m.id = p.id or m.id = p.parent_id
         or m.id = (select g.parent_id from posts_posts g where g.id = p.parent_id))
   )`;
@@ -446,7 +463,7 @@ export async function postIdFor(db: Database, idOrNumber: string): Promise<strin
 // True when this person may see this post.
 async function canSee(db: Database, actor: Actor, id: string): Promise<boolean> {
   const rows = await db.sql<{ id: string }[]>`
-    select p.id from posts_posts p where p.id = ${id} and ${seeable(db, viewerOf(actor))}
+    select p.id from posts_posts p where p.id = ${id} and ${seeable(db, await viewerOf(db, actor))}
   `;
   return rows.length > 0;
 }
@@ -482,12 +499,36 @@ export async function personMaySee(db: Database, personId: string, id: string): 
   return canSee(db, { personId, level, throughAssistant: false }, id);
 }
 
+// Whether everyone may see a post, signed in or not (LNP54c): the AI check reads only those.
+export async function anyoneMaySee(db: Database, id: string): Promise<boolean> {
+  return canSee(db, { personId: null, level: "visitor", throughAssistant: false }, id);
+}
+
+// A group was made private or public, or is about to go (LNP54c). Its posts count as changed,
+// so other servers and the old site hear they are gone (or back). Posts of a private group that
+// goes become private to their writers, never public.
+export async function groupPostsChanged(
+  db: Database,
+  groupIds: string[],
+  goingPrivate: boolean,
+): Promise<void> {
+  if (groupIds.length === 0) return;
+  if (goingPrivate)
+    await db.sql`update posts_posts set private = true where group_id in ${db.sql(groupIds)}`;
+  await db.sql`
+    update posts_posts set updated_at = now()
+    where group_id in ${db.sql(groupIds)}
+      or parent_id in (select a.id from posts_posts a where a.group_id in ${db.sql(groupIds)})
+      or parent_id in (select b.id from posts_posts b where b.parent_id in
+        (select a.id from posts_posts a where a.group_id in ${db.sql(groupIds)}))`;
+}
+
 // The posts made for a group that this person may see, oldest first, as the old group page's
 // Posts list shows them.
 export async function postsOfGroup(db: Database, actor: Actor, groupId: string): Promise<Post[]> {
   const rows = await db.sql<Row[]>`
     select p.* from posts_posts p
-    where p.group_id = ${groupId} and p.deleted_at is null and ${seeable(db, viewerOf(actor))}
+    where p.group_id = ${groupId} and p.deleted_at is null and ${seeable(db, await viewerOf(db, actor))}
     order by p.created_at, p.id limit 1000
   `;
   return rows.map(fromRow);
@@ -550,7 +591,7 @@ async function wikiChoices(db: Database): Promise<{
   const rows = await db.sql<{ id: string; title: string; post_type: string }[]>`
     select id, title, post_type from posts_posts p
     where post_type in ('subject', 'problem') and deleted_at is null
-      and group_id is null and not switched_off and ${seeable(db, { me: "", admin: false })}
+      and group_id is null and not switched_off and ${seeable(db, await anyViewer(db))}
     order by lower(title) limit 2000
   `;
   return {
@@ -1699,6 +1740,7 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
     const gNames = await groupNames(
       kit.db,
       comments.entries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
+      actor,
     );
     const summary = await summaryOf(kit.db, p.id, me);
     const tags = await tagsOf(kit.db, p.id);
@@ -2073,7 +2115,7 @@ function kindName(type: PostType): string {
 // People tab to find people by name. Reached from the top bar and from the Problems and Ideas
 // buttons, which open it already set to the posts under one post.
 async function searchPage(c: Context, kit: Kit, actor: Actor) {
-  const v = viewerOf(actor);
+  const v = await viewerOf(kit.db, actor);
   const canRead = allowed(actor, "posts.read-public");
   const signedIn = actor.personId !== null;
   const ask = (name: string) => (c.req.query(name) ?? "").trim().slice(0, 200);
@@ -2804,13 +2846,18 @@ export type NewWriting = {
   at: Date;
 };
 
+// New posts and comments everyone may see, for the AI check. Private posts and private groups
+// are left out (LNP54c). Tony: "Yvonne shouldn't even be able to see private stuff unless it's
+// working with a user who has access."
 export async function writingSince(db: Database, after: Date): Promise<NewWriting[]> {
+  const open = await anyViewer(db);
   const posts = await db.sql<
     { id: string; number: string; owner_id: string; title: string; body: string; at: Date }[]
   >`
     select id, coalesce(number, id) as number, owner_id, title, body, updated_at as at
-    from posts_posts
-    where updated_at > ${after} and deleted_at is null order by updated_at limit 100
+    from posts_posts p
+    where updated_at > ${after} and deleted_at is null and ${seeable(db, open)}
+    order by updated_at limit 100
   `;
   const comments = await db.sql<
     { id: string; number: string; person_id: string; body: string; at: Date }[]
@@ -2818,7 +2865,8 @@ export async function writingSince(db: Database, after: Date): Promise<NewWritin
     select c.id, coalesce(p.number, p.id) as number, c.person_id, c.body, c.at
     from posts_comments c
     join posts_posts p on p.id = c.post_id
-    where c.at > ${after} and c.deleted_at is null order by c.at limit 100
+    where c.at > ${after} and c.deleted_at is null and ${seeable(db, open)}
+    order by c.at limit 100
   `;
   return [
     ...posts.map((r) => ({
@@ -2863,7 +2911,7 @@ export async function publicPostsOf(
     select p.* from posts_posts p
     where (p.owner_id = ${personId} or (p.posted_to = ${personId} and p.post_type = 'social'))
       and p.deleted_at is null and p.post_type <> 'layer'
-      and ${seeable(db, { me: "", admin: false })}
+      and ${seeable(db, await anyViewer(db))}
     order by p.updated_at desc limit ${most}
   `;
   return rows.map((r) => {
@@ -3431,7 +3479,7 @@ export async function ownComments(
   };
   const rows = await db.sql<Out[]>`
     select c.id, p.number, p.home as post_home, c.parent_id, c.body, c.person_id, c.at,
-      (c.deleted_at is null and c.group_id is null and c.aid = '' and ${sharedPublicly(db)}
+      (c.deleted_at is null and c.group_id is null and c.aid = '' and ${sharedPublicly(db, await closedGroups(db, null))}
         and (c.parent_id is null or exists (select 1 from posts_comments t
           where t.id = c.parent_id and t.deleted_at is null and t.group_id is null)))
         as shown,
@@ -3501,7 +3549,7 @@ export async function ownWiki(
     : "1970-01-01T00:00:00.000000Z";
   type Out = Row & { shown: boolean; up_number: string | null; up_home: string | null; at: string };
   const rows = await db.sql<Out[]>`
-    select p.*, ${sharedPublicly(db)} as shown, m.number as up_number, m.home as up_home,
+    select p.*, ${sharedPublicly(db, await closedGroups(db, null))} as shown, m.number as up_number, m.home as up_home,
       to_char(p.updated_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at
     from posts_posts p left join posts_posts m on m.id = p.parent_id
     where p.home = ${home} and p.post_type in ('subject', 'problem', 'idea', 'layer')
@@ -3552,15 +3600,17 @@ export async function farPosts(
   return out;
 }
 
-// Shown to everyone, so shared with the fediverse: not deleted, private or switched off, and
+// Shown to everyone, so shared with the fediverse: not deleted, private, switched off or in a
+// private group (CLOSED: every one of those), and
 // not under a post that is.
-function sharedPublicly(db: Database) {
+function sharedPublicly(db: Database, closed: string[]) {
   return db.sql`(p.deleted_at is null and p.purged_at is null and not p.private
-    and not p.switched_off and not exists (
+    and not p.switched_off and (p.group_id is null or not p.group_id = any(${closed})) and not exists (
       select 1 from posts_posts m
       where (m.id = p.parent_id
           or m.id = (select g.parent_id from posts_posts g where g.id = p.parent_id))
-        and (m.private or m.switched_off or m.deleted_at is not null)))`;
+        and (m.private or m.switched_off or m.deleted_at is not null
+          or m.group_id = any(${closed}))))`;
 }
 
 // Wall, Have and Want posts go out as short notes; the rest as pages with their titles.
@@ -3600,7 +3650,7 @@ export async function postsForFediverse(
   const whose = ownerId === null ? db.sql`` : db.sql`and p.owner_id = ${ownerId}`;
   const rows = await db.sql<Row[]>`
     select p.* from posts_posts p
-    where p.home = ${home} and ${sharedPublicly(db)} ${whose}
+    where p.home = ${home} and ${sharedPublicly(db, await closedGroups(db, null))} ${whose}
     order by p.updated_at desc limit ${limit}`;
   const out: PostItem[] = [];
   for (const r of rows) out.push(await fediverseItem(db, home, r));
@@ -3615,7 +3665,7 @@ export async function postForFediverse(
   number: string,
 ): Promise<{ item: PostItem; ownerId: string; home: string } | null> {
   const rows = await db.sql<Row[]>`
-    select p.* from posts_posts p where p.number = ${number} and ${sharedPublicly(db)}`;
+    select p.* from posts_posts p where p.number = ${number} and ${sharedPublicly(db, await closedGroups(db, null))}`;
   const row = rows[0];
   if (row === undefined) return null;
   return { item: await fediverseItem(db, home, row), ownerId: row.owner_id, home: row.home };
@@ -3695,7 +3745,7 @@ export const room: Room = {
       await kit.db.sql`
         update posts_posts set home = ${kit.home}
         where home <> ${kit.home} and number ~ ('^' || (select mark from posts_numbering) || '[0-9]+$')`;
-      const shared = sharedPublicly(kit.db);
+      const shared = sharedPublicly(kit.db, await closedGroups(kit.db, null));
       const rows = await kit.db.sql<(Row & { was: boolean | null; now_shown: boolean })[]>`
         select p.*, f.shown as was, ${shared} as now_shown
         from posts_posts p left join posts_federated f on f.post_id = p.id
@@ -3722,7 +3772,7 @@ export const room: Room = {
 
     router.get("/", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const v = viewerOf(actor);
+      const v = await viewerOf(kit.db, actor);
       const canRead = allowed(actor, "posts.read-public");
       const q = (c.req.query("q") ?? "").trim().slice(0, 200);
       const resource = (c.req.query("resource") ?? "").trim().toLowerCase().slice(0, 50);
@@ -4121,7 +4171,7 @@ export const room: Room = {
       await kit.events.emit("posts.created", by(actor), ref, { title: checked.title, type });
       // Also post to (LNP47): after the page answers, never for private posts or layers.
       const goesOut = values.alsoTo ?? [];
-      if (goesOut.length > 0 && !(values.isPrivate ?? false) && type !== "layer") {
+      if (goesOut.length > 0 && type !== "layer" && (await anyoneMaySee(kit.db, id))) {
         const post = { id, number, title: checked.title, body: checked.body };
         void shareOut(kit, post, pickedPlatforms({ also_to: goesOut }, kit.social.places)).catch(
           (e: unknown) => console.log(`Also post to stopped: ${String(e).slice(0, 200)}`),
@@ -4154,7 +4204,7 @@ export const room: Room = {
       const actor = await actorOf(kit.db, c);
       const me = actor.personId;
       if (me === null) return c.redirect("/accounts/sign-in", 303);
-      const v = viewerOf(actor);
+      const v = await viewerOf(kit.db, actor);
       type Item = {
         postId: string;
         personId: string;
@@ -4307,7 +4357,7 @@ export const room: Room = {
     // flagged. ?uuid= picks the person (here, their ID); without it, the signed-in person's own.
     router.get("/wall", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const v = viewerOf(actor);
+      const v = await viewerOf(kit.db, actor);
       const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
       const personId = uuid === "" ? actor.personId : uuid;
       if (personId === null) return c.redirect("/accounts/sign-in", 303);
@@ -4580,7 +4630,7 @@ export const room: Room = {
 
     router.get("/feed", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const v = viewerOf(actor);
+      const v = await viewerOf(kit.db, actor);
       const uuid = (c.req.query("uuid") ?? "").trim().slice(0, 60);
       const personId = uuid === "" ? actor.personId : uuid;
       if (personId === null) return c.redirect("/accounts/sign-in", 303);
@@ -4737,7 +4787,7 @@ export const room: Room = {
         const rows = await kit.db.sql<Row[]>`
           select * from posts_posts p
           where owner_id = ${personId} and post_type = ${kind} and deleted_at is null
-            and ${seeable(kit.db, viewerOf(actor))}
+            and ${seeable(kit.db, await viewerOf(kit.db, actor))}
           order by created_at desc
         `;
         const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
@@ -4791,7 +4841,7 @@ export const room: Room = {
       const rows = await kit.db.sql<Row[]>`
         select * from posts_posts p
         where deleted_at is null and lat is not null and long is not null
-          and ${seeable(kit.db, viewerOf(actor))}
+          and ${seeable(kit.db, await viewerOf(kit.db, actor))}
         order by created_at
       `;
       return rows
@@ -4824,7 +4874,7 @@ export const room: Room = {
         const rows = await kit.db.sql<Row[]>`
           select * from posts_posts p
           where deleted_at is null and not switched_off and post_type = ${type}
-            and ${seeable(kit.db, viewerOf(actor))}
+            and ${seeable(kit.db, await viewerOf(kit.db, actor))}
           order by created_at limit 1000
         `;
         const posts = rows.map(fromRow);
@@ -4858,7 +4908,7 @@ export const room: Room = {
 
     router.get("/:id", async (c) => {
       const actor = await actorOf(kit.db, c);
-      const v = viewerOf(actor);
+      const v = await viewerOf(kit.db, actor);
       const wanted = c.req.param("id");
       const post = await postById(kit.db, wanted);
       if (post === null || !allowed(actor, "posts.read-public")) return c.notFound();
@@ -4939,7 +4989,7 @@ export const room: Room = {
         ...(post.groupId === null ? [] : [post.groupId]),
         ...allEntries.flatMap((x) => (x.groupId === null ? [] : [x.groupId])),
       ];
-      const gNames = await groupNames(kit.db, groupIds);
+      const gNames = await groupNames(kit.db, groupIds, actor);
       const summary = await summaryOf(kit.db, post.id, actor.personId);
       const counts = await scoreCounts(kit.db, post.id);
       const shares = await sharesOf(kit.db, post.id, actor.personId);
@@ -5809,7 +5859,7 @@ export const room: Room = {
         parentId = found[0]?.id ?? null;
         parentGroup = found[0]?.group_id ?? null;
       }
-      const groupId = await actingGroup(kit.db, actor.personId);
+      const groupId = await speakingGroup(kit.db, actor.personId, post.groupId);
       // A group whose mod aid holds new comments in its space until it has read them.
       const holder =
         kit.ai === null ? null : await aidHolds(kit.db, [post.groupId, parentGroup], actor);
@@ -5844,7 +5894,9 @@ export const room: Room = {
     // Sends one notice to each person named, except the person acting. Returns who got one.
     const commentNotices = async (actor: Actor, post: Post, to: string[], says: string) => {
       const me = actor.personId;
-      const people = [...new Set(to)].filter((p) => p !== me && p !== "");
+      const people: string[] = [];
+      for (const p of new Set(to))
+        if (p !== me && p !== "" && (await personMaySee(kit.db, p, post.id))) people.push(p);
       if (people.length === 0) return people;
       const who = me === null ? "Someone" : ((await nameOf(kit.db, me)) ?? "Someone");
       for (const person of people) {

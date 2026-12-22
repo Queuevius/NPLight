@@ -2901,7 +2901,7 @@ export const room: Room = {
         (h.personId === null ? "" : tourHow(await savedTours(kit.db)) + tourContext(onTour)) +
         (h.personId === null ? "" : (await settingsHow(kit.db, h.personId)) + SERVERS_YVONNE) +
         (uploads.length > 0 ? PICTURE_NOTE : "") +
-        (await supportHow(kit.db, checked.text)) +
+        (await supportHow(kit.db, checked.text, actor)) +
         (await rightNow(kit, h.personId));
       // One answer in a chat: its kept messages (a BCB's without the greyed ones, each with its
       // number), the quick model first, and a question it hands on to the deep one.

@@ -362,13 +362,16 @@ test("people can subscribe or say they'd like to donate, and Tony is alerted", a
     // Yvonne is told the open tasks when someone asks about tasks.
     const built = "../dist/rooms/assistants/support.js";
     const { supportHow } = (await import(built)) as {
-      supportHow: (db: unknown, said: string) => Promise<string>;
+      supportHow: (db: unknown, said: string, actor: object) => Promise<string>;
     };
+    const nobody = { personId: null, level: "visitor", throughAssistant: true };
+    await db.sql`insert into groups_groups (id, name, about, owner_id, join_mode)
+      values ('01kd0000000000000000000001', 'Helpers', '', 'x', 'open')`;
     await db.sql`
       insert into task_cards_tasks (id, group_id, person_id, title)
       values ('01kd0000000000000000000000', '01kd0000000000000000000001', 'x', 'Proofread the FAQ')`;
-    assert.match(await supportHow(db, "Any tasks I can help with?"), /Proofread the FAQ/);
-    assert.doesNotMatch(await supportHow(db, "What is Needpedia?"), /Proofread the FAQ/);
+    assert.match(await supportHow(db, "Any tasks I can help with?", nobody), /Proofread the FAQ/);
+    assert.doesNotMatch(await supportHow(db, "What is Needpedia?", nobody), /Proofread the FAQ/);
 
     // Out of credits: subscribing is offered.
     await db.sql`update assistants_credits set credits = 0 where holder like 'p%'`;

@@ -7,6 +7,7 @@ import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { BlockedWord } from "../../theme/offers.tsx";
 import { nameOf } from "../accounts/offers.tsx";
+import { maySeeGroup } from "../groups/offers.tsx";
 import { Thread, type Entry } from "../sections/offers.tsx";
 
 export type GroupInfo = { id: string; name: string; ownerId: string };
@@ -128,6 +129,14 @@ export const room: Room = {
     const back = (groupId: string, blocked?: string) =>
       `/groups/${groupId}${blocked === undefined ? "" : `?blocked=${encodeURIComponent(blocked)}`}#topics`;
 
+    // A private group's Talk is for who may see the group (LNP54c).
+    router.use("/:groupId/*", async (c, next) => {
+      const actor = await actorOf(kit.db, c);
+      if (!(await maySeeGroup(kit.db, actor, c.req.param("groupId") ?? ""))) return c.notFound();
+      await next();
+      return;
+    });
+
     // Writes a topic, or a reply when the form names the topic it answers.
     router.post("/:groupId/add", async (c) => {
       const groupId = c.req.param("groupId");
@@ -218,6 +227,7 @@ export async function talkSince(db: Database, after: Date) {
     personId: r.person_id,
     text: r.body,
     link: `/groups/${r.group_id}#topics`,
+    groupId: r.group_id,
     at: r.at,
   }));
 }

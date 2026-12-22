@@ -621,18 +621,22 @@ export async function adminDropToken(db: Database, id: string): Promise<boolean>
 // Notes, questions, debates and their answers written since a time, for the AI check.
 export async function tokensSince(db: Database, after: Date) {
   const rows = await db.sql<
-    { id: string; token_id: string; person_id: string; body: string; at: Date }[]
+    { id: string; token_id: string; post_id: string; person_id: string; body: string; at: Date }[]
   >`
-    select id, id as token_id, person_id, body, at from tokens_tokens
+    select id, id as token_id, case when item_kind = 'post' then post_id else '' end as post_id,
+      person_id, body, at from tokens_tokens
     where at > ${after} and deleted_at is null
     union all
-    select id, token_id, person_id, body, at from tokens_replies where at > ${after}
+    select r.id, r.token_id, case when t.item_kind = 'post' then t.post_id else '' end,
+      r.person_id, r.body, r.at
+    from tokens_replies r join tokens_tokens t on t.id = r.token_id where r.at > ${after}
     order by at, id limit 100`;
   return rows.map((r) => ({
     id: `token-${r.id}`,
     personId: r.person_id,
     text: r.body,
     link: `/tokens/${r.token_id}`,
+    ...(r.post_id === "" ? {} : { postId: r.post_id }),
     at: r.at,
   }));
 }

@@ -4,10 +4,10 @@ import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
-import { Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
+import { Check, Field, FileField, Icon, Modal, Select, TextArea } from "../../theme/offers.tsx";
 import { AidHello, aidHolds, greetAid, mountModAid } from "./mod-aid.tsx";
 import { nameOf, peopleMatching, PersonPicture, screen } from "../accounts/offers.tsx";
-import { postsOfGroup } from "../posts/offers.tsx";
+import { groupPostsChanged, postsOfGroup } from "../posts/offers.tsx";
 import { latestTopics, topicCount, topicsSection } from "../topics/offers.tsx";
 import { groupTasks, openTaskCounts, tasksSection } from "../task-cards/offers.tsx";
 
@@ -19,6 +19,8 @@ type Group = {
   joinMode: string;
   parentId: string | null;
   logo: string | null;
+  // Seen only by its members and the site's admins (LNP54c); for a layer, whether its group is.
+  private: boolean;
 };
 type Member = { personId: string; status: string; admin: boolean };
 
@@ -33,9 +35,12 @@ async function groupById(db: Database, id: string): Promise<Group | null> {
       join_mode: string;
       parent_id: string | null;
       logo_key: string | null;
+      private: boolean;
     }[]
   >`
-    select id, name, about, owner_id, join_mode, parent_id, logo_key from groups_groups where id = ${id}
+    select g.id, g.name, g.about, g.owner_id, g.join_mode, g.parent_id, g.logo_key,
+      coalesce(t.private, g.private) as private
+    from groups_groups g left join groups_groups t on t.id = g.parent_id where g.id = ${id}
   `;
   const r = rows[0];
   return r === undefined
@@ -48,7 +53,52 @@ async function groupById(db: Database, id: string): Promise<Group | null> {
         joinMode: r.join_mode,
         parentId: r.parent_id,
         logo: r.logo_key === null ? null : r.id,
+        private: r.private,
       };
+}
+
+// Private groups (LNP54c). Tony: "that way housemates and orgs can use our features without
+// havin to run their own instance or expose their data to strangers." Their page, posts, Talk,
+// tasks, members and even their name are for members and the site's admins; everyone else is
+// told there is no such group. People come in by invitation.
+// The private groups (and their layers) this person isn't in; every one of them for nobody.
+export async function closedGroups(db: Database, personId: string | null): Promise<string[]> {
+  const rows = await db.sql<{ id: string }[]>`
+    select g.id from groups_groups g left join groups_groups t on t.id = g.parent_id
+    where coalesce(t.private, g.private) and not exists (
+      select 1 from groups_members m
+      where m.group_id = coalesce(g.parent_id, g.id) and m.person_id = ${personId ?? ""}
+        and m.status = 'member')
+  `;
+  return rows.map((r) => r.id);
+}
+
+// Whether this person may see a group: any public one; a private one for its members and the
+// site's admins. False for a group that isn't there.
+export async function maySeeGroup(db: Database, actor: Actor, groupId: string): Promise<boolean> {
+  const group = await groupById(db, groupId);
+  if (group === null) return false;
+  if (!group.private) return true;
+  if (actor.personId === null) return false;
+  if (actor.level === "admin" || actor.level === "master_admin") return true;
+  return !(await closedGroups(db, actor.personId)).includes(groupId);
+}
+
+// The group a comment or entry is written for: the one the person speaks for, but never a
+// private one outside its own space, where its name would show.
+export async function speakingGroup(
+  db: Database,
+  personId: string,
+  spaceId: string | null,
+): Promise<string | null> {
+  const id = await actingGroup(db, personId);
+  const group = id === null ? null : await groupById(db, id);
+  return group === null || (group.private && group.id !== spaceId) ? null : group.id;
+}
+
+// A group with its layers.
+async function withLayers(db: Database, id: string): Promise<string[]> {
+  return [id, ...(await layersOf(db, id)).map((l) => l.id)];
 }
 
 // The layers of a group, in the order they were made.
@@ -234,7 +284,7 @@ function day(at: Date): string {
 // who is in it, its open tasks, its newest talk and joins, and when the person was last there.
 export async function groupBrief(db: Database, actor: Actor, groupId: string): Promise<string> {
   const group = await groupById(db, groupId);
-  if (group === null) return "";
+  if (group === null || !(await maySeeGroup(db, actor, group.id))) return "";
   const me = actor.personId;
   const members = await membersOf(db, group.id);
   const joined = members.filter((m) => m.status === "member");
@@ -317,15 +367,20 @@ export async function memberIdsOf(db: Database, groupId: string): Promise<string
   return rows.map((r) => r.person_id);
 }
 
-// The names of groups by their IDs. Unknown IDs are left out.
-export async function groupNames(db: Database, ids: string[]): Promise<Map<string, string>> {
+// The names of groups by their IDs, for this person. Unknown IDs, and private groups they may
+// not see, are left out.
+export async function groupNames(
+  db: Database,
+  ids: string[],
+  actor: Actor,
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const wanted = [...new Set(ids.filter((id) => isId(id)))];
   if (wanted.length === 0) return out;
   const rows = await db.sql<{ id: string; name: string }[]>`
     select id, name from groups_groups where id in ${db.sql(wanted)}
   `;
-  for (const r of rows) out.set(r.id, r.name);
+  for (const r of rows) if (await maySeeGroup(db, actor, r.id)) out.set(r.id, r.name);
   return out;
 }
 
@@ -422,6 +477,7 @@ function GroupForm(props: {
   layerOf?: string | undefined;
   // Only the owner sees Destroy; admins edit the details.
   owns?: boolean | undefined;
+  isPrivate?: boolean | undefined;
 }) {
   const editing = props.editing;
   return (
@@ -440,7 +496,15 @@ function GroupForm(props: {
         <TextArea label="Body" name="about" value={props.about} quiet big />
         <FileField label="Logo" name="logo" accept="image/jpeg, image/png" />
         {props.layerOf === undefined ? (
-          <Select label="Joining" name="join" choices={JOIN_CHOICES} value={props.joinMode} />
+          <>
+            <Select label="Joining" name="join" choices={JOIN_CHOICES} value={props.joinMode} />
+            <Check label="Private group" name="private" checked={props.isPrivate} />
+            <p class="meta">
+              A private group is seen only by its members and Needpedia's admins: its page, posts,
+              Talk, tasks and name. People come in only when you invite them. Nothing in it goes to
+              other sites, and Yvonne sees it only while she's helping one of you.
+            </p>
+          </>
         ) : null}
         <div class="group-form-end">
           <button class="button button-main" type="submit">
@@ -478,6 +542,55 @@ function pictureType(bytes: Uint8Array): string | null {
 export const room: Room = {
   key: "groups",
   mount(router, kit) {
+    // A private group's mod aid (an AI that reads comments) starts off: its runners turn it on.
+    const aidOff = async (id: string): Promise<void> => {
+      await kit.db.sql`
+        insert into groups_aids (group_id, turned_on) values (${id}, false)
+        on conflict (group_id) do nothing`;
+      await kit.db.sql`update groups_aids set turned_on = false where group_id = ${id}`;
+    };
+    // Removes a group with its layers. A private one's posts become private to their writers.
+    const dropGroup = async (id: string): Promise<void> => {
+      const group = await groupById(kit.db, id);
+      if (group?.private === true)
+        await groupPostsChanged(kit.db, await withLayers(kit.db, id), true);
+      await kit.db.sql`delete from groups_groups where id = ${id}`;
+    };
+    // A private group answers "not found" at every address to anyone who may not see it, except
+    // that an invited person can say yes or no, and is asked at the group's own address.
+    router.use("/:id/*", async (c, next) => {
+      const group = await groupById(kit.db, c.req.param("id") ?? "");
+      if (group === null || !group.private) return next();
+      const actor = await actorOf(kit.db, c);
+      if (await maySeeGroup(kit.db, actor, group.id)) return next();
+      const invited =
+        actor.personId !== null &&
+        (await invitesOf(kit.db, group.id)).get(actor.personId) === "pending";
+      const base = `/groups/${group.id}`;
+      const path = new URL(c.req.url).pathname;
+      if (!invited) return c.notFound();
+      if (path === `${base}/accept-invite` || path === `${base}/reject-invite`) return next();
+      if (path !== base || c.req.method !== "GET") return c.notFound();
+      const body = (
+        <div class="card center">
+          <h1>{group.name}</h1>
+          <p>You're invited to this private group. You can see it once you join.</p>
+          <form class="inline" method="post" action={`${base}/accept-invite`}>
+            <button class="button button-green" type="submit">
+              Join Group
+            </button>
+          </form>{" "}
+          <form class="inline" method="post" action={`${base}/reject-invite`}>
+            <input type="hidden" name="back" value="/groups" />
+            <button class="button button-plain" type="submit">
+              No thanks
+            </button>
+          </form>
+        </div>
+      );
+      return screen(c, kit, "Invitation", body);
+    });
+
     // Delete account: this room's share of what the person made goes.
     kit.events.on("accounts.deleted", async (event) => {
       const p = event.data["person"];
@@ -492,7 +605,7 @@ export const room: Room = {
           order by joined_at limit 1
         `;
         const heir = next[0]?.person_id;
-        if (heir === undefined) await kit.db.sql`delete from groups_groups where id = ${g.id}`;
+        if (heir === undefined) await dropGroup(g.id);
         else await kit.db.sql`update groups_groups set owner_id = ${heir} where id = ${g.id}`;
       }
       await kit.db.sql`delete from groups_members where person_id = ${p}`;
@@ -519,6 +632,10 @@ export const room: Room = {
       const mine = c.req.query("user") !== undefined && me !== null;
       const words = (c.req.query("q") ?? "").trim().slice(0, 100);
       const like = `%${words.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+      const closed =
+        me !== null && (actor.level === "admin" || actor.level === "master_admin")
+          ? []
+          : await closedGroups(kit.db, me);
       const rows = await kit.db.sql<
         {
           id: string;
@@ -529,15 +646,16 @@ export const room: Room = {
           logo_key: string | null;
           status: string | null;
           members: number;
+          private: boolean;
         }[]
       >`
-        select g.id, g.name, g.about, g.owner_id, g.join_mode, g.logo_key,
+        select g.private, g.id, g.name, g.about, g.owner_id, g.join_mode, g.logo_key,
           (select m.status from groups_members m where m.group_id = g.id and m.person_id = ${me ?? ""})
             as status,
           (select count(*)::int from groups_members m where m.group_id = g.id and m.status = 'member')
             as members
         from groups_groups g
-        where not g.layer_only
+        where not g.layer_only and not g.id = any(${closed})
           and (${me === null} or ${mine} or g.owner_id <> ${me ?? ""})
           and (not ${mine} or exists (select 1 from groups_members m
             where m.group_id = g.id and m.person_id = ${me ?? ""} and m.status = 'member'))
@@ -661,6 +779,7 @@ export const room: Room = {
                   <div class="group-row-text">
                     <h2>
                       <a href={`/groups/${g.id}`}>{g.name}</a>
+                      {g.private ? <span class="group-badge">Private</span> : null}
                     </h2>
                     <p class="meta">
                       {g.members} {g.members === 1 ? "member" : "members"} - {open}{" "}
@@ -795,7 +914,10 @@ export const room: Room = {
     router.get("/new", async (c) => {
       const actor = await actorOf(kit.db, c);
       if (!allowed(actor, "groups.create")) return c.redirect("/accounts/sign-in", 303);
-      const layerOf = await groupById(kit.db, c.req.query("layer_of") ?? "");
+      const wanted = c.req.query("layer_of") ?? "";
+      const layerOf = (await maySeeGroup(kit.db, actor, wanted))
+        ? await groupById(kit.db, wanted)
+        : null;
       return screen(
         c,
         kit,
@@ -812,7 +934,9 @@ export const room: Room = {
       const name = text(form, "name");
       const about = text(form, "about");
       const joinMode = text(form, "join") === "request" ? "request" : "open";
-      const parent = await groupById(kit.db, text(form, "layer_of"));
+      const asked = await groupById(kit.db, text(form, "layer_of"));
+      const parent = asked !== null && (await maySeeGroup(kit.db, actor, asked.id)) ? asked : null;
+      const isPrivate = parent === null && text(form, "private") === "yes";
       const parentId = parent === null ? null : (parent.parentId ?? parent.id);
       const again = (problem: string) =>
         screen(
@@ -825,6 +949,7 @@ export const room: Room = {
             joinMode={joinMode}
             problem={problem}
             layerOf={parentId ?? undefined}
+            isPrivate={isPrivate}
           />,
         );
       const n = await kit.doorIn.takeIn(name, "site");
@@ -833,13 +958,16 @@ export const room: Room = {
       if (!a.ok) return again("Something in the body is not allowed.");
       const id = newId();
       await kit.db.sql`
-        insert into groups_groups (id, name, about, owner_id, join_mode, parent_id, layer_only)
-        values (${id}, ${n.text}, ${a.text}, ${actor.personId}, ${joinMode}, ${parentId}, ${parentId !== null})
+        insert into groups_groups
+          (id, name, about, owner_id, join_mode, parent_id, layer_only, private)
+        values (${id}, ${n.text}, ${a.text}, ${actor.personId}, ${joinMode}, ${parentId},
+          ${parentId !== null}, ${isPrivate})
       `;
       await kit.db.sql`
         insert into groups_members (group_id, person_id, status)
         values (${id}, ${actor.personId}, 'member')
       `;
+      if (isPrivate) await aidOff(id);
       if (!(await saveLogo(id, form)))
         return c.redirect(
           `/groups/${id}?note=${encodeURIComponent("The logo must be a JPEG or PNG picture.")}`,
@@ -848,7 +976,7 @@ export const room: Room = {
       const by = { personId: actor.personId, throughAssistant: false };
       await kit.events.emit("groups.created", by, null, { groupId: id, name: n.text });
       // The pop-up about mod aids opens once, after a person creates their first group (LNP28).
-      const hello = parentId === null && (await greetAid(kit.db, actor.personId));
+      const hello = parentId === null && !isPrivate && (await greetAid(kit.db, actor.personId));
       return c.redirect(
         `/groups/${id}?note=${encodeURIComponent("Group was successfully created.")}` +
           (hello ? "#mod-aid-hello" : ""),
@@ -873,6 +1001,7 @@ export const room: Room = {
           editing={group.id}
           layerOf={group.parentId ?? undefined}
           owns={actor.personId === group.ownerId}
+          isPrivate={group.private}
         />,
       );
     });
@@ -893,6 +1022,7 @@ export const room: Room = {
           : text(form, "join") === "request"
             ? "request"
             : "open";
+      const isPrivate = group.parentId !== null ? group.private : text(form, "private") === "yes";
       const again = (problem: string) =>
         screen(
           c,
@@ -906,6 +1036,7 @@ export const room: Room = {
             editing={group.id}
             layerOf={group.parentId ?? undefined}
             owns={owns}
+            isPrivate={isPrivate}
           />,
         );
       const n = await kit.doorIn.takeIn(name, "site");
@@ -917,8 +1048,14 @@ export const room: Room = {
         body = a.text;
       }
       await kit.db.sql`
-        update groups_groups set name = ${n.text}, about = ${body}, join_mode = ${joinMode} where id = ${group.id}
+        update groups_groups set name = ${n.text}, about = ${body}, join_mode = ${joinMode}
+        where id = ${group.id}
       `;
+      if (group.parentId === null && isPrivate !== group.private) {
+        await kit.db.sql`update groups_groups set private = ${isPrivate} where id = ${group.id}`;
+        await groupPostsChanged(kit.db, await withLayers(kit.db, group.id), false);
+        if (isPrivate) await aidOff(group.id);
+      }
       if (!(await saveLogo(group.id, form)))
         return again("The logo must be a JPEG or PNG picture.");
       return c.redirect(
@@ -937,7 +1074,7 @@ export const room: Room = {
       const keys = await kit.db.sql<{ logo_key: string | null }[]>`
         select logo_key from groups_groups where id = ${group.id} or parent_id = ${group.id}
       `;
-      await kit.db.sql`delete from groups_groups where id = ${group.id}`;
+      await dropGroup(group.id);
       for (const k of keys) if (k.logo_key !== null) await kit.files.remove(k.logo_key);
       const back = group.parentId === null ? "/groups" : `/groups/${group.parentId}`;
       return c.redirect(
@@ -1163,6 +1300,9 @@ export const room: Room = {
             <div class="group-hero-text">
               {isLayer ? <p class="group-kind">Layer of {top?.name ?? ""}</p> : null}
               <h1 class="group-name">{group.name}</h1>
+              {group.private ? (
+                <p class="group-kind">Private: only members and Needpedia's admins see it</p>
+              ) : null}
               <p class="group-stats">
                 {stat(joined.length, "member", "members")}
                 {stat(openTasks.length, "open task", "open tasks")}
@@ -1521,7 +1661,8 @@ export const room: Room = {
       if (me === null || !allowed(actor, "groups.ask-to-join"))
         return c.redirect("/accounts/sign-in", 303);
       const back = await backTo(c, `/groups/${group.id}`);
-      if (group.parentId !== null || me === group.ownerId) return c.redirect(back, 303);
+      if (group.parentId !== null || me === group.ownerId || group.private)
+        return c.redirect(back, 303);
       const status = group.joinMode === "open" ? "member" : "requested";
       const made = await kit.db.sql`
         insert into groups_members (group_id, person_id, status)

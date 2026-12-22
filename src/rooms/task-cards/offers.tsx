@@ -10,7 +10,14 @@ import { Hidden, Icon, STAMP } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
 import { MapScripts, openPost, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
-import { adminIdsOf, groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
+import {
+  adminIdsOf,
+  groupNames,
+  groupOwnerId,
+  maySeeGroup,
+  memberIdsOf,
+  runsGroup,
+} from "../groups/offers.tsx";
 import { SectionTitle, ago } from "../sections/offers.tsx";
 import { notifyPerson } from "../notifications/offers.tsx";
 
@@ -462,6 +469,8 @@ export async function openTaskCounts(db: Database, ids: string[]): Promise<Map<s
 export async function openTasks(
   db: Database,
   most: number,
+  // Whose eyes to look with: tasks on posts and in groups they may not see are left out.
+  actor: Actor,
   // Which kinds to look up (LNP45d, to save tokens): Available unless they asked for others.
   kinds: string[] = ["Available Tasks"],
 ): Promise<
@@ -475,7 +484,7 @@ export async function openTasks(
     status: string;
   }[]
 > {
-  const rows = await db.sql<
+  const found = await db.sql<
     {
       id: string;
       title: string;
@@ -491,11 +500,21 @@ export async function openTasks(
     where status in ${db.sql(kinds)}
       and (status <> 'Available Tasks' or assignee_id is null)
     order by case priority when 'Urgent' then 0 when 'Pressing' then 1 else 2 end, created_at desc
-    limit ${most}
+    limit 500
   `;
+  const rows: (typeof found)[number][] = [];
+  for (const r of found) {
+    if (rows.length >= most) break;
+    const seen =
+      r.group_id !== null
+        ? await maySeeGroup(db, actor, r.group_id)
+        : (await openPost(db, actor, r.post_id ?? "", true)) !== null;
+    if (seen) rows.push(r);
+  }
   const names = await groupNames(
     db,
     rows.flatMap((r) => (r.group_id === null ? [] : [r.group_id])),
+    actor,
   );
   const posts = new Map<string, string>();
   for (const r of rows)
@@ -1352,10 +1371,7 @@ export async function taskMarks(
       // LNP46d: a new task on the group page she's beside.
       const f = await readFields(kit, taskForm(said, null));
       if (typeof f === "string") note = `(I couldn't add that task: ${f})`;
-      else if (
-        (await groupNames(kit.db, [groupId])).size === 0 ||
-        !allowed(actor, "task-cards.create")
-      )
+      else if (!(await maySeeGroup(kit.db, actor, groupId)) || !allowed(actor, "task-cards.create"))
         note = "(I couldn't add that task here.)";
       else {
         added = await addGroupTask(
@@ -1460,14 +1476,18 @@ function postPlace(form: Record<string, unknown>) {
 export const room: Room = {
   key: "task-cards",
   mount(router, kit) {
-    // A task on a private post is seen only by who may see the post (LNP54b): every address of
-    // one task answers "not found" to everyone else.
+    const maySeeTask = async (
+      actor: Actor,
+      t: { group_id: string | null; post_id: string | null },
+    ): Promise<boolean> =>
+      t.group_id !== null
+        ? maySeeGroup(kit.db, actor, t.group_id)
+        : (await openPost(kit.db, actor, t.post_id ?? "", false)) !== null;
+    // A task on a private post or in a private group is seen only by who may see that (LNP54b,
+    // LNP54c): every address of one task answers "not found" to everyone else.
     router.use("/:id/*", async (c, next) => {
       const t = await taskById(kit.db, c.req.param("id") ?? "");
-      if (t?.post_id !== null && t?.post_id !== undefined) {
-        const actor = await actorOf(kit.db, c);
-        if ((await openPost(kit.db, actor, t.post_id, false)) === null) return c.notFound();
-      }
+      if (t !== null && !(await maySeeTask(await actorOf(kit.db, c), t))) return c.notFound();
       await next();
       return;
     });
@@ -1552,7 +1572,7 @@ export const room: Room = {
 
     router.post("/new/:groupId", async (c) => {
       const groupId = c.req.param("groupId");
-      if ((await groupNames(kit.db, [groupId])).size === 0) return c.notFound();
+      if (!(await maySeeGroup(kit.db, await actorOf(kit.db, c), groupId))) return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null || !allowed(actor, "task-cards.create"))
         return c.redirect("/accounts/sign-in", 303);
@@ -1579,7 +1599,7 @@ export const room: Room = {
     router.get("/new", async (c) => {
       const raw = (c.req.query("group") ?? "").trim().slice(0, 40);
       const groupId = /^\d+$/.test(raw) ? oldSiteId("group", raw) : raw;
-      if ((await groupNames(kit.db, [groupId])).size === 0) return c.notFound();
+      if (!(await maySeeGroup(kit.db, await actorOf(kit.db, c), groupId))) return c.notFound();
       const actor = await actorOf(kit.db, c);
       if (actor.personId === null || !allowed(actor, "task-cards.create"))
         return c.redirect("/accounts/sign-in", 303);
@@ -1763,15 +1783,15 @@ export const room: Room = {
     router.get("/picture/:id", async (c) => {
       const id = c.req.param("id");
       if (!isId(id)) return c.notFound();
-      const rows = await kit.db.sql<{ file_key: string; post_id: string | null }[]>`
-        select x.file_key, t.post_id from task_cards_pictures x
+      const rows = await kit.db.sql<
+        { file_key: string; post_id: string | null; group_id: string | null }[]
+      >`
+        select x.file_key, t.post_id, t.group_id from task_cards_pictures x
         join task_cards_tasks t on t.id = x.task_id where x.id = ${id}
       `;
       const row = rows[0];
       if (row === undefined) return c.notFound();
-      const seer = await actorOf(kit.db, c);
-      if (row.post_id !== null && (await openPost(kit.db, seer, row.post_id, false)) === null)
-        return c.notFound();
+      if (!(await maySeeTask(await actorOf(kit.db, c), row))) return c.notFound();
       const file = await kit.files.get(row.file_key);
       if (file === null) return c.notFound();
       return c.body(new Uint8Array(file.bytes), 200, {
@@ -1785,18 +1805,30 @@ export const room: Room = {
 // Tasks and comments on them written since a time, for the AI check (phone-alerts).
 export async function tasksSince(db: Database, after: Date) {
   const rows = await db.sql<
-    { id: string; task_id: string; person_id: string; title: string; body: string; at: Date }[]
+    {
+      id: string;
+      task_id: string;
+      post_id: string | null;
+      group_id: string | null;
+      person_id: string;
+      title: string;
+      body: string;
+      at: Date;
+    }[]
   >`
-    select id, id as task_id, person_id, title, description as body, created_at as at
+    select id, id as task_id, post_id, group_id, person_id, title, description as body,
+      created_at as at
     from task_cards_tasks where created_at > ${after}
     union all
-    select id, task_id, person_id, '', body, at from task_cards_comments where at > ${after}
+    select k.id, k.task_id, t.post_id, t.group_id, k.person_id, '', k.body, k.at
+    from task_cards_comments k join task_cards_tasks t on t.id = k.task_id where k.at > ${after}
     order by at, id limit 100`;
   return rows.map((r) => ({
     id: `task-${r.id}`,
     personId: r.person_id,
     text: `${r.title}\n\n${r.body}`,
     link: `/task-cards/${r.task_id}`,
+    ...(r.group_id !== null ? { groupId: r.group_id } : { postId: r.post_id ?? "" }),
     at: r.at,
   }));
 }

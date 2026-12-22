@@ -16,6 +16,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { Icon, STAMP } from "../../theme/offers.tsx";
 import { DONATE_LINKS } from "../../core/adapters/offers.ts";
+import type { Actor } from "../../core/permissions/offers.ts";
 import { openTasks } from "../task-cards/offers.tsx";
 import { nameOf } from "../accounts/offers.tsx";
 
@@ -488,7 +489,7 @@ export async function actOnSubscribe(
 
 // What Yvonne is told about supporting Needpedia, with the open tasks when the person's message
 // is about helping (LNP43c).
-export async function supportHow(db: Database, said: string): Promise<string> {
+export async function supportHow(db: Database, said: string, actor: Actor): Promise<string> {
   const lines = [
     "\n\nSupporting Needpedia (needpedia.org/support). Subscriptions are whole dollars a month,",
     `added one at a time: server space (their space limit up ${PER_DOLLAR.spaceGb} GB for each dollar),`,
@@ -510,7 +511,7 @@ export async function supportHow(db: Database, said: string): Promise<string> {
     kinds.push("Under Progress");
   if (/\b(completed?|finished|done)\b/i.test(said)) kinds.push("Completed Tasks");
   if (kinds.length > 1 && !/\b(available|open)\b/i.test(said)) kinds.shift();
-  const tasks = await openTasks(db, 8, kinds);
+  const tasks = await openTasks(db, 8, actor, kinds);
   const kindWords = kinds.map((k) => k.replace(" Tasks", "").toLowerCase()).join(" and ");
   const fresh =
     ` This list is looked up fresh for this very message, across every group and post, most` +

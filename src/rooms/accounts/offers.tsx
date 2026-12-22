@@ -692,9 +692,9 @@ function RulesPopUp(props: { back: string }) {
           <p>Needpedia is for people 16 and over.</p>
           <p>
             Yvonne, Needpedia's AI helper, reads everything written on Needpedia, private messages
-            included, to help keep people safe. If she sees something that might hurt someone, she
-            may remind you of the rules or let the site admins know. Obvious jokes are treated as
-            jokes.
+            included, except private posts and private groups, to help keep people safe. If she sees
+            something that might hurt someone, she may remind you of the rules or let the site
+            admins know. Obvious jokes are treated as jokes.
           </p>
           <p>
             <a href="/rules">Read the short rules</a>

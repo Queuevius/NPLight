@@ -75,7 +75,7 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
     assert.doesNotMatch(page, /id="rulesModal"/);
     page = await open(base, ada, "/rules");
     assert.match(page, /Rules \(the short version\)/);
-    assert.match(page, /Yvonne reads everything/);
+    assert.match(page, /Yvonne reads everything<\/strong> outside private groups/);
     const ok = await send(base, ada, "/accounts/rules", { answer: "ok", back: "/posts" });
     assert.equal(ok.status, 303);
     assert.equal(ok.headers.get("location"), "/posts");
@@ -247,16 +247,37 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
       await db.sql`
         insert into phone_alerts_state (name, value) values (${`${place}-cursor`}, ${old})`;
     }
+    // Only what everyone may see (LNP54c): the same in a private group or on a private post,
+    // written first, is never read.
+    await db.sql`insert into groups_groups (id, name, about, owner_id, join_mode, private)
+      values ('00000000000000000000000pbb', 'Open', '', ${adaId}, 'open', false),
+        ('00000000000000000000000prv', 'Shut', '', ${adaId}, 'open', true)`;
+    await send(base, ada, "/posts/new", { ...form, title: "Seen by all" });
+    await send(base, ada, "/posts/new", { ...form, title: "Seen by few", private: "yes" });
+    const postId = async (title: string) =>
+      (await db.sql<{ id: string }[]>`select id from posts_posts where title = ${title}`)[0]?.id ??
+      "";
+    const all1 = await postId("Seen by all");
+    const few = await postId("Seen by few");
+    const shut = "FLAG | unethical | hidden";
+    await db.sql`insert into topics_topics (id, group_id, person_id, body)
+      values (${"7".repeat(26)}, '00000000000000000000000prv', ${caraId}, ${shut})`;
+    await db.sql`insert into sections_entries (id, post_id, kind, person_id, body)
+      values (${"8".repeat(26)}, ${few}, 'objective', ${caraId}, ${shut})`;
+    await db.sql`insert into task_cards_tasks (id, group_id, person_id, title)
+      values (${"9".repeat(26)}, '00000000000000000000000prv', ${caraId}, ${shut})`;
+    await db.sql`insert into posts_comments (id, post_id, person_id, body)
+      values (${"a".repeat(26)}, ${few}, ${caraId}, ${shut})`;
     const bad = (n: string) => `FLAG | unethical | ${n}`;
     const id = (n: string) => n.repeat(20) + "yvonne";
     await db.sql`insert into topics_topics (id, group_id, person_id, body)
-      values (${id("2")}, 'g1', ${caraId}, ${bad("talk")})`;
+      values (${id("2")}, '00000000000000000000000pbb', ${caraId}, ${bad("talk")})`;
     await db.sql`insert into sections_entries (id, post_id, kind, person_id, body)
-      values (${id("3")}, 'p1', 'objective', ${caraId}, ${bad("entry")})`;
+      values (${id("3")}, ${all1}, 'objective', ${caraId}, ${bad("entry")})`;
     await db.sql`insert into tokens_tokens (id, post_id, person_id, kind, body)
-      values (${id("4")}, 'p1', ${caraId}, 'note', ${bad("token")})`;
+      values (${id("4")}, ${all1}, ${caraId}, 'note', ${bad("token")})`;
     await db.sql`insert into task_cards_tasks (id, group_id, person_id, title)
-      values (${id("5")}, 'g1', ${caraId}, ${bad("task")})`;
+      values (${id("5")}, '00000000000000000000000pbb', ${caraId}, ${bad("task")})`;
     await db.sql`insert into bartering_gigs (id, person_id, title, area_tag, amount)
       values (${id("6")}, ${caraId}, ${bad("gig")}, 'x', 1)`;
     const read = async () =>
@@ -271,6 +292,7 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
       seen = await read();
     }
     for (const x of all) assert.ok(seen.includes(x), `Yvonne read the ${x}: ${seen.join()}`);
+    assert.equal(seen.includes("hidden"), false, "nothing private was read");
   } finally {
     await db.close();
     await rig.stop();

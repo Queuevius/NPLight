@@ -6,7 +6,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, makeRef, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, TextArea } from "../../theme/offers.tsx";
-import { actingGroup } from "../groups/offers.tsx";
+import { speakingGroup } from "../groups/offers.tsx";
 import { openPost } from "../posts/offers.tsx";
 
 export const KINDS = ["objective", "interest", "related"] as const;
@@ -367,7 +367,7 @@ export const room: Room = {
         `;
         parentId = found[0]?.id ?? null;
       }
-      const groupId = await actingGroup(kit.db, actor.personId);
+      const groupId = await speakingGroup(kit.db, actor.personId, post.groupId);
       await kit.db.sql`
         insert into sections_entries (id, post_id, kind, person_id, group_id, parent_id, body)
         values (${newId()}, ${post.id}, ${kind}, ${actor.personId}, ${groupId}, ${parentId},
@@ -488,6 +488,7 @@ export async function entriesSince(db: Database, after: Date) {
     personId: r.person_id,
     text: r.body,
     link: `/posts/${r.post_id}#entry-${r.id}`,
+    postId: r.post_id,
     at: r.at,
   }));
 }

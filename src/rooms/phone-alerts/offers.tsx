@@ -8,11 +8,12 @@
 import type { Context } from "hono";
 import type { Kit, Reading, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { actorOf, allowed, levelOf } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, levelOf, type Actor } from "../../core/permissions/offers.ts";
 import { newId } from "../../core/ids/offers.ts";
 import { safeForAi } from "../../core/adapters/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
-import { writingSince } from "../posts/offers.tsx";
+import { anyoneMaySee, writingSince } from "../posts/offers.tsx";
+import { maySeeGroup } from "../groups/offers.tsx";
 import { messagesSince } from "../messages/offers.tsx";
 import { gigsSince } from "../bartering/offers.tsx";
 import { entriesSince } from "../sections/offers.tsx";
@@ -576,7 +577,17 @@ async function cursorOf(kit: Kit, name: string): Promise<Date | null> {
   return null;
 }
 
-type Written = { id: string; personId: string; text: string; link: string; at: Date };
+type Written = {
+  id: string;
+  personId: string;
+  text: string;
+  link: string;
+  at: Date;
+  // Where it was written, when that may be private.
+  postId?: string;
+  groupId?: string;
+};
+const NOBODY: Actor = { personId: null, level: "visitor", throughAssistant: false };
 const PLACES: [string, "post" | "comment", (db: Database, after: Date) => Promise<Written[]>][] = [
   ["talk-cursor", "comment", talkSince],
   ["entries-cursor", "comment", entriesSince],
@@ -600,14 +611,25 @@ export async function checkWriting(kit: Kit): Promise<void> {
     }));
     if (!(await checkList(kit, "writing-cursor", items))) return;
   }
-  // Everything else people write where others read it (LNP54b), private posts' and groups'
-  // included: groups' Talk, objectives and related content, tokens, tasks and gigs.
+  // Everything else people write where everyone can read it (LNP54b): groups' Talk, objectives
+  // and related content, tokens, tasks and gigs. Never in a private post or group (LNP54c).
   for (const [cursor, kind, since] of PLACES) {
     const from = await cursorOf(kit, cursor);
     if (from === null) continue;
-    const items: Item[] = (await since(kit.db, from)).map((w) => ({
-      ...w,
+    const open: Written[] = [];
+    for (const w of await since(kit.db, from)) {
+      const hidden =
+        w.groupId !== undefined
+          ? !(await maySeeGroup(kit.db, NOBODY, w.groupId))
+          : w.postId !== undefined && !(await anyoneMaySee(kit.db, w.postId));
+      if (!hidden) open.push(w);
+    }
+    const items: Item[] = open.map((w) => ({
       kind,
+      id: w.id,
+      personId: w.personId,
+      link: w.link,
+      at: w.at,
       text: plain(w.text).slice(0, AI_LONGEST),
     }));
     if (!(await checkList(kit, cursor, items))) return;
