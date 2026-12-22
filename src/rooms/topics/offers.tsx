@@ -204,3 +204,20 @@ export const room: Room = {
     });
   },
 };
+
+// What was said in groups' Talk since a time, for the AI check (phone-alerts).
+export async function talkSince(db: Database, after: Date) {
+  const rows = await db.sql<
+    { id: string; group_id: string; person_id: string; body: string; at: Date }[]
+  >`
+    select id, group_id, person_id, body, greatest(at, coalesce(edited_at, at)) as at
+    from topics_topics where greatest(at, coalesce(edited_at, at)) > ${after}
+    order by 5, id limit 100`;
+  return rows.map((r) => ({
+    id: `talk-${r.id}`,
+    personId: r.person_id,
+    text: r.body,
+    link: `/groups/${r.group_id}#topics`,
+    at: r.at,
+  }));
+}

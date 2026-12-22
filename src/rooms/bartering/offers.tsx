@@ -317,7 +317,7 @@ export const room: Room = {
 
     // The old gigs/_list: each gig with Edit and Delete for the person who offered it, its
     // title, area tag, author, day, words and amount.
-    const gigItems = async (gigs: Gig[], personId: string): Promise<Child[]> => {
+    const gigItems = async (gigs: Gig[], personId: string, here: string): Promise<Child[]> => {
       const items: Child[] = [];
       for (const g of gigs) {
         const mine = g.person_id === personId;
@@ -353,6 +353,7 @@ export const room: Room = {
             <em>{day(g.created_at)}</em>
             <GigText html={g.body} />
             <p>{shown(g.amount)}</p>
+            {await vyybeMeter(kit.db, "gig", g.id, personId, here)}
           </div>,
         );
       }
@@ -370,7 +371,7 @@ export const room: Room = {
           where w.person_id = ${personId}
         order by created_at
       `;
-      const items = await gigItems(gigs, personId);
+      const items = await gigItems(gigs, personId, "/bartering/gigs");
       const body = (
         <div class="gig-page">
           <h1 class="center">
@@ -403,7 +404,7 @@ export const room: Room = {
           {gigs.length === 0 ? (
             <h4 class="alert-box warning center">You have not accepted any gig yet</h4>
           ) : null}
-          {await gigItems(gigs, personId)}
+          {await gigItems(gigs, personId, "/bartering/gigs/my-accepted")}
         </div>
       );
       return page(c, "My Gigs", personId, body);
@@ -1031,4 +1032,20 @@ export async function adminDestroyGig(db: Database, id: string): Promise<boolean
     delete from bartering_gigs where id = ${id} returning id
   `;
   return rows.length > 0;
+}
+
+// Gigs written or changed since a time, for the AI check (phone-alerts).
+export async function gigsSince(db: Database, after: Date) {
+  const rows = await db.sql<
+    { id: string; person_id: string; title: string; body: string; at: Date }[]
+  >`
+    select id, person_id, title, body, updated_at as at from bartering_gigs
+    where updated_at > ${after} and not disabled order by updated_at, id limit 100`;
+  return rows.map((r) => ({
+    id: `gig-${r.id}`,
+    personId: r.person_id,
+    text: `${r.title}\n\n${r.body}`,
+    link: `/bartering/gigs/${r.id}`,
+    at: r.at,
+  }));
 }

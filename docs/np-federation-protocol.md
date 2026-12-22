@@ -143,6 +143,5 @@ social media. A public post's page can still be read by anyone, as any web page 
   know how many posts there are, when new one gets created the others get an update." Plan:
   docs/post-numbers.md.
 - Random people balloted to decide, in place of captains only: the Muster Plan (above).
-- Notices on the old site for comments made on NP Light (the other way works since LNP54).
 - A comment hidden by the old site's admins stays on NP Light (each comment is changed only
   where it was made).

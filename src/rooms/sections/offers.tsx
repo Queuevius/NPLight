@@ -473,3 +473,21 @@ export async function recentEntries(
     at: r.at,
   }));
 }
+
+// Objectives, interest and related content written since a time, for the AI check.
+export async function entriesSince(db: Database, after: Date) {
+  const rows = await db.sql<
+    { id: string; post_id: string; person_id: string; body: string; at: Date }[]
+  >`
+    select id, post_id, person_id, body, greatest(at, coalesce(edited_at, at)) as at
+    from sections_entries
+    where greatest(at, coalesce(edited_at, at)) > ${after} and deleted_at is null
+    order by 5, id limit 100`;
+  return rows.map((r) => ({
+    id: `entry-${r.id}`,
+    personId: r.person_id,
+    text: r.body,
+    link: `/posts/${r.post_id}#entry-${r.id}`,
+    at: r.at,
+  }));
+}

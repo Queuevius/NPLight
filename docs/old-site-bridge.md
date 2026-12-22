@@ -78,11 +78,17 @@ wiki posts do."
   While off, every /bridge address answers 503 and the programs on the old server keep their
   place, so what was missed crosses when it is on again.
 
+## Added in LNP54b
+
+- People on the old site hear of comments made on NP Light: the writer of an old-site post, and
+  for a reply, everyone on the old site in that thread, with the same notices the old site gives
+  for its own comments (its notifications table). No emails, and nothing for a comment older than
+  a day. A writer of an NP Light post is told on NP Light only.
+
 ## Not done yet
 
 - A comment the old site keeps from NP Light and then hides (an admin marks it inappropriate)
   stays on NP Light: a comment is changed only on the instance it was made on.
-- People on the old site don't hear of a comment made on NP Light (no notice, no email).
 - The set_post line lives in the old server's current release: the next deploy of the old
   site's code (Queuevius/Needpedia) needs it too.
 - Post numbers agreed across instances, and leaving a network: see post-numbers.md.
@@ -219,6 +225,8 @@ print("bridge: %(new)d new, %(changed)d changed posts, %(comments)d comments, sh
 # those posts and on the old site's own posts: each kept here as a comment (np_bridge_comments
 # links it to its NP Light ID), changed when it changes there, deleted when it is deleted there.
 # Comments that came from here are never kept twice.
+# A new comment tells people here as the old site's own do (LNP54b): the post's writer when the
+# post was made here, and for a reply, the people here in that thread. Nothing older than a day.
 #   np-old-bridge-back                     the each-minute run
 #   np-old-bridge-back --send-home 685 686 once: NP Light's words for those old-site posts become
 #                                          their newest version here (the old ones stay in history)
@@ -394,6 +402,7 @@ def keep_comment(k, ours):
     shown = "true" if k.get("shown") else "false"
     run_sql("""do $do$
 declare v_user bigint; v_post bigint; v_parent bigint; v_id bigint;
+  v_made timestamptz := %s::timestamptz;
 begin
 %s
 if v_post is null or not exists (select 1 from posts where id = v_post) then return; end if;
@@ -407,13 +416,27 @@ if v_id is null then
   values (v_user, v_post, 'Post', %s, v_parent, 0, false, %s::timestamptz, now())
   returning id into v_id;
   insert into np_bridge_comments (lnp_id, comment_id) values (%s, v_id);
+  if v_made > now() - interval '1 day' then
+    insert into notifications (recipient_id, actor_id, action, notifiable_type, notifiable_id,
+      post_id, created_at, updated_at)
+    select distinct who, v_user, case when v_parent is null then 'comment_created'
+      else 'comment_replied' end, 'User', v_user, v_post::int, now(), now()
+    from (select p.user_id as who from posts p
+        where p.id = v_post and not coalesce(p.federated, false)
+      union select c.user_id from comments c
+        where v_parent is not null and (c.id = v_parent or c.parent_id = v_parent)
+          and coalesce(c.status, 0) = 0
+          and not exists (select 1 from np_bridge_comments m where m.comment_id = c.id)) t
+    where who <> v_user;
+  end if;
 elsif %s then
   update comments set body = %s, status = 0, updated_at = now() where id = v_id;
 else
   update comments set status = 1, updated_at = now() where id = v_id;
 end if;
-end $do$;""" % (post, parent, lit(k["id"]), shown, person_sql(k.get("person", {})),
-                lit(k.get("text", "")), lit(k["createdAt"]), lit(k["id"]), shown,
+end $do$;""" % (lit(k["createdAt"]), post, parent, lit(k["id"]), shown,
+                person_sql(k.get("person", {})), lit(k.get("text", "")),
+                lit(k["createdAt"]), lit(k["id"]), shown,
                 lit(k.get("text", ""))))
     return True
 

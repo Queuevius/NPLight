@@ -27,7 +27,7 @@ import {
   subscriptionsOf,
 } from "../assistants/offers.tsx";
 import { LOOK_GUIDE } from "./look-guide.tsx";
-import { postLines, postAddress, postIdFor } from "../posts/offers.tsx";
+import { openPost, personMaySee, postLines, postAddress, postIdFor } from "../posts/offers.tsx";
 import { membersOf, personScreen } from "../messages/offers.tsx";
 
 // True when this person tracks this post.
@@ -840,6 +840,8 @@ export const room: Room = {
       for (const t of trackers) {
         if (t.person_id === actorId || skip.includes(t.person_id)) continue;
         if (choice !== undefined && !t[choice]) continue;
+        // Nothing about a private post goes to someone who may not see it (LNP54b).
+        if (!(await personMaySee(kit.db, t.person_id, postId))) continue;
         await leave(kit.db, t.person_id, `track:${event.kind}`, text, link);
       }
     };
@@ -1419,6 +1421,8 @@ export const room: Room = {
         return c.redirect("/accounts/sign-in", 303);
       const form = await c.req.parseBody();
       const yes = (k: string) => form[k] === "yes";
+      if (!yes("stop") && (await openPost(kit.db, actor, postId, false)) === null)
+        return c.notFound();
       if (yes("stop")) {
         await kit.db.sql`
           delete from notifications_tracks

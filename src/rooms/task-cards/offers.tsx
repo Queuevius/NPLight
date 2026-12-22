@@ -8,7 +8,7 @@ import { isId, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
 import { Hidden, Icon, STAMP } from "../../theme/offers.tsx";
 import { MAPS } from "../../core/adapters/offers.ts";
-import { MapScripts, postAddress, postById } from "../posts/offers.tsx";
+import { MapScripts, openPost, postAddress, postById } from "../posts/offers.tsx";
 import { nameOf, personNamed, screen } from "../accounts/offers.tsx";
 import { adminIdsOf, groupNames, groupOwnerId, memberIdsOf, runsGroup } from "../groups/offers.tsx";
 import { SectionTitle, ago } from "../sections/offers.tsx";
@@ -1368,7 +1368,7 @@ export async function taskMarks(
         note = `I added the task "${f.title}".`;
       }
     } else if (m[1] === undefined) {
-      const post = postNumber === "" ? null : await postById(kit.db, postNumber);
+      const post = postNumber === "" ? null : await openPost(kit.db, actor, postNumber, true);
       const f =
         post === null || !TASK_POST_TYPES.includes(post.type)
           ? "Tasks go on Idea and Subject posts."
@@ -1460,6 +1460,18 @@ function postPlace(form: Record<string, unknown>) {
 export const room: Room = {
   key: "task-cards",
   mount(router, kit) {
+    // A task on a private post is seen only by who may see the post (LNP54b): every address of
+    // one task answers "not found" to everyone else.
+    router.use("/:id/*", async (c, next) => {
+      const t = await taskById(kit.db, c.req.param("id") ?? "");
+      if (t?.post_id !== null && t?.post_id !== undefined) {
+        const actor = await actorOf(kit.db, c);
+        if ((await openPost(kit.db, actor, t.post_id, false)) === null) return c.notFound();
+      }
+      await next();
+      return;
+    });
+
     kit.every(60 * 60 * 1000, async () => {
       await tellCheckbacks(kit.db);
     });
@@ -1497,9 +1509,9 @@ export const room: Room = {
 
     // A new task on an Idea or Subject post (LNP45c): anyone signed in may add one.
     router.post("/post/:postId/new", async (c) => {
-      const post = await postById(kit.db, c.req.param("postId"));
-      if (post === null || !TASK_POST_TYPES.includes(post.type)) return c.notFound();
       const actor = await actorOf(kit.db, c);
+      const post = await openPost(kit.db, actor, c.req.param("postId"), true);
+      if (post === null || !TASK_POST_TYPES.includes(post.type)) return c.notFound();
       if (actor.personId === null || !allowed(actor, "task-cards.create"))
         return c.redirect("/accounts/sign-in", 303);
       const form = await c.req.parseBody({ all: true });
@@ -1751,11 +1763,15 @@ export const room: Room = {
     router.get("/picture/:id", async (c) => {
       const id = c.req.param("id");
       if (!isId(id)) return c.notFound();
-      const rows = await kit.db.sql<{ file_key: string }[]>`
-        select file_key from task_cards_pictures where id = ${id}
+      const rows = await kit.db.sql<{ file_key: string; post_id: string | null }[]>`
+        select x.file_key, t.post_id from task_cards_pictures x
+        join task_cards_tasks t on t.id = x.task_id where x.id = ${id}
       `;
       const row = rows[0];
       if (row === undefined) return c.notFound();
+      const seer = await actorOf(kit.db, c);
+      if (row.post_id !== null && (await openPost(kit.db, seer, row.post_id, false)) === null)
+        return c.notFound();
       const file = await kit.files.get(row.file_key);
       if (file === null) return c.notFound();
       return c.body(new Uint8Array(file.bytes), 200, {
@@ -1765,3 +1781,22 @@ export const room: Room = {
     });
   },
 };
+
+// Tasks and comments on them written since a time, for the AI check (phone-alerts).
+export async function tasksSince(db: Database, after: Date) {
+  const rows = await db.sql<
+    { id: string; task_id: string; person_id: string; title: string; body: string; at: Date }[]
+  >`
+    select id, id as task_id, person_id, title, description as body, created_at as at
+    from task_cards_tasks where created_at > ${after}
+    union all
+    select id, task_id, person_id, '', body, at from task_cards_comments where at > ${after}
+    order by at, id limit 100`;
+  return rows.map((r) => ({
+    id: `task-${r.id}`,
+    personId: r.person_id,
+    text: `${r.title}\n\n${r.body}`,
+    link: `/task-cards/${r.task_id}`,
+    at: r.at,
+  }));
+}

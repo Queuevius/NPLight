@@ -239,6 +239,38 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
       select kind, link, detail from phone_alerts_events where kind = 'yvonne-flag'`;
     assert.match(alerts.at(-1)?.link ?? "", /^\/assistants\/yvonne-log#/);
     assert.doesNotMatch(alerts.at(-1)?.detail ?? "", /FLAG \|/);
+
+    // She reads groups' Talk, tasks, gigs, tokens and objectives too (LNP54b).
+    const old = new Date(Date.now() - 60000).toISOString();
+    for (const place of ["talk", "entries", "tokens", "tasks", "gigs"]) {
+      await db.sql`delete from phone_alerts_state where name = ${`${place}-cursor`}`;
+      await db.sql`
+        insert into phone_alerts_state (name, value) values (${`${place}-cursor`}, ${old})`;
+    }
+    const bad = (n: string) => `FLAG | unethical | ${n}`;
+    const id = (n: string) => n.repeat(20) + "yvonne";
+    await db.sql`insert into topics_topics (id, group_id, person_id, body)
+      values (${id("2")}, 'g1', ${caraId}, ${bad("talk")})`;
+    await db.sql`insert into sections_entries (id, post_id, kind, person_id, body)
+      values (${id("3")}, 'p1', 'objective', ${caraId}, ${bad("entry")})`;
+    await db.sql`insert into tokens_tokens (id, post_id, person_id, kind, body)
+      values (${id("4")}, 'p1', ${caraId}, 'note', ${bad("token")})`;
+    await db.sql`insert into task_cards_tasks (id, group_id, person_id, title)
+      values (${id("5")}, 'g1', ${caraId}, ${bad("task")})`;
+    await db.sql`insert into bartering_gigs (id, person_id, title, area_tag, amount)
+      values (${id("6")}, ${caraId}, ${bad("gig")}, 'x', 1)`;
+    const read = async () =>
+      (
+        await db.sql<{ reason: string }[]>`
+          select reason from assistants_yvonne_log where person_id = ${caraId}`
+      ).map((r) => r.reason.split(" ")[0] ?? "");
+    const all = ["talk", "entry", "token", "task", "gig"];
+    let seen = await read();
+    for (let i = 0; i < 60 && !all.every((x) => seen.includes(x)); i += 1) {
+      await pause(1000);
+      seen = await read();
+    }
+    for (const x of all) assert.ok(seen.includes(x), `Yvonne read the ${x}: ${seen.join()}`);
   } finally {
     await db.close();
     await rig.stop();

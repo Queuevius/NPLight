@@ -1,6 +1,6 @@
 // Room 5: Reactions and flags. A 0 to 5 rating, a Lol vote and a like, each kept on its own,
 // so giving one never clears another. Flags send a post to the admins for review.
-// The Vyybe Meter: people's own row of vyybes on every post people write and every time bank
+// The Vyybe Meter: people's own row of vyybes on every post (wiki posts too) and every time bank
 // gig, one tap each; the gear picks which vyybes are on it.
 import type { Context } from "hono";
 import type { Child } from "hono/jsx";
@@ -9,7 +9,7 @@ import type { Database } from "../../core/db/offers.ts";
 import { isId, newId } from "../../core/ids/offers.ts";
 import { actorOf, allowed } from "../../core/permissions/offers.ts";
 import { Button, Hidden, Icon, Modal, TextArea } from "../../theme/offers.tsx";
-import { postAddress, postIdFor } from "../posts/offers.tsx";
+import { openPost, postAddress } from "../posts/offers.tsx";
 import { fediverseName, screen } from "../accounts/offers.tsx";
 import { gigHolder } from "../bartering/offers.tsx";
 
@@ -735,7 +735,7 @@ export const room: Room = {
           home = "/fediverse/feed";
         }
       } else if (kind === "post") {
-        itemId = (await postIdFor(kit.db, c.req.param("id"))) ?? "";
+        itemId = (await openPost(kit.db, actor, c.req.param("id"), false))?.id ?? "";
         if (isId(itemId)) home = await postAddress(kit.db, itemId);
       } else {
         const gig = await gigHolder(kit.db, c.req.param("id"));
@@ -790,9 +790,14 @@ export const room: Room = {
       }
     };
 
+    // The post named in the address, for someone who may see it; empty otherwise (LNP54b).
+    const seenPost = async (c: Context): Promise<string> =>
+      (await openPost(kit.db, await actorOf(kit.db, c), c.req.param("postId") ?? "", false))?.id ??
+      "";
+
     // A flag on a comment or an old version, for the admins.
     router.post("/:postId/item/:kind/:itemId", async (c) => {
-      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
+      const postId = await seenPost(c);
       const kind = c.req.param("kind");
       const itemId = c.req.param("itemId");
       if (!isId(postId) || !isId(itemId) || (kind !== "comment" && kind !== "version"))
@@ -820,7 +825,7 @@ export const room: Room = {
 
     // Takes back this person's flag on a comment or an old version, as the old Un-Flag button.
     router.post("/:postId/item/:kind/:itemId/unflag", async (c) => {
-      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
+      const postId = await seenPost(c);
       const itemId = c.req.param("itemId");
       if (!isId(postId) || !isId(itemId)) return c.notFound();
       const actor = await actorOf(kit.db, c);
@@ -834,7 +839,7 @@ export const room: Room = {
     });
 
     router.post("/:postId/:what", async (c) => {
-      const postId = (await postIdFor(kit.db, c.req.param("postId"))) ?? "";
+      const postId = await seenPost(c);
       const what = c.req.param("what");
       if (!isId(postId)) return c.notFound();
       const actor = await actorOf(kit.db, c);

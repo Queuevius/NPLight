@@ -6,7 +6,7 @@ import type { Context } from "hono";
 import type { Child } from "hono/jsx";
 import type { Kit, Room } from "../../core/room-kit/offers.ts";
 import type { Database } from "../../core/db/offers.ts";
-import { actorOf, allowed, type Actor } from "../../core/permissions/offers.ts";
+import { actorOf, allowed, levelOf, type Actor } from "../../core/permissions/offers.ts";
 import { isId, makeRef, newId, oldSiteId } from "../../core/ids/offers.ts";
 import { mapWords, textOf, toPostHtml, topPieces } from "../../core/post-text/offers.ts";
 import { MAPS, OLD_SITE } from "../../core/adapters/offers.ts";
@@ -145,8 +145,9 @@ const NEEDS: Record<PostType, PostType | "any" | null> = {
   social: null,
   geomaxing: null,
 };
-// Posts people write for themselves, not the wiki: each gets the Vyybe Meter and the Tokens
-// row. Wiki posts (Subjects, Problems, Ideas) keep the rating and the layers.
+// Posts people write for themselves, not the wiki: each gets the Tokens row. Wiki posts
+// (Subjects, Problems, Ideas) have the rating and the layers. Every post has the Vyybe Meter
+// (LNP54b; Tony: "vyybe meters should appear on wiki posts and time bank too").
 export const USER_TYPES: readonly PostType[] = ["quick", "have", "want", "social", "geomaxing"];
 
 // What other servers (Mastodon and friends) gave a post made here: likes, with how many of each
@@ -246,7 +247,7 @@ async function keepFediverseReply(kit: Kit, r: ReplyNews): Promise<void> {
   }
 }
 
-// The Vyybe Meter under a post people write. back is where a tap returns to; after goes at the
+// The Vyybe Meter under a post. back is where a tap returns to; after goes at the
 // end of the meter's row.
 async function userPostBar(
   kit: Kit,
@@ -474,6 +475,13 @@ export async function postsForAdmin(db: Database, words: string): Promise<Post[]
   return rows.map(fromRow);
 }
 
+// Whether a person may see a post, by their ID (LNP54b): for what is sent to them later, such
+// as a notice about a post they track that has since been made private.
+export async function personMaySee(db: Database, personId: string, id: string): Promise<boolean> {
+  const level = await levelOf(db, personId);
+  return canSee(db, { personId, level, throughAssistant: false }, id);
+}
+
 // The posts made for a group that this person may see, oldest first, as the old group page's
 // Posts list shows them.
 export async function postsOfGroup(db: Database, actor: Actor, groupId: string): Promise<Post[]> {
@@ -540,9 +548,9 @@ async function wikiChoices(db: Database): Promise<{
   problems: { id: string; title: string }[];
 }> {
   const rows = await db.sql<{ id: string; title: string; post_type: string }[]>`
-    select id, title, post_type from posts_posts
-    where post_type in ('subject', 'problem') and deleted_at is null and not private
-      and group_id is null and not switched_off
+    select id, title, post_type from posts_posts p
+    where post_type in ('subject', 'problem') and deleted_at is null
+      and group_id is null and not switched_off and ${seeable(db, { me: "", admin: false })}
     order by lower(title) limit 2000
   `;
   return {
@@ -1782,14 +1790,8 @@ async function listCards(kit: Kit, actor: Actor, posts: Post[], here: string) {
             <img src={`/posts/picture/${x.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
           ))}
         </div>
-        {user ? (
-          <>
-            {await userPostBar(kit, p, me, here, flag)}
-            {tagLine}
-          </>
-        ) : (
-          <div class="list-post-flags">{flag}</div>
-        )}
+        {await userPostBar(kit, p, me, here, flag)}
+        {user ? tagLine : null}
         {canWrite ? (
           <form class="add-form comment-box" method="post" action={`/posts/${p.number}/comment`}>
             <Hidden name="back" value={here} />
@@ -4733,8 +4735,9 @@ export const room: Room = {
         if (uuid !== "" && (await nameOf(kit.db, uuid)) === null) return c.notFound();
         const page = Math.max(1, Math.min(1000, Number(c.req.query("page")) || 1));
         const rows = await kit.db.sql<Row[]>`
-          select * from posts_posts
+          select * from posts_posts p
           where owner_id = ${personId} and post_type = ${kind} and deleted_at is null
+            and ${seeable(kit.db, viewerOf(actor))}
           order by created_at desc
         `;
         const pages = Math.max(1, Math.ceil(rows.length / HAVE_PAGE));
@@ -5114,9 +5117,7 @@ export const room: Room = {
                   <img src={`/posts/picture/${p.id}`} alt={`Picture ${i + 1}`} loading="lazy" />
                 ))}
               </div>
-              {USER_TYPES.includes(post.type)
-                ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
-                : null}
+              {await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)}
               {await fediverseCounts(kit, post)}
               <div class="older-actions">
                 <ReportShare
@@ -5339,9 +5340,7 @@ export const room: Room = {
                 />
               ) : null}
             </div>
-            {USER_TYPES.includes(post.type)
-              ? await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)
-              : null}
+            {await userPostBar(kit, post, actor.personId, `/posts/${post.number}`)}
             {await fediverseCounts(kit, post)}
             <div class="post-actions">
               <ReportShare postId={post.id} summary={summary} shares={shares} signedIn={signedIn} />

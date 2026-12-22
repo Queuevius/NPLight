@@ -14,6 +14,11 @@ import { safeForAi } from "../../core/adapters/offers.ts";
 import { nameOf, screen } from "../accounts/offers.tsx";
 import { writingSince } from "../posts/offers.tsx";
 import { messagesSince } from "../messages/offers.tsx";
+import { gigsSince } from "../bartering/offers.tsx";
+import { entriesSince } from "../sections/offers.tsx";
+import { tasksSince } from "../task-cards/offers.tsx";
+import { tokensSince } from "../tokens/offers.tsx";
+import { talkSince } from "../topics/offers.tsx";
 import { yvonneSaw } from "../assistants/offers.tsx";
 
 // Tony's levels (Nov 2026): people on the site at the same moment.
@@ -571,6 +576,15 @@ async function cursorOf(kit: Kit, name: string): Promise<Date | null> {
   return null;
 }
 
+type Written = { id: string; personId: string; text: string; link: string; at: Date };
+const PLACES: [string, "post" | "comment", (db: Database, after: Date) => Promise<Written[]>][] = [
+  ["talk-cursor", "comment", talkSince],
+  ["entries-cursor", "comment", entriesSince],
+  ["tokens-cursor", "comment", tokensSince],
+  ["tasks-cursor", "post", tasksSince],
+  ["gigs-cursor", "post", gigsSince],
+];
+
 // Yvonne reads new posts and comments, then new private messages.
 export async function checkWriting(kit: Kit): Promise<void> {
   if (kit.ai === null) return;
@@ -585,6 +599,18 @@ export async function checkWriting(kit: Kit): Promise<void> {
       at: w.at,
     }));
     if (!(await checkList(kit, "writing-cursor", items))) return;
+  }
+  // Everything else people write where others read it (LNP54b), private posts' and groups'
+  // included: groups' Talk, objectives and related content, tokens, tasks and gigs.
+  for (const [cursor, kind, since] of PLACES) {
+    const from = await cursorOf(kit, cursor);
+    if (from === null) continue;
+    const items: Item[] = (await since(kit.db, from)).map((w) => ({
+      ...w,
+      kind,
+      text: plain(w.text).slice(0, AI_LONGEST),
+    }));
+    if (!(await checkList(kit, cursor, items))) return;
   }
   const messages = await cursorOf(kit, "message-cursor");
   if (messages !== null) {

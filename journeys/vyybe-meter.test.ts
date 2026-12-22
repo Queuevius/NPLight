@@ -1,7 +1,7 @@
 // Uses the Vyybe Meter, the Tokens row and the feed choices the way people would: the starting
 // meter under posts people write and under time bank gigs, a tap gives a vyybe and a second
 // takes it back, the gear changes one person's meter only, readers add tokens, and the Friends
-// Feed hides posts by length, tags and vyybes. Wiki posts keep the rating, with no meter.
+// Feed hides posts by length, tags and vyybes. Wiki posts have the rating and the meter.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
@@ -290,11 +290,12 @@ test("the Vyybe Meter, the Tokens row and feed choices", async () => {
       assert.match(await open(base, ben, "/posts/feed"), new RegExp(`id="post-${longId}"`));
     }
 
-    // A wiki post keeps the rating and has no meter.
+    // A wiki post keeps the rating and has the meter too (LNP54b).
     to = await send(base, ada, "/posts/new", { type: "subject", title: "Housing", body: "Homes" });
     page = await open(base, ada, to);
     assert.match(page, /Housing/);
-    assert.doesNotMatch(page, /vyybe-meter/);
+    assert.match(page, /class="vyybe-meter"/);
+    assert.match(page, /\/rate"/);
   } finally {
     await db.close();
     await rig.stop();

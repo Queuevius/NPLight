@@ -617,3 +617,22 @@ export async function adminDropToken(db: Database, id: string): Promise<boolean>
   `;
   return rows.length > 0;
 }
+
+// Notes, questions, debates and their answers written since a time, for the AI check.
+export async function tokensSince(db: Database, after: Date) {
+  const rows = await db.sql<
+    { id: string; token_id: string; person_id: string; body: string; at: Date }[]
+  >`
+    select id, id as token_id, person_id, body, at from tokens_tokens
+    where at > ${after} and deleted_at is null
+    union all
+    select id, token_id, person_id, body, at from tokens_replies where at > ${after}
+    order by at, id limit 100`;
+  return rows.map((r) => ({
+    id: `token-${r.id}`,
+    personId: r.person_id,
+    text: r.body,
+    link: `/tokens/${r.token_id}`,
+    at: r.at,
+  }));
+}
