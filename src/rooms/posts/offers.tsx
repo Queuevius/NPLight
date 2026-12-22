@@ -3279,13 +3279,13 @@ export async function keepFarComment(
     gone: boolean;
     from: string;
   },
-): Promise<boolean> {
+): Promise<"new" | "changed" | null> {
   if (c.gone) {
     await db.sql`delete from posts_comments where id = ${c.id}`;
-    return true;
+    return "changed";
   }
   const post = await db.sql`select 1 from posts_posts where id = ${c.postId}`;
-  if (post.length === 0) return false;
+  if (post.length === 0) return null;
   const parent =
     c.parentId === null
       ? null
@@ -3293,7 +3293,7 @@ export async function keepFarComment(
           await db.sql<{ id: string }[]>`
             select id from posts_comments where id = ${c.parentId} and post_id = ${c.postId}`
         )[0]?.id ?? null);
-  await db.sql`
+  const made = await db.sql`
     insert into posts_comments (id, post_id, person_id, body, at, parent_id, from_far)
     values (${c.id}, ${c.postId}, ${c.personId}, ${c.text.slice(0, 20000)}, ${c.at}, ${parent},
       ${c.from})
@@ -3302,7 +3302,53 @@ export async function keepFarComment(
     update posts_comments set body = ${c.text.slice(0, 20000)}, from_far = ${c.from},
       deleted_at = null
     where id = ${c.id}`;
-  return true;
+  return made.count > 0 ? "new" : "changed";
+}
+
+// Tells people here about a new comment made on another instance (LNP54): the writer of a post
+// made here, the writer of the comment it answers when that was made here, and everyone here
+// who tracks the post. People on the other instance hear from their own site. Comments older
+// than a day (a first copy of everything) tell nobody.
+export async function tellFarComment(kit: Kit, id: string): Promise<void> {
+  const row = (
+    await kit.db.sql<
+      {
+        person_id: string;
+        post_id: string;
+        title: string;
+        home: string;
+        owner_id: string;
+        number: string | null;
+        above: string | null;
+      }[]
+    >`
+      select c.person_id, c.post_id, p.title, p.home, p.owner_id, p.number,
+        a.person_id as above
+      from posts_comments c join posts_posts p on p.id = c.post_id
+      left join posts_comments a on a.id = c.parent_id and a.from_far is null
+      where c.id = ${id} and c.at > now() - interval '1 day' and p.deleted_at is null
+        and not p.private`
+  )[0];
+  if (row === undefined) return;
+  const actor = { personId: row.person_id, throughAssistant: false };
+  const who = (await nameOf(kit.db, row.person_id)) ?? "Someone";
+  const link = `/posts/${row.number ?? row.post_id}#comments`;
+  const told = new Set<string>();
+  const tell = async (to: string | null, says: string) => {
+    if (to === null || to === row.person_id || told.has(to)) return;
+    told.add(to);
+    await kit.events.emit("posts.notice", actor, makeRef(row.home, row.post_id), {
+      to,
+      says: `${who} ${says} ${row.title}`,
+      link,
+    });
+  };
+  await tell(row.above, "replied to a comment on post");
+  if (row.home === kit.home) await tell(row.owner_id, "commented on your post");
+  await kit.events.emit("posts.commented", actor, makeRef(row.home, row.post_id), {
+    title: row.title,
+    skip: [...told],
+  });
 }
 
 // Marks the comments the old site sent before comments were marked (LNP53): they carry the
@@ -3994,6 +4040,12 @@ export const room: Room = {
       };
       const again = (problem: string, blocked?: string) =>
         newPage(c, type, type === "layer" ? parent : null, values, problem, blocked);
+      // Change it first (LNP54), under a post Yvonne wrote: the form, filled in, nothing saved.
+      if (text(form, "first") === "look") {
+        if (type === "problem") values.subjectId = parent?.id;
+        if (type === "idea") values.problemId = parent?.id;
+        return newPage(c, type, null, values);
+      }
       const needs = NEEDS[type];
       if (needs !== null && parent === null)
         return again(type === "idea" ? "Please pick a Problem." : "Please pick a Subject.");

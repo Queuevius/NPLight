@@ -24,6 +24,7 @@ import { room as admin } from "./rooms/admin/offers.tsx";
 import { room as phoneAlerts } from "./rooms/phone-alerts/offers.tsx";
 import { room as emailWording } from "./rooms/email-wording/offers.tsx";
 import { room as sitePages } from "./rooms/site-pages/offers.tsx";
+import { room as network } from "./rooms/network/offers.tsx";
 import { room as bridge } from "./rooms/bridge/offers.tsx";
 
 // In the order of rooms.json.
@@ -52,4 +53,5 @@ export const ROOMS: Room[] = [
   emailWording,
   sitePages,
   bridge,
+  network,
 ];

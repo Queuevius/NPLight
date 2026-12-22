@@ -108,6 +108,34 @@ test("Yvonne: the notice, the rules, her chat, her log and her reading", async (
       select credits from assistants_credits where holder = ${`p${adaId}`}`;
     assert.equal(credits[0]?.credits, 4000 - 7 - 7 * 5);
 
+    // She writes a post for Ada (LNP54): a card with two buttons, nothing posted until pressed.
+    const draft = "[[write-post: type=subject; tags=water; title=Rain gardens]]\nDig a bed.";
+    await send(base, ada, "/assistants/send", { body: `${draft}\n[[/write-post]]` });
+    page = await open(base, ada, "/assistants/chat");
+    assert.match(page, /Post it<\/button>/);
+    assert.match(page, /Change it first<\/button>/);
+    const posted = () => db.sql<{ title: string }[]>`select title from posts_posts`;
+    assert.equal(
+      (await posted()).some((p) => p.title === "Rain gardens"),
+      false,
+    );
+    const form = { type: "subject", title: "Rain gardens", body: "Dig a bed.", tags: "water" };
+    const look = await fetch(`${base}/posts/new`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: cookie(ada) },
+      body: new URLSearchParams({ ...form, first: "look" }).toString(),
+    });
+    assert.match(await look.text(), /value="Rain gardens"/);
+    assert.equal(
+      (await posted()).some((p) => p.title === "Rain gardens"),
+      false,
+    );
+    await send(base, ada, "/posts/new", form);
+    assert.equal(
+      (await posted()).some((p) => p.title === "Rain gardens"),
+      true,
+    );
+
     // Something extremely illegal: logged, the admins told; meant again, she switches off.
     await send(base, ada, "/assistants/send", { body: "[[serious]] a bad plan" });
     let log = await db.sql<{ category: string; outcome: string }[]>`

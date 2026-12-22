@@ -374,6 +374,11 @@ export const NOTICE_ROWS: Row[] = [
     group: "Groups",
     label: "A task's checkback date passes and it isn't done (your posts and groups)",
   },
+  {
+    kind: "network",
+    group: "Servers",
+    label: "Another server asks to connect, parts or is cut off (master admins only)",
+  },
   { kind: "gig-accepted", group: "Time Bank", label: "Someone accepts your gig" },
   { kind: "gig-awarded", group: "Time Bank", label: "Someone awards you time credit" },
   {

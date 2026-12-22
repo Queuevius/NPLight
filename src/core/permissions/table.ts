@@ -81,6 +81,9 @@ export const TABLE: Readonly<Record<string, Rule>> = Object.freeze({
   "topics.edit-own": row("person", "owner", true),
   "fediverse.read-profile": row("visitor", "anyone", true),
   "fediverse.follow": row("person", "anyone", true),
+  // Linking and parting with other servers (LNP54): the server captains (master admins).
+  "network.read": row("visitor", "anyone", true),
+  "network.decide": row("master_admin", "anyone", false),
   "webhooks-api.manage": row("master_admin", "anyone", false),
   "onboarding.read": row("visitor", "anyone", true),
   "onboarding.write": row("master_admin", "anyone", false),

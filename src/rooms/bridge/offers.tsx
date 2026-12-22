@@ -21,9 +21,11 @@ import {
   ownWiki,
   postIdByNumber,
   postWords,
+  tellFarComment,
   typeFromOld,
   type PostType,
 } from "../posts/offers.tsx";
+import { oldSiteOn } from "../network/offers.tsx";
 import { personForElsewhere, personFromAfar } from "../accounts/offers.tsx";
 
 export const OLD_HOME = OLD_SITE;
@@ -172,6 +174,7 @@ export async function takeReport(
   body: { posts?: unknown; comments?: unknown },
   share: (item: GroupItem, isNew: boolean) => Promise<number>,
   home: string,
+  tell: (commentId: string) => Promise<void> = async () => {},
 ): Promise<Report> {
   const out: Report = { new: 0, changed: 0, same: 0, comments: 0, shared: 0 };
   await markFarHome(db, OLD_HOME);
@@ -245,7 +248,8 @@ export async function takeReport(
       gone: c.gone === true,
       from: OLD_HOME,
     });
-    if (kept) out.comments += 1;
+    if (kept !== null) out.comments += 1;
+    if (kept === "new") await tell(oldSiteId("comment", n));
   }
   await setState(db, "last-report", new Date().toISOString());
   return out;
@@ -286,6 +290,10 @@ async function commentsMarked(db: Database): Promise<void> {
   await setState(db, "comments-marked", "1");
 }
 
+// What the old server's programs hear while a captain has the old site turned off (LNP54, the
+// Servers page). They keep their place, so everything missed crosses when it is on again.
+const OFF = { ok: false, problem: "the old site is turned off here" };
+
 export const room: Room = {
   key: "bridge",
   mount(router, kit) {
@@ -306,11 +314,13 @@ export const room: Room = {
       }
       const key = typeof body.key === "string" ? body.key : "";
       if (key === "" || key !== (await bridgeKey(kit.db))) return c.json({ ok: false }, 403);
+      if (!(await oldSiteOn(kit.db))) return c.json(OFF, 503);
       const report = await takeReport(
         kit.db,
         body,
         (item, isNew) => kit.fediverse.share(OLD_GROUP, item, isNew),
         kit.home,
+        (id) => tellFarComment(kit, id),
       );
       return c.json({ ok: true, ...report });
     });
@@ -320,6 +330,7 @@ export const room: Room = {
       (given ?? "") !== "" && given === (await bridgeKey(kit.db));
     router.get("/own-wiki", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      if (!(await oldSiteOn(kit.db))) return c.json(OFF, 503);
       const posts = await ownWiki(kit.db, kit.home, c.req.query("since") ?? "", MOST);
       const people = new Map<string, { name: string; uuid: string | null }>();
       const out = [];
@@ -334,6 +345,7 @@ export const room: Room = {
     // the second program to keep there. Ones that came from the old site never go back.
     router.get("/own-comments", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      if (!(await oldSiteOn(kit.db))) return c.json(OFF, 503);
       await commentsMarked(kit.db);
       const since = c.req.query("since") ?? "";
       const list = await ownComments(kit.db, kit.home, OLD_HOME, since, MOST);
@@ -350,6 +362,7 @@ export const room: Room = {
     // post or comment changes here, so the old site copies it within seconds.
     router.get("/wait", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      if (!(await oldSiteOn(kit.db))) return c.json(OFF, 503);
       const seen = c.req.query("count") ?? "";
       if (seen !== String(changeCount))
         return c.json({ ok: true, changed: true, count: String(changeCount) });
@@ -364,6 +377,7 @@ export const room: Room = {
     });
     router.get("/post-words", async (c) => {
       if (!(await keyOk(c.req.header("x-bridge-key")))) return c.json({ ok: false }, 403);
+      if (!(await oldSiteOn(kit.db))) return c.json(OFF, 503);
       const w = await postWords(kit.db, kit.home, c.req.query("number") ?? "");
       if (w === null) return c.json({ ok: false, problem: "no such post" }, 404);
       const editor = w.editorId === null ? null : await personForElsewhere(kit.db, w.editorId);

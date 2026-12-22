@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openDatabase } from "../src/core/db/offers.ts";
 
 export type Copy = { name: string; url: string; port: number; databaseUrl: string; log: string[] };
 export type Rig = { a: Copy; b: Copy; stop: () => Promise<void> };
@@ -165,6 +166,24 @@ export async function startRig(): Promise<Rig> {
     throw e;
   }
   return { a, b, stop };
+}
+
+// Connects the two copies as if their captains had agreed (the Servers page), for tests about
+// what crosses between connected copies. The site accounts don't follow each other here.
+export async function connectCopies(rig: Rig): Promise<void> {
+  for (const [on, other] of [
+    [rig.a, rig.b],
+    [rig.b, rig.a],
+  ] as const) {
+    const db = openDatabase(on.databaseUrl);
+    try {
+      await db.sql`
+        insert into network_servers (host, kind, state, followed)
+        values (${new URL(other.url).host}, 'needpedia', 'linked', 'accepted')`;
+    } finally {
+      await db.close();
+    }
+  }
 }
 
 if (import.meta.main) {

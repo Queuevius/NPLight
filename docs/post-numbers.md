@@ -68,7 +68,9 @@ What we expect, and what is done about each (the old site and NP Light: old-site
 5. Parting: when a master admin disconnects a server, every master admin on the other side gets
    a notice and a choice for that server's posts kept with them (keep a copy that no longer
    changes, take it over, or take it down), and people get a notice like Mastodon's when an
-   admin cuts off a server (who they lose contact with). Not built yet.
+   admin cuts off a server (who they lose contact with). LNP54 built the asking and the choice
+   (np-federation-protocol.md, Connecting and parting): every copy keeps what it has. Taking
+   posts over and telling everyone else aren't built.
 
 Questions still open: whether marked posts keep their mark forever or always get a network
 number, and how needpedia.org itself joins (it gives its own numbers today).

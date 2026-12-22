@@ -13,6 +13,13 @@ language. This page is where to start.
   to make them.
 - Copies don't each back up all of every other copy's data; the network shares that work out.
 
+## Before you connect it to others
+
+Read the Muster Plan, how the network is meant to govern itself with nobody on top:
+https://needpedia.org/posts/l14 . Then np-federation-protocol.md, Connecting and parting: a new
+copy shares posts with other Needpedia copies only after its captain (master admin) and one of
+theirs connect them on the Servers page (/network) and the other captains had a week to veto.
+
 ## The map: what to build
 
 - Every page of needpedia.org, how far NP Light has got with each, and an example of each page

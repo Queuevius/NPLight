@@ -127,6 +127,14 @@ export async function levelOf(db: Database, personId: string): Promise<Level> {
   return level === "admin" || level === "master_admin" ? level : "person";
 }
 
+// Every master admin (server captain), the longest-standing first.
+export async function masterAdmins(db: Database): Promise<string[]> {
+  const rows = await db.sql<{ person_id: string }[]>`
+    select person_id from core_levels where level = 'master_admin' order by set_at, person_id
+  `;
+  return rows.map((r) => r.person_id);
+}
+
 // Who is acting in this request. Identity comes only from sign-in (rule 2).
 export async function actorOf(db: Database, c: Context, throughAssistant = false): Promise<Actor> {
   const who = whoIs(c);

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { startRig } from "../tools/rig.ts";
+import { connectCopies, startRig } from "../tools/rig.ts";
 
 type Person = { jar: Map<string, string> };
 
@@ -48,6 +48,7 @@ async function join(base: string, name: string): Promise<Person> {
 
 test("following someone on another server works like the old site's", async () => {
   const rig = await startRig();
+  await connectCopies(rig);
   const a = rig.a.url;
   const b = rig.b.url;
   const bHost = new URL(b).host;

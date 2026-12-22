@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { startRig } from "../tools/rig.ts";
+import { connectCopies, startRig } from "../tools/rig.ts";
 
 type Person = { jar: Map<string, string> };
 
@@ -67,6 +67,7 @@ const STAR = String.fromCodePoint(9733);
 
 test("fediverse likes and replies, as Tony asked", async () => {
   const rig = await startRig();
+  await connectCopies(rig);
   const a = rig.a.url;
   const b = rig.b.url;
   const aHost = new URL(a).host;

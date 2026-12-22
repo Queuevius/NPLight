@@ -125,6 +125,27 @@ test("comments cross both ways between the old site and NP Light, within seconds
     const mark = got[1]?.updatedAt ?? "";
     assert.equal((await ask(mark)).length, 0);
 
+    // Someone on the old site answers Ada: she is told here (LNP54); an old comment tells nobody.
+    const told = async () => {
+      const r = await fetch(`${base}/notifications`, { headers: { cookie: cookie(ada) } });
+      return r.text();
+    };
+    assert.doesNotMatch(await told(), /Old Olga/);
+    const answered = await report({
+      comments: [
+        {
+          id: 8050,
+          post_id: 9001,
+          parent_lnp: got[0]?.id ?? "",
+          body: "Welcome, Ada",
+          created_at: new Date().toISOString(),
+          user: olga,
+        },
+      ],
+    });
+    assert.equal(answered.status, 200);
+    assert.match(await told(), /Old Olga replied to a comment on post Clean water/);
+
     // A comment here on a wiki post made here goes too.
     const to = await send(base, ada, "/posts/new", {
       type: "subject",

@@ -315,6 +315,11 @@ const MASTER_ONLY: [string, string, string][] = [
     "/master_admin/activity",
     "People on the site right now, how busy the server is, the old site's visitors, and alerts.",
   ],
+  [
+    "Servers",
+    "/network",
+    "The servers this site is connected with: connect, part, remove, or cut one off at once.",
+  ],
   ["Admin Histories", "/master_admin/admin_histories", "What every admin did, old site and new."],
   ["AI Conversations", "/master_admin/chat_threads", "Every chat with the AI helper."],
   [

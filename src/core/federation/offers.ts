@@ -8,6 +8,9 @@
 // and boosts counted here, replies told to the rooms as news (fediverse.replied and friends),
 // so the posts room shows them as comments. People here can like (with a vyybe's emoji) and
 // reply to posts kept for their Fediverse feed, and a deleted account is said goodbye to.
+// Which servers this copy talks to is the server captains' choice (LNP54): every message in or
+// out first asks the rules handed in as SERVERS (the network room), and copies of Needpedia send
+// each other signed notes about linking and parting (tellServer, fediverse.server-said).
 // Built on @fedify/fedify. Keys live in core_federation_keys and never leave; the library's
 // own cache lives in core_federation_kv. Anything this piece doesn't answer goes on unchanged.
 import { createHash } from "node:crypto";
@@ -15,6 +18,7 @@ import {
   createFederation,
   exportJwk,
   generateCryptoKeyPair,
+  getNodeInfo,
   importJwk,
   type Context,
   type SenderKeyPair,
@@ -32,6 +36,7 @@ import {
   Image,
   Like,
   Note,
+  Offer,
   Page,
   Undo,
   Update,
@@ -102,6 +107,18 @@ export type Posts = {
   // group account of the instance it comes from.
   one(number: string): Promise<{ by: string; group: boolean; item: PostItem } | null>;
 };
+// Whether this copy talks to a server: yes; no (another Needpedia copy that isn't linked, or
+// social media while that is off); or cut (a captain cut it off, so its posts are hidden too).
+// NEEDPEDIA asks whether that server is a Needpedia copy; it is only asked when that matters.
+export type Verdict = "yes" | "no" | "cut";
+export type ServerRules = {
+  verdict(host: string, needpedia: () => Promise<boolean>): Promise<Verdict>;
+};
+// How long a server may take to say what program it runs, and how many days that is remembered.
+export const ASK_WAIT = 5000;
+export const SOFTWARE_DAYS = 7;
+// The most letters one note between copies may have.
+export const NOTE_LETTERS = 200000;
 export type FediverseOptions = {
   origin: string;
   findPerson: FindPerson;
@@ -109,6 +126,8 @@ export type FediverseOptions = {
   posts?: Posts;
   // Where replies from other servers are told to the rooms.
   events?: Events;
+  // Which servers to talk to; without it, all of them.
+  servers?: ServerRules;
   allowPrivateAddress?: boolean;
 };
 // How long sending to one server may take before it is given up on.
@@ -168,6 +187,25 @@ export type Fediverse = {
   // Tells every server following NAME that the account is gone, then forgets its keys and
   // follows. Gives how many servers took it.
   farewell(name: string): Promise<number>;
+  // Sends a note to another Needpedia copy (HOST: its address without the start), signed by this
+  // site's group account. That copy's rooms hear it as fediverse.server-said, with the sender's
+  // address proven by the signature. True when that copy took it.
+  tellServer(host: string, note: Record<string, unknown>): Promise<boolean>;
+  // Whether a server says it is a Needpedia copy; null when it doesn't answer.
+  isNeedpedia(host: string): Promise<boolean | null>;
+  // This site's group account follows another copy's, so its public posts are kept here. Says
+  // how that follow stands: accepted, or pending (asked again when it was already pending).
+  followSite(host: string): Promise<"accepted" | "pending">;
+  // Every other server this copy has met: who follows whom, and how many of its posts are kept.
+  met(): Promise<MetServer[]>;
+};
+
+export type MetServer = {
+  host: string;
+  needpedia: boolean;
+  followers: number;
+  follows: number;
+  posts: number;
 };
 
 // What other servers gave one post: likes (with how many of each emoji, for sites that send
@@ -279,6 +317,58 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
   // A person or a group here, by the name in their address.
   const here = async (name: string): Promise<boolean> =>
     (await known(name)) !== null || (await group(name)) !== null;
+
+  // Whether a server is a Needpedia copy, from its NodeInfo; remembered for a week. Null when it
+  // doesn't answer. The answer only decides which rule fits it, never who a message is from.
+  const startOf = (h: string): string =>
+    (options.allowPrivateAddress === true && /^localhost(:\d+)?$/.test(h) ? "http" : "https") +
+    "://" +
+    h;
+  // The library reads it and refuses private addresses; a test copy's are on this computer, so
+  // there it is asked plainly.
+  const softwareAt = async (start: string): Promise<string> => {
+    if (!start.startsWith("http:"))
+      return String((await getNodeInfo(start, { parse: "best-effort" }))?.software.name ?? "");
+    const res = await fetch(`${start}/nodeinfo/2.1`);
+    const info = (await res.json()) as { software?: { name?: string } };
+    return info.software?.name ?? "";
+  };
+  const isNeedpedia = async (h: string): Promise<boolean | null> => {
+    const kept = (
+      await db.sql<{ software: string }[]>`
+        select software from core_federation_servers
+        where host = ${h} and seen_at > now() - make_interval(days => ${SOFTWARE_DAYS})`
+    )[0];
+    if (kept !== undefined) return kept.software === SOFTWARE;
+    const said = await inTime(softwareAt(startOf(h)), ASK_WAIT);
+    if (said === null || said === "") return null;
+    const software = said.toLowerCase().slice(0, 100);
+    await db.sql`
+      insert into core_federation_servers (host, software) values (${h}, ${software})
+      on conflict (host) do update set software = excluded.software, seen_at = now()`;
+    return software === SOFTWARE;
+  };
+  const hostOf = (address: string): string => {
+    try {
+      return new URL(address).host;
+    } catch {
+      return "";
+    }
+  };
+  const verdict = async (h: string): Promise<Verdict> => {
+    if (options.servers === undefined || h === host) return "yes";
+    if (h === "") return "no";
+    return options.servers.verdict(h, async () => (await isNeedpedia(h)) === true);
+  };
+  // True when this copy talks to the server the account at ADDRESS is on.
+  const talksTo = async (address: string): Promise<boolean> =>
+    (await verdict(hostOf(address))) === "yes";
+  // The servers of these addresses this copy talks to, each asked about once.
+  const openHosts = async (addresses: string[]): Promise<Set<string>> => {
+    const hosts = [...new Set(addresses.map(hostOf))];
+    const said = await Promise.all(hosts.map(verdict));
+    return new Set(hosts.filter((_h, i) => said[i] === "yes"));
+  };
 
   // A post as the fediverse gets it, as plain JSON: a Page with its title or a Note. A post a
   // group shares says who wrote it, and names the group as where it lives.
@@ -464,9 +554,12 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     const when = note.published ?? note.updated;
     const published = when === null ? new Date() : new Date(when.epochMilliseconds);
     const by = note.attributionId?.href ?? writer;
+    // A post that came both from its writer and through a group account is kept under the group,
+    // with its writer beside it, so followers of either one see it (LNP54).
     const rows = await db.sql`
       update core_federation_posts set content = ${content}, url = ${url},
-        hashtags = ${tagsIn(content)}
+        hashtags = ${tagsIn(content)},
+        actor_url = case when ${followed !== writer} then ${followed} else actor_url end
       where object_id = ${note.id.href} and (actor_url = ${writer} or author_url = ${writer})`;
     if (rows.count > 0) return;
     await db.sql`
@@ -654,6 +747,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       if (target?.type !== "actor") return;
       const name = target.identifier;
       if (!(await here(name))) return;
+      if (follow.actorId === null || !(await talksTo(follow.actorId.href))) return;
       const follower = await follow.getActor(ctx);
       if (!isActor(follower) || follower.id === null || follower.inboxId === null) return;
       await db.sql`
@@ -670,7 +764,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     .on(Accept, async (ctx, accept) => {
       const followId = accept.objectId?.href;
       const by = accept.actorId?.href;
-      if (followId === undefined || by === undefined) return;
+      if (followId === undefined || by === undefined || !(await talksTo(by))) return;
       const done = await db.sql`
         update core_federation_follows set status = 'accepted'
         where follow_id = ${followId} and actor_url = ${by} returning name`;
@@ -700,7 +794,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     // here (or to a reply kept here) goes to the rooms, whoever wrote it.
     .on(Create, async (ctx, create) => {
       const by = create.actorId?.href;
-      if (by === undefined) return;
+      if (by === undefined || !(await talksTo(by))) return;
       await keepCreate(ctx, create, by);
       const object = await create.getObject(await signedAs(ctx, null));
       if (object instanceof Note) await keepReply(ctx, object, by);
@@ -708,7 +802,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     // A boost of a post here is counted; any other is a group account sharing a post.
     .on(Announce, async (ctx, announce) => {
       const by = announce.actorId?.href;
-      if (by === undefined) return;
+      if (by === undefined || !(await talksTo(by))) return;
       if ((await postHere(announce.objectId)) !== null) {
         await keepReaction(announce.id, announce.objectId, by, "boost", null);
         return;
@@ -720,11 +814,13 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     .on(Like, async (_ctx, like) => {
       const by = like.actorId?.href;
       if (by === undefined || (await postHere(like.objectId)) === null) return;
+      if (!(await talksTo(by))) return;
       await keepReaction(like.id, like.objectId, by, "like", emojiIn(like.content));
     })
     .on(EmojiReact, async (_ctx, react) => {
       const by = react.actorId?.href;
       if (by === undefined || (await postHere(react.objectId)) === null) return;
+      if (!(await talksTo(by))) return;
       const emoji = emojiIn(react.content) ?? emojiIn(react.name);
       await keepReaction(react.id, react.objectId, by, "like", emoji);
     })
@@ -751,7 +847,7 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     // Changes and deletes come from the post's writer, or from the account it was followed by.
     .on(Update, async (ctx, update) => {
       const by = update.actorId?.href;
-      if (by === undefined) return;
+      if (by === undefined || !(await talksTo(by))) return;
       const object = await update.getObject(await signedAs(ctx, null));
       if (!isWriting(object) || object.id === null) return;
       const found = await db.sql`
@@ -765,6 +861,9 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       const by = del.actorId?.href;
       const id = del.objectId?.href;
       if (by === undefined || id === undefined) return;
+      // A copy that parted keeps what it had: deletes from a server we don't talk to are not
+      // followed, so no server can empty another one after leaving it.
+      if (!(await talksTo(by))) return;
       if (id === by) {
         await forgetAccount(by);
         return;
@@ -776,6 +875,24 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
         delete from core_federation_replies where object_id = ${id} and actor_url = ${by}
         returning object_id`;
       if (gone.length > 0) await tell("fediverse.reply-gone", { object: id, actor: by });
+    })
+    // A note from another Needpedia copy about linking or parting. Only that copy's own site
+    // account can send one (the signature proves it). The network room decides what it may do.
+    .on(Offer, async (ctx, offer) => {
+      const by = offer.actorId;
+      if (by === null || by.pathname !== `/users/${by.hostname}` || by.host === host) return;
+      const object = await offer.getObject(await signedAs(ctx, null));
+      if (!(object instanceof Note)) return;
+      const words = String(object.content ?? "");
+      if (words.length > NOTE_LETTERS) return;
+      let note: unknown;
+      try {
+        note = JSON.parse(words);
+      } catch {
+        return;
+      }
+      if (note === null || typeof note !== "object" || Array.isArray(note)) return;
+      await tell("fediverse.server-said", { host: by.host, note });
     });
   federation.setNodeInfoDispatcher("/nodeinfo/2.1", () => ({
     software: { name: SOFTWARE, version: SOFTWARE_VERSION },
@@ -859,6 +976,11 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     const user = account.slice(0, at);
     const domain = account.slice(at + 1);
     const who = `@${user}@${domain}`;
+    const far = domain.trim().toLowerCase();
+    if (/^[a-z0-9.-]+(:\d+)?$/.test(far) && (await verdict(far)) !== "yes") {
+      const problem = `This site isn't connected with ${far}. A server captain (master admin) decides that on the Servers page.`;
+      return { ok: false, problem };
+    }
     let href: string | null;
     try {
       href = await actorOf(user, domain);
@@ -890,6 +1012,10 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     }
     if (!isActor(target) || target.id === null || target.inboxId === null) return nowhere;
     const actorUrl = target.id.href;
+    if (!(await talksTo(actorUrl))) {
+      const problem = `This site isn't connected with ${target.id.host}.`;
+      return { ok: false, problem };
+    }
     const followId = `${me.href}/follows/${newId()}`;
     // Saved first: the other server may say yes before the request has finished sending.
     const before = await db.sql<{ follow_id: string; status: string }[]>`
@@ -947,10 +1073,16 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
       select p.short_id as id, p.object_id as "objectId", p.url, p.author, p.content, p.hashtags,
         p.published
       from core_federation_posts p
-      where p.actor_url in (
-        select actor_url from core_federation_follows where name = ${name} and status = 'accepted')
+      where exists (
+        select 1 from core_federation_follows f
+        where f.name = ${name} and f.status = 'accepted'
+          and f.actor_url in (p.actor_url, p.author_url))
       order by p.published desc, p.object_id limit 2000`;
-    const kept = rows.filter((r) => matches(r, search));
+    // A server a captain cut off is hidden; one that parted stays as it was.
+    const hosts = [...new Set(rows.map((r) => hostOf(r.objectId)))];
+    const said = await Promise.all(hosts.map(verdict));
+    const hidden = new Set(hosts.filter((_h, i) => said[i] === "cut"));
+    const kept = rows.filter((r) => !hidden.has(hostOf(r.objectId)) && matches(r, search));
     const start = (Math.max(1, page) - 1) * FEED_PAGE;
     return { posts: kept.slice(start, start + FEED_PAGE), total: kept.length };
   };
@@ -981,6 +1113,12 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     to: To[],
     activity: Create | Update | Delete | Announce | Like | Undo,
   ): Promise<number> => {
+    // Goodbyes and deletes still go to servers this copy no longer talks to, so what a person
+    // takes down here can go there too; everything else goes only where the captains allow.
+    if (!(activity instanceof Delete)) {
+      const open = await openHosts(to.map((t) => t.id.href));
+      to = to.filter((t) => open.has(t.id.host));
+    }
     const ctx = federation.createContext(new URL(origin), undefined);
     const one = async (t: To): Promise<boolean> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -995,7 +1133,8 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
           late,
         ]);
         return true;
-      } catch {
+      } catch (e) {
+        console.log(`Fediverse: ${t.inboxId.host} did not take a message: ${String(e)}`);
         return false;
       } finally {
         clearTimeout(timer);
@@ -1253,8 +1392,98 @@ export function createFediverse(db: Database, options: FediverseOptions): Fedive
     return n;
   };
 
+  // Another copy's site account, when it answers.
+  const siteActor = async (h: string) => {
+    const ctx = federation.createContext(new URL(origin), undefined);
+    const name = new URL(startOf(h)).hostname;
+    const href = await inTime(actorOf(name, h), SEND_WAIT);
+    if (href === null || hostOf(href) !== h) return null;
+    const found = await inTime(ctx.lookupObject(href, await signedAs(ctx, site)), SEND_WAIT);
+    return isActor(found) && found.id !== null && found.inboxId !== null ? found : null;
+  };
+
+  const tellServer = async (h: string, note: Record<string, unknown>): Promise<boolean> => {
+    if (h === host || options.posts === undefined) return false;
+    try {
+      const them = await siteActor(h);
+      if (them === null) return false;
+      const ctx = federation.createContext(new URL(origin), undefined);
+      const me = ctx.getActorUri(site);
+      const id = `${me.href}#notes/${newId()}`;
+      const offer = new Offer({
+        id: new URL(id),
+        actor: me,
+        to: them.id,
+        object: new Note({
+          id: new URL(`${id}-words`),
+          attribution: me,
+          to: them.id,
+          content: JSON.stringify(note),
+        }),
+      });
+      const sent = ctx.sendActivity({ identifier: site }, them, offer, { immediate: true });
+      return (
+        (await inTime(
+          sent.then(() => true),
+          SEND_WAIT,
+        )) === true
+      );
+    } catch (e) {
+      console.log(`Fediverse: could not tell ${h}: ${String(e)}`);
+      return false;
+    }
+  };
+
+  const followSite = async (h: string): Promise<"accepted" | "pending"> => {
+    const account = `${new URL(startOf(h)).hostname}@${h}`;
+    const rows = await db.sql<{ actor_url: string; status: string }[]>`
+      select actor_url, status from core_federation_follows where name = ${site}`;
+    const have = rows.find((r) => hostOf(r.actor_url) === h);
+    if (have?.status === "accepted") return "accepted";
+    const asked = await follow(site, account);
+    if (!asked.ok) console.log(`Fediverse: could not follow ${account}: ${asked.problem}`);
+    return "pending";
+  };
+
+  const met = async (): Promise<MetServer[]> => {
+    const all = new Map<string, MetServer>();
+    const at = (address: string): MetServer | null => {
+      const h = hostOf(address);
+      if (h === "" || h === host) return null;
+      const got = all.get(h) ?? { host: h, needpedia: false, followers: 0, follows: 0, posts: 0 };
+      all.set(h, got);
+      return got;
+    };
+    for (const r of await db.sql<{ actor_url: string }[]>`
+      select actor_url from core_federation_followers`) {
+      const s = at(r.actor_url);
+      if (s !== null) s.followers++;
+    }
+    for (const r of await db.sql<{ actor_url: string }[]>`
+      select actor_url from core_federation_follows`) {
+      const s = at(r.actor_url);
+      if (s !== null) s.follows++;
+    }
+    for (const r of await db.sql<{ author: string; n: number }[]>`
+      select coalesce(author_url, actor_url) as author, count(*)::int as n
+      from core_federation_posts group by 1`) {
+      const s = at(r.author);
+      if (s !== null) s.posts += r.n;
+    }
+    for (const r of await db.sql<{ host: string; software: string }[]>`
+      select host, software from core_federation_servers`) {
+      const s = all.get(r.host);
+      if (s !== undefined) s.needpedia = r.software === SOFTWARE;
+    }
+    return [...all.values()].sort((x, y) => x.host.localeCompare(y.host));
+  };
+
   return {
     middleware,
+    tellServer,
+    isNeedpedia,
+    followSite,
+    met,
     reactionsOn,
     farPost,
     react,

@@ -28,6 +28,7 @@ import {
 import { fediverseName, personByFediverseName } from "./rooms/accounts/offers.tsx";
 import { OLD_GROUP, OLD_HOME, oldSiteGroup } from "./rooms/bridge/offers.tsx";
 import { postForFediverse, postsForFediverse } from "./rooms/posts/offers.tsx";
+import { verdictFor } from "./rooms/network/offers.tsx";
 import { spaceResponse } from "./rooms/assistants/offers.tsx";
 import { answerOldAddresses } from "./old-addresses.ts";
 import { forwardTo } from "./forward-hosts.ts";
@@ -134,6 +135,7 @@ export function createApp(settings: Settings, db: Database, rooms: Room[] = ROOM
     posts,
     groups: oldSiteGroup(db, settings.publicUrl),
     events,
+    servers: { verdict: (host, needpedia) => verdictFor(db, host, needpedia) },
     allowPrivateAddress: settings.testRig,
   });
   app.use("*", fediverse.middleware);

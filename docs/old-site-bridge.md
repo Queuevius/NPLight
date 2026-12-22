@@ -69,11 +69,20 @@ wiki posts do."
   Light (GET /bridge/wait), which answers the moment a post or comment changes there, and
   watches the old site's database every 2 seconds. The once-a-minute runs stay on as backup.
 
+## Added in LNP54
+
+- People here hear of comments made on the old site: the writer of the NP Light post, the writer
+  of the NP Light comment it answers, and everyone here tracking the post. A comment older than
+  a day tells nobody, so a first copy of everything stays quiet.
+- A captain (master admin) can turn the old site off and on, on the Servers page (/network).
+  While off, every /bridge address answers 503 and the programs on the old server keep their
+  place, so what was missed crosses when it is on again.
+
 ## Not done yet
 
 - A comment the old site keeps from NP Light and then hides (an admin marks it inappropriate)
   stays on NP Light: a comment is changed only on the instance it was made on.
-- People don't hear of a comment made on the other site (no notice, no email).
+- People on the old site don't hear of a comment made on NP Light (no notice, no email).
 - The set_post line lives in the old server's current release: the next deploy of the old
   site's code (Queuevius/Needpedia) needs it too.
 - Post numbers agreed across instances, and leaving a network: see post-numbers.md.

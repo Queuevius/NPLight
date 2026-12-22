@@ -142,6 +142,7 @@ import {
   teacherBrief,
   teacherOf,
 } from "./leapfrog.tsx";
+import { DraftCard, WRITE_POST, draftsIn, withoutDrafts } from "./write-post.tsx";
 import { docWords } from "./docs.ts";
 import {
   RunCard,
@@ -373,6 +374,7 @@ async function rightNow(kit: Kit, personId: string | null): Promise<string> {
       "those are at needpedia.org/BCB.",
     ].join(" ") +
     GO_HOW +
+    (personId === null ? "" : WRITE_POST) +
     BOXES
   );
 }
@@ -1412,6 +1414,16 @@ function Chat(props: {
           )
         ) : (
           <PostOffer title={p.title} body={p.body} />
+        ),
+      );
+    // Posts Yvonne wrote (LNP54), each a card with its buttons, among her words.
+    const pieces = draftsIn(body);
+    if (pieces.some((p) => "draft" in p))
+      return pieces.map((p) =>
+        "draft" in p ? (
+          <DraftCard draft={p.draft} />
+        ) : (
+          <div class="chat-formatted">{formatted(p.text)}</div>
         ),
       );
     // LNP46: a go-now on the newest answer, still fresh, moves the whole window by itself
@@ -3213,7 +3225,7 @@ export const room: Room = {
           on conflict (message_id, key) do nothing`;
       const shown = where.bcb
         ? runText(savedText(withoutMoves(shownAnswer(answer))))
-        : shownAnswer(answer);
+        : withoutDrafts(shownAnswer(answer));
       await kit.db.sql`
         update assistants_threads set last_message = ${short(shown, 250)},
           updated_at = now()
